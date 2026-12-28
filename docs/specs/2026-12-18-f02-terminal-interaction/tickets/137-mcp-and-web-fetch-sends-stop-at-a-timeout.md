@@ -35,12 +35,12 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 After a send on `TimedSocket` or `PageSocket` timed out, nothing more is sent on that connection. The connection is closed, and the request fails with the error it has today for its deadline. Verify: a search finds no loop that sends again after a timeout, and a test with a peer that stops reading gets one error.
-- [ ] AC2 A slow peer reads a body of 8 MiB in small steps over several seconds. Within the deadline it receives every byte once and in order. Verify: a loopback test for each socket compares the length and the bytes of the received body.
-- [ ] AC3 An interruption and a deadline each end a blocked send within one second. Verify: a loopback test for each with a peer that never reads.
-- [ ] AC4 The silence limit ends a send that makes no progress, as it does today. Verify: a loopback test with a peer that pauses for longer than the limit, and one that pauses for less.
-- [ ] AC5 The bytes on the wire and the receive side do not change. Verify: the existing tests of `http.rs` and the test target `mcp_http` pass unchanged.
-- [ ] AC6 This ticket changes no terminal test target. `terminal_mcp`, `terminal_web_fetch`, `terminal_web_search` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
+- [x] AC1 After a send on `TimedSocket` or `PageSocket` timed out, nothing more is sent on that connection. The connection is closed, and the request fails with the error it has today for its deadline. Verify: a search finds no loop that sends again after a timeout, and a test with a peer that stops reading gets one error.
+- [x] AC2 A slow peer reads a body of 8 MiB in small steps over several seconds. Within the deadline it receives every byte once and in order. Verify: a loopback test for each socket compares the length and the bytes of the received body.
+- [x] AC3 An interruption and a deadline each end a blocked send within one second. Verify: a loopback test for each with a peer that never reads.
+- [x] AC4 The silence limit ends a send that makes no progress, as it does today. Verify: a loopback test with a peer that pauses for longer than the limit, and one that pauses for less.
+- [x] AC5 The bytes on the wire and the receive side do not change. Verify: the existing tests of `http.rs` and the test target `mcp_http` pass unchanged.
+- [x] AC6 This ticket changes no terminal test target. `terminal_mcp`, `terminal_web_fetch`, `terminal_web_search` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
 
 ## Test seam
 

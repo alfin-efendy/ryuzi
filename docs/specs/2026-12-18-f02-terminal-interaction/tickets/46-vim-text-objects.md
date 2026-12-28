@@ -35,10 +35,10 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Record `vim-text-objects-120x40.json` through the stock harness. Start from known drafts and Esc. Exercise `i` and `a` after `d c y` and in visual mode. Cover `w W`, both sides of `() [] {} <>`, `b B`, single and double quotes and backticks. Include nested, missing and empty pairs and counts. Keep the draft, mode, selection and cursor after each key. Verify: inspect the fixture for the keys or inputs, resulting rows and evidence id.
-- [ ] AC2 Use the object set `Je` and scope map `ze`. Match `In` and `An` for selection boundaries, inclusion of whitespace and failed matches. Verify: compare each selected range and resulting edit in a table test.
-- [ ] AC3 Each sequence reproduces the recorded draft, mode, highlighted cells and cursor, including an incomplete command cancelled by Esc. Verify: replay AC1 at AS2 and compare each step in the Vim state tests.
-- [ ] AC4 Update the proof and state of R50 in `ledger.md`. Keep each remaining gap and its ticket until all parts are covered. Regenerate `index.md`. Verify: inspect the tests named in the ledger and run `make docs-check`.
+- [x] AC1 Record `vim-text-objects-120x40.json` through the stock harness. Start from known drafts and Esc. Exercise `i` and `a` after `d c y` and in visual mode. Cover `w W`, both sides of `() [] {} <>`, `b B`, single and double quotes and backticks. Include nested, missing and empty pairs and counts. Keep the draft, mode, selection and cursor after each key. Verify: inspect the fixture for the keys or inputs, resulting rows and evidence id.
+- [x] AC2 Use the object set `Je` and scope map `ze`. Match `In` and `An` for selection boundaries, inclusion of whitespace and failed matches. Verify: compare each selected range and resulting edit in a table test.
+- [x] AC3 Each sequence reproduces the recorded draft, mode, highlighted cells and cursor, including an incomplete command cancelled by Esc. Verify: replay AC1 at AS2 and compare each step in the Vim state tests.
+- [x] AC4 Update the proof and state of R50 in `ledger.md`. Keep each remaining gap and its ticket until all parts are covered. Regenerate `index.md`. Verify: inspect the tests named in the ledger and run `make docs-check`.
 
 ## Test seam
 

@@ -36,13 +36,13 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Record `own-tool-rows-120x40.json` in `tests/fixtures/terminal/` first, with the cases listed under Edge cases to pin. Verify: the fixture gives the rows of each case while the call runs, after it ended and in the detailed transcript, with build 2.1.337, the evidence id and the inputs.
-- [ ] AC2 Given a failed TaskStop, then the transcript shows `● Stop Task` and the error under it. Given a failed ExitWorktree, it shows `● Exiting worktree` and the whole error under it. Both stand between the groups before and after them. Verify: adapter tests replay the variant `own` of `grouped-other-tools-120x40.json`.
-- [ ] AC3 Given a TaskStop or an ExitWorktree that succeeds, or any EnterWorktree, then its rows are those of AC1. Verify: adapter tests replay each case.
-- [ ] AC4 The classic renderer and the screen-reader mode show these calls as AC1 records them. Verify: replay both.
-- [ ] AC5 The row of a stopped teammate and the error of a tool that a deny rule removed stay as they are. Verify: their existing tests pass unchanged.
-- [ ] AC6 This ticket changes the terminal test target `terminal_tool_rows`. `terminal_teams`, `terminal_screen_reader`, `terminal_sessions` and `terminal_walkthrough` still pass, and so does the target `background`. Verify: run them on conhost and report the results.
-- [ ] AC7 R79 in the ledger names the new tests and loses this part of its gap. Verify: run `make docs-index`, commit the index and run `make docs-check`.
+- [x] AC1 Record `own-tool-rows-120x40.json` in `tests/fixtures/terminal/` first, with the cases listed under Edge cases to pin. Verify: the fixture gives the rows of each case while the call runs, after it ended and in the detailed transcript, with build 2.1.337, the evidence id and the inputs.
+- [x] AC2 Given a failed TaskStop, then the transcript shows `● Stop Task` and the error under it. Given a failed ExitWorktree, it shows `● Exiting worktree` and the whole error under it. Both stand between the groups before and after them. Verify: adapter tests replay the variant `own` of `grouped-other-tools-120x40.json`.
+- [x] AC3 Given a TaskStop or an ExitWorktree that succeeds, or any EnterWorktree, then its rows are those of AC1. Verify: adapter tests replay each case.
+- [x] AC4 The classic renderer and the screen-reader mode show these calls as AC1 records them. Verify: replay both.
+- [x] AC5 The row of a stopped teammate and the error of a tool that a deny rule removed stay as they are. Verify: their existing tests pass unchanged.
+- [x] AC6 This ticket changes the terminal test target `terminal_tool_rows`. `terminal_teams`, `terminal_screen_reader`, `terminal_sessions` and `terminal_walkthrough` still pass, and so does the target `background`. Verify: run them on conhost and report the results.
+- [x] AC7 R79 in the ledger names the new tests and loses this part of its gap. Verify: run `make docs-index`, commit the index and run `make docs-check`.
 
 ## Test seam
 

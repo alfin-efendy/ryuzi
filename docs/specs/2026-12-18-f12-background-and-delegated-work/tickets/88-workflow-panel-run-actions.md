@@ -35,12 +35,12 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The actions are recorded, since `workflow-browser-120x40.json` shows only the footer: `x`, `p` and `s` in the list and inside a run, on a running and on an ended run, with every question, name field, notice and changed footer, the requests that a paused run still sends, and the place and content of a saved script. Verify: a new recording `workflow-panel-actions-120x40.json` in `tests/fixtures/background/`.
-- [ ] AC2 `x` stops the run and its agents with the stop of TaskStop. Verify: a unit test beside `workflow_browser.rs`.
-- [ ] AC3 `p` holds the run and lets it go on as AC1 recorded, and a held run still stops with `x`. Verify: an engine test that counts the requests of a run held between two agents.
-- [ ] AC4 `s` saves the script where AC1 recorded it, in `.ryuzi`, and a saved script runs by its name. An existing file of that name is replaced only as recorded. Verify: a test in `apps/cli/tests/terminal_workflow.rs`.
-- [ ] AC5 The footer names an action when it works on the selected row, as the recordings show. Verify: the replay of `workflow-browser-120x40.json` with its footers unmasked for these three.
-- [ ] AC6 The ledger row of R71 names the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [x] AC1 The actions are recorded, since `workflow-browser-120x40.json` shows only the footer: `x`, `p` and `s` in the list and inside a run, on a running and on an ended run, with every question, name field, notice and changed footer, the requests that a paused run still sends, and the place and content of a saved script. Verify: a new recording `workflow-panel-actions-120x40.json` in `tests/fixtures/background/`.
+- [x] AC2 `x` stops the run and its agents with the stop of TaskStop. Verify: a unit test beside `workflow_browser.rs`.
+- [x] AC3 `p` holds the run and lets it go on as AC1 recorded, and a held run still stops with `x`. Verify: an engine test that counts the requests of a run held between two agents.
+- [x] AC4 `s` saves the script where AC1 recorded it, in `.ryuzi`, and a saved script runs by its name. An existing file of that name is replaced only as recorded. Verify: a test in `apps/cli/tests/terminal_workflow.rs`.
+- [x] AC5 The footer names an action when it works on the selected row, as the recordings show. Verify: the replay of `workflow-browser-120x40.json` with its footers unmasked for these three.
+- [x] AC6 The ledger row of R71 names the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
 

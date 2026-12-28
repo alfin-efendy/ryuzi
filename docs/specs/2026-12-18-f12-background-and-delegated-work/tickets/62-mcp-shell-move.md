@@ -35,8 +35,8 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given a slow stdio call with no switches, hold the result past the 120000 ms default in `chunk-t1jddts1.js` (ke, he). Record a control completed before expiry, a slow ordinary call and a task-capable peer in `bg-mcp-task-tty-120x40.json`. Match the move, visible state and eventual result or continued foreground wait for each. Verify: AS2 conhost replay plus AS3 request order and one result per call. Set both case timeout and step waits above the hold.
-- [ ] AC2 Add 62 proof and close R36 only with all sibling proof and no remaining gaps including F01 and F02. Name the delivering ticket on closure. Keep prior proof, regenerate and commit the index. Verify: run `make docs-index` and `make docs-check` and inspect the ledger diff.
+- [x] AC1 Given a slow stdio call with no switches, hold the result past the 120000 ms default in `chunk-t1jddts1.js` (ke, he). Record a control completed before expiry, a slow ordinary call and a task-capable peer in `bg-mcp-task-tty-120x40.json`. Match the move, visible state and eventual result or continued foreground wait for each. Verify: AS2 conhost replay plus AS3 request order and one result per call. Set both case timeout and step waits above the hold.
+- [x] AC2 Add 62 proof and close R36 only with all sibling proof and no remaining gaps including F01 and F02. Name the delivering ticket on closure. Keep prior proof, regenerate and commit the index. Verify: run `make docs-index` and `make docs-check` and inspect the ledger diff.
 
 ## Test seam
 

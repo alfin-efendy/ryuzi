@@ -36,11 +36,11 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The interactive reference is recorded in a git repository: the Agent tool's description and schema with `CLAUDE_CODE_FORK_SUBAGENT` unset, true and false, a fork the Model starts, and a sub-agent with isolation `worktree` that changes nothing and one that changes a file, with their rows and notices. Verify: a new recording `agent-shell-offer-120x40.json` in `tests/fixtures/background/`.
-- [ ] AC2 The shell offers `fork` and launches it on the rule AC1 recorded, with the conversation's request as `/subtask` has it. Verify: a unit test in `apps/cli/src/adapters/input/tui/tests/subagent_recordings.rs`.
-- [ ] AC3 In the shell a sub-agent with isolation `worktree` works in its own worktree, which is removed when it changed nothing, and kept and named when it changed something. The shell takes keys while the worktree is made. Verify: an AS2 test on conhost (ADR 0001) in `apps/cli/tests/terminal_agent_commands.rs`.
-- [ ] AC4 A sub-agent whose Model needs consent is refused in the shell in words that do not speak of a non-interactive run. Print mode keeps its words. Verify: a test in each Client.
-- [ ] AC5 The ledger rows of R11, R12 and R61 name the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [x] AC1 The interactive reference is recorded in a git repository: the Agent tool's description and schema with `CLAUDE_CODE_FORK_SUBAGENT` unset, true and false, a fork the Model starts, and a sub-agent with isolation `worktree` that changes nothing and one that changes a file, with their rows and notices. Verify: a new recording `agent-shell-offer-120x40.json` in `tests/fixtures/background/`.
+- [x] AC2 The shell offers `fork` and launches it on the rule AC1 recorded, with the conversation's request as `/subtask` has it. Verify: a unit test in `apps/cli/src/adapters/input/tui/tests/subagent_recordings.rs`.
+- [x] AC3 In the shell a sub-agent with isolation `worktree` works in its own worktree, which is removed when it changed nothing, and kept and named when it changed something. The shell takes keys while the worktree is made. Verify: an AS2 test on conhost (ADR 0001) in `apps/cli/tests/terminal_agent_commands.rs`.
+- [x] AC4 A sub-agent whose Model needs consent is refused in the shell in words that do not speak of a non-interactive run. Print mode keeps its words. Verify: a test in each Client.
+- [x] AC5 The ledger rows of R11, R12 and R61 name the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
 

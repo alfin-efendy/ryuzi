@@ -1390,9 +1390,9 @@ type Ready<'a, E> = dyn FnMut(&Actions<E>, &'static str) + 'a;
 const WAIT_STEP: Duration = Duration::from_millis(50);
 
 /// How long print mode waits for observers at work and for moved calls to tool servers once
-/// nothing else runs, the Turns that reports and ended calls start meanwhile included
-/// (chunk-jweyq8hm.js, `hc`, `vD`, `bD` and `windDownDeadline`). It then stops them without a word
-/// (fixtures/background/mcp-move-trouble-print.json, stdio-late).
+/// nothing else runs, the wait for a wake-up and the Turns that a wake-up, reports and ended calls
+/// start meanwhile included (chunk-jweyq8hm.js, `hc`, `vD`, `bD` and `windDownDeadline`). It then
+/// stops them without a word (fixtures/background/mcp-move-trouble-print.json, stdio-late).
 const LAST_WAIT: Duration = Duration::from_secs(5);
 
 /// How long print mode waits after its last Turn before it stops the monitors, background
@@ -1464,8 +1464,10 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
 ) -> Result<T, ExitCode> {
     let interrupt = run.interrupt.clone();
     let ceiling = background_ceiling(|name| env::var(name).ok());
-    // Since when nothing but observers and moved calls runs.
+    // Since when nothing but observers and moved calls runs, and whether those were let go of
+    // while a wake-up was still pending.
     let mut alone: Option<Instant> = None;
+    let mut let_go = false;
     while completed(&outcome) && awaited(&run.actions()) {
         let idle = Instant::now();
         let mut waiting = false;
@@ -1493,7 +1495,7 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
                     .map_err(|denied| refused(&denied, output))?;
                 break Further::Told(Box::new(outgoing), told);
             }
-            if let Some(fired) = actions.due_wakeup(process::now_ms() as i64) {
+            if let Some(fired) = actions.due_wakeup(process::clock_ms() as i64) {
                 let persistent = tools::judged(&actions.judgement()).persistent_loops;
                 let places = actions.places();
                 drop(actions);
@@ -1507,8 +1509,10 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
                 return Ok(outcome);
             }
             let wakes = actions.next_wakeup().is_some();
-            match actions.works() || wakes {
-                true => alone = None,
+            // A pending wake-up holds the run, but gives neither of them more time.
+            let last = actions.awaits_mcp_task() || actions.observing();
+            match actions.works() || (wakes && !last) {
+                true => (alone, let_go) = (None, false),
                 false => _ = alone.get_or_insert_with(Instant::now),
             }
             match actions.only_observers() && !wakes {
@@ -1521,6 +1525,7 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
                 && idle.elapsed() >= ceiling
                 && actions.wait_ceiling_applies()
                 && (alone.is_none() || late)
+                && !let_go
             {
                 let observers = actions.stop_observers();
                 let mut stopped = actions.stop_monitors();
@@ -1574,7 +1579,14 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
                 }
                 break Further::Stopped(stopped);
             }
-            if late {
+            if late && wakes {
+                // The calls run on: one answered before the wake-up is told all the same. An
+                // observer goes on with the next digest (`YN` ends its run alone).
+                if !let_go {
+                    actions.interrupt_observers();
+                }
+                let_go = true;
+            } else if late {
                 actions.stop_observers();
                 actions.stop_mcp_tasks();
                 return Ok(outcome);
@@ -1977,7 +1989,7 @@ fn told_turns<P: FnOnce(), E: Effects + Send + 'static>(
                 || actions.next_wakeup().is_some()
         },
         false => |actions| {
-            let now = process::now_ms() as f64;
+            let now = process::clock_ms() as f64;
             actions.awaits_agent_turn() || actions.next_wakeup().is_some_and(|at| at <= now)
         },
     };

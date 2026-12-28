@@ -36,12 +36,12 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 What the present recordings leave out is recorded: the question with a running sub-agent, Monitor and workflow, with two kinds at once, with a pending wake-up and with a one-shot job; and what becomes of a shell, a job and a moved MCP call after the second choice. Verify: a new recording `exit-dialog-kinds-120x40.json` in `tests/fixtures/background/`.
-- [ ] AC2 The question appears for a scheduled job and draws its row, its three choices and its keys as `cron-fire-120x40.json` and `bg-mcp-task-tty-120x40.json` record them. Verify: a unit test beside `background_exit.rs` that compares both screens.
-- [ ] AC3 The other kinds of work are listed, or left out, as AC1 recorded. Verify: a unit test for each kind.
-- [ ] AC4 The second choice hands the Session to the service and exits, as `exit-stop-control-120x40.json` records it from its step `select-stop` on. When the service does not take the Session, the shell stays open and says so. Verify: an AS2 test in `apps/cli/tests/background/slash.rs` that finds the Session in the list, and a test with a service that refuses.
-- [ ] AC5 With background Sessions switched off, the question has the choices the source gives it. Verify: a unit test with `RYUZI_DISABLE_AGENT_VIEW`.
-- [ ] AC6 The ledger rows of R36 and R73 name the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [x] AC1 What the present recordings leave out is recorded: the question with a running sub-agent, Monitor and workflow, with two kinds at once, with a pending wake-up and with a one-shot job; and what becomes of a shell, a job and a moved MCP call after the second choice. Verify: a new recording `exit-dialog-kinds-120x40.json` in `tests/fixtures/background/`.
+- [x] AC2 The question appears for a scheduled job and draws its row, its three choices and its keys as `cron-fire-120x40.json` and `bg-mcp-task-tty-120x40.json` record them. Verify: a unit test beside `background_exit.rs` that compares both screens.
+- [x] AC3 The other kinds of work are listed, or left out, as AC1 recorded. Verify: a unit test for each kind.
+- [x] AC4 The second choice hands the Session to the service and exits, as `exit-stop-control-120x40.json` records it from its step `select-stop` on. When the service does not take the Session, the shell stays open and says so. Verify: an AS2 test in `apps/cli/tests/background/slash.rs` that finds the Session in the list, and a test with a service that refuses.
+- [x] AC5 With background Sessions switched off, the question has the choices the source gives it. Verify: a unit test with `RYUZI_DISABLE_AGENT_VIEW`.
+- [x] AC6 The ledger rows of R36 and R73 name the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
 

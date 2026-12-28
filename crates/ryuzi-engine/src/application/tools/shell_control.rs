@@ -166,9 +166,15 @@ impl<E: Effects> Actions<E> {
         self
     }
 
-    /// Runs calls for Session `id`, saving a command's long output in `results`.
+    /// Runs calls for Session `id`, saving a command's long output in `results`. A Session that
+    /// was not left first ([`Actions::leave_session`]) goes on in this one with what works for it,
+    /// as after /clear.
     pub fn set_session(&mut self, id: &str, results: PathBuf) {
-        self.session = Some((id.to_owned(), results));
+        if let Some((before, _)) = self.session.replace((id.to_owned(), results)) {
+            let mut emptied = self.emptied.get(&before).cloned().unwrap_or_default();
+            emptied.push(before);
+            self.emptied.insert(id.to_owned(), emptied);
+        }
     }
 
     /// Ends the Session's part of the Actions. A notification still queued
@@ -209,6 +215,11 @@ impl<E: Effects> Actions<E> {
             || self.agents.has_lent()
     }
 
+    /// Whether a moved call to a tool server still runs, or its end is still to be told.
+    pub fn awaits_mcp_task(&self) -> bool {
+        !self.mcp_tasks.is_empty()
+    }
+
     /// Whether an observer still has work, or a report of one waits for the main conversation.
     pub fn observing(&self) -> bool {
         (self.agents.observing.as_ref()).is_some_and(|observing| observing.busy())
@@ -238,6 +249,14 @@ impl<E: Effects> Actions<E> {
     /// each with when it was set up and its description.
     pub fn stop_observers(&self) -> Vec<(Instant, String)> {
         (self.agents.observing.as_ref()).map_or_else(Vec::new, |observing| observing.stop())
+    }
+
+    /// Ends what the observers at work do now, the reports they would still make with it. They go
+    /// on with the next digest.
+    pub fn interrupt_observers(&self) {
+        if let Some(observing) = &self.agents.observing {
+            observing.interrupt();
+        }
     }
 
     /// Lists the background commands and the moved calls to tool servers that run, the
@@ -339,7 +358,7 @@ impl<E: Effects> Actions<E> {
 
     /// Whether what works for the conversation is still at work, or left something the conversation
     /// is still to be told: an agent, a workflow, a background command, a monitor, a call of a tool
-    /// server, or a job of the Session that is still to run. What each of them tells holds words or
+    /// server, or a job it made that is still to run. What each of them tells holds words or
     /// output of the conversation it began in, and goes where the conversation goes (ADR 0100).
     pub fn awaits_reports(&mut self) -> bool {
         self.take_arrivals();
@@ -348,7 +367,7 @@ impl<E: Effects> Actions<E> {
         self.works()
             || !self.mcp_tasks.is_empty()
             || self.awaits_agent_turn()
-            || self.holds_session_job()
+            || self.holds_own_job()
             || !(agents.queued.is_empty() && agents.resumed.is_empty())
             || agents.known.sub_agents().iter().any(runs)
             || agents.team.reports()

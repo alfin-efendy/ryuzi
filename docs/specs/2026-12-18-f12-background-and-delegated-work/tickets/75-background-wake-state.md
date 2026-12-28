@@ -47,13 +47,13 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's wake is recorded for a Session that used `/clear`, one whose mode was changed, one that entered a worktree, and one whose conversation a second Client has open. Each is stopped and attached again. A case the harness cannot run is named in the fixture's `coverage` with the source line that stands for it. Verify: a new recording `background-wake-120x40.json` in `tests/fixtures/background/`.
-- [ ] AC2 When another live process has the conversation open, `attach` to a stopped Session starts no worker, leaves the job as it was and says why in one line, as `respawn` does. Verify: a test in `apps/cli/tests/background/attach.rs`, modelled on `respawn_refuses_a_conversation_another_process_has_open`.
-- [ ] AC3 After `/clear` or `/resume` in a background Session, a wake, a `respawn` and a restart after a crash resume the conversation the Session was in. A job whose conversation id the Session did not write itself is still refused. Verify: tests in `apps/cli/tests/background/attach.rs` and `restart.rs`; `wake_refuses_a_different_session_with_the_same_short_id` still holds.
-- [ ] AC4 A Session that made a worktree is woken in it while the folder exists. Verify: a test in `apps/cli/tests/background/worktree.rs`.
-- [ ] AC5 A mode the person changes in the Session is kept in the job, as `agent-view-options-120x40.json` records it in the forwarded options of its first launch, and the next wake starts in it. Verify: a test in `apps/cli/tests/background/attach.rs`.
-- [ ] AC6 ADR 0089 gets a dated note that says which conversation a job names and who may change it. Verify: the note is in the ADR.
-- [ ] AC7 The ledger rows of R40, R42, R44, R48 and R56 name the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [x] AC1 The reference's wake is recorded for a Session that used `/clear`, one whose mode was changed, one that entered a worktree, and one whose conversation a second Client has open. Each is stopped and attached again. A case the harness cannot run is named in the fixture's `coverage` with the source line that stands for it. Verify: a new recording `background-wake-120x40.json` in `tests/fixtures/background/`.
+- [x] AC2 When another live process has the conversation open, `attach` to a stopped Session starts no worker, leaves the job as it was and says why in one line, as `respawn` does. Verify: a test in `apps/cli/tests/background/attach.rs`, modelled on `respawn_refuses_a_conversation_another_process_has_open`.
+- [x] AC3 After `/clear` or `/resume` in a background Session, a wake, a `respawn` and a restart after a crash resume the conversation the Session was in. A job whose conversation id the Session did not write itself is still refused. Verify: tests in `apps/cli/tests/background/attach.rs` and `restart.rs`; `wake_refuses_a_different_session_with_the_same_short_id` still holds.
+- [x] AC4 A Session that made a worktree is woken in it while the folder exists. Verify: a test in `apps/cli/tests/background/worktree.rs`.
+- [x] AC5 A mode the person changes in the Session is kept in the job, as `agent-view-options-120x40.json` records it in the forwarded options of its first launch, and the next wake starts in it. Verify: a test in `apps/cli/tests/background/attach.rs`.
+- [x] AC6 ADR 0089 gets a dated note that says which conversation a job names and who may change it. Verify: the note is in the ADR.
+- [x] AC7 The ledger rows of R40, R42, R44, R48 and R56 name the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
 

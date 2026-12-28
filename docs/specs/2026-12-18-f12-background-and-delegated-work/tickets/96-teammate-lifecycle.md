@@ -35,12 +35,12 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 What `team-in-process-120x40.json` leaves out is recorded: a job a teammate makes with CronCreate and where it runs, the end of a teammate's own background command while it is idle and while it works, and a Turn that fails after some text. Verify: a new recording `team-lifecycle-120x40.json` in `tests/fixtures/background/`.
-- [ ] AC2 A SendMessage to a stopped teammate resumes it from its history as case `t-stop` records it. One that approved its shutdown does what the source does. Verify: a test in `apps/cli/tests/terminal_teams.rs` that replays the case.
-- [ ] AC3 A teammate is offered the Cron tools as case `t-fail2` records them, and its job runs where AC1 recorded it. Verify: a unit test of the offer and one of a due job.
-- [ ] AC4 The end of a background command reaches the teammate that started it, once, and wakes it as recorded. Verify: an engine test.
-- [ ] AC5 The notice of a failed Turn carries the text the teammate had written. Verify: an engine test with a reply that breaks off.
-- [ ] AC6 The ledger rows of R19 and R62 name the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [x] AC1 What `team-in-process-120x40.json` leaves out is recorded: a job a teammate makes with CronCreate and where it runs, the end of a teammate's own background command while it is idle and while it works, and a Turn that fails after some text. Verify: a new recording `team-lifecycle-120x40.json` in `tests/fixtures/background/`.
+- [x] AC2 A SendMessage to a stopped teammate resumes it from its history as case `t-stop` records it. One that approved its shutdown does what the source does. Verify: a test in `apps/cli/tests/terminal_teams.rs` that replays the case.
+- [x] AC3 A teammate is offered the Cron tools as case `t-fail2` records them, and its job runs where AC1 recorded it. Verify: a unit test of the offer and one of a due job.
+- [x] AC4 The end of a background command reaches the teammate that started it, once, and wakes it as recorded. Verify: an engine test.
+- [x] AC5 The notice of a failed Turn carries the text the teammate had written. Verify: an engine test with a reply that breaks off.
+- [x] AC6 The ledger rows of R19 and R62 name the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
 

@@ -36,11 +36,11 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Record `powerup-frames-120x40.json` through the stock harness. Extend `powerup-120x40.json` launch `powerup`. For each `◐ demo` capture timed frames through repetition or rest. For `◆ try it` record waiting and Shift+Tab. Exercise Up, Esc and Ctrl+C in a lesson, then reopen with partial progress. Keep the box, focus and saved ids. Verify: inspect the fixture for the keys or inputs, resulting rows and evidence id.
-- [ ] AC2 Follow `launches` steps `powerup` through `list-esc` and `observed` for list order, Down wrap, Enter, completion, return focus, close and Ctrl+C. Save the recorded `powerupsUnlocked` ids in completion order. Verify: compare list frames at AS2 and state before and after restart at AS4.
-- [ ] AC3 Match AC1 frame order, timing and practice-key transitions. Verify: replay with a controlled clock and compare successive box rows, including `l01-view` and `l01-view-later`.
-- [ ] AC4 Apply D18 to `l07-view` through `l10-view`. Omit the unsupported GitHub installation row, worktree advice and cross-device lesson while unavailable. Name the Models of the Provider in use and use Ryuzi identity (ADR 0003). Recompute numbering, totals and completion from visible lessons. Verify: compare AS2 with the exclusions named in `coverage` and test two Provider catalogues.
-- [ ] AC5 Update the proof and state of R73 in `ledger.md`. Keep each remaining gap and its ticket until all parts are covered. Regenerate `index.md`. Verify: inspect the tests named in the ledger and run `make docs-check`.
+- [x] AC1 Record `powerup-frames-120x40.json` through the stock harness. Extend `powerup-120x40.json` launch `powerup`. For each `◐ demo` capture timed frames through repetition or rest. For `◆ try it` record waiting and Shift+Tab. Exercise Up, Esc and Ctrl+C in a lesson, then reopen with partial progress. Keep the box, focus and saved ids. Verify: inspect the fixture for the keys or inputs, resulting rows and evidence id.
+- [x] AC2 Follow `launches` steps `powerup` through `list-esc` and `observed` for list order, Down wrap, Enter, completion, return focus, close and Ctrl+C. Save the recorded `powerupsUnlocked` ids in completion order. Verify: compare list frames at AS2 and state before and after restart at AS4.
+- [x] AC3 Match AC1 frame order, timing and practice-key transitions. Verify: replay with a controlled clock and compare successive box rows, including `l01-view` and `l01-view-later`.
+- [x] AC4 Apply D18 to `l07-view` through `l10-view`. Omit the unsupported GitHub installation row, worktree advice and cross-device lesson while unavailable. Name the Models of the Provider in use and use Ryuzi identity (ADR 0003). Recompute numbering, totals and completion from visible lessons. Verify: compare AS2 with the exclusions named in `coverage` and test two Provider catalogues.
+- [x] AC5 Update the proof and state of R73 in `ledger.md`. Keep each remaining gap and its ticket until all parts are covered. Regenerate `index.md`. Verify: inspect the tests named in the ledger and run `make docs-check`.
 
 ## Test seam
 

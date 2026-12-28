@@ -35,13 +35,13 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Record `permissions-answer-clicks-120x40.json` in `tests/fixtures/terminal/` first, with the cases listed under Edge cases to pin. Verify: the fixture gives the screen before and after each click and the settings file, with build 2.1.337, the evidence id and the inputs.
-- [ ] AC2 Given the question that trusts a directory from `Add directory…`, when an option is clicked, then the panel acts as AC1 shows for that option. Verify: adapter tests replay each click and read the settings.
-- [ ] AC3 Given the questions that delete a rule or remove a directory, when an option is clicked, then the panel acts as AC1 shows. When AC1 shows that the reference ignores the click, Ryuzi ignores it too. Verify: adapter tests replay each click and read the settings.
-- [ ] AC4 No other cell of these screens chooses an answer. A click less than 300 ms after the question appeared, the click that brings the window to the front, and a drag choose nothing. Verify: a test writes the option under every cell at 120x40 and 80x24, and further tests cover the three cases.
-- [ ] AC5 The keys and the texts of the panel stay the same. The dialog of `/add-dir` keeps its clicks. Verify: their existing tests pass unchanged.
-- [ ] AC6 This ticket changes the terminal test target `terminal_selection`. `terminal_access`, `terminal_shell`, `terminal_questions` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
-- [ ] AC7 R22 in the ledger names the new tests and loses this part of its gap. Verify: run `make docs-index`, commit the index and run `make docs-check`.
+- [x] AC1 Record `permissions-answer-clicks-120x40.json` in `tests/fixtures/terminal/` first, with the cases listed under Edge cases to pin. Verify: the fixture gives the screen before and after each click and the settings file, with build 2.1.337, the evidence id and the inputs.
+- [x] AC2 Given the question that trusts a directory from `Add directory…`, when an option is clicked, then the panel acts as AC1 shows for that option. Verify: adapter tests replay each click and read the settings.
+- [x] AC3 Given the questions that delete a rule or remove a directory, when an option is clicked, then the panel acts as AC1 shows. When AC1 shows that the reference ignores the click, Ryuzi ignores it too. Verify: adapter tests replay each click and read the settings.
+- [x] AC4 No other cell of these screens chooses an answer. A click less than 300 ms after the question appeared, the click that brings the window to the front, and a drag choose nothing. Verify: a test writes the option under every cell at 120x40 and 80x24, and further tests cover the three cases.
+- [x] AC5 The keys and the texts of the panel stay the same. The dialog of `/add-dir` keeps its clicks. Verify: their existing tests pass unchanged.
+- [x] AC6 This ticket changes the terminal test target `terminal_selection`. `terminal_access`, `terminal_shell`, `terminal_questions` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
+- [x] AC7 R22 in the ledger names the new tests and loses this part of its gap. Verify: run `make docs-index`, commit the index and run `make docs-check`.
 
 ## Test seam
 

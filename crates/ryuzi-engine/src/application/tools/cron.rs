@@ -131,6 +131,8 @@ pub struct Job {
     /// The agent ID of the teammate that made it, where it runs; none for one that runs in the
     /// main conversation (fixtures/background/team-lifecycle-120x40.json, t-cron).
     pub agent: Option<String>,
+    /// The ID of the Session that made it, where that is known: the file holds a durable one's.
+    pub session: Option<String>,
 }
 
 impl Job {
@@ -531,6 +533,11 @@ fn job_of(task: &Map<String, Value>) -> Job {
         next: None,
         wake_up: None,
         agent: None,
+        session: task
+            .get("createdBySessionId")
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
+            .map(str::to_owned),
     }
 }
 
@@ -869,6 +876,7 @@ impl<E: Effects> Actions<E> {
             next: None,
             wake_up: None,
             agent: self.teammate_id(),
+            session: self.session.as_ref().map(|(id, _)| id.clone()),
         };
         if durable {
             self.persist(&job)?;
@@ -929,7 +937,7 @@ impl<E: Effects> Actions<E> {
             task.insert("recurring".into(), json!(true));
             task.insert("maxAgeMs".into(), json!(cron::MAX_AGE_MS));
         }
-        let session = self.session.as_ref().map(|(id, _)| id.clone());
+        let session = job.session.as_deref();
         task.insert(
             "createdBySessionId".into(),
             json!(session.unwrap_or_default()),
@@ -1037,11 +1045,21 @@ impl<E: Effects> Actions<E> {
         among.filter_map(|job| job.next).reduce(f64::min)
     }
 
-    /// Whether a job that this Session alone keeps is still to run in the main conversation. A
-    /// durable one belongs to the project, whose next Session runs it as well.
-    pub(super) fn holds_session_job(&self) -> bool {
-        self.next_due(|job| !job.durable && job.agent.is_none())
+    /// Whether a job that the conversation in hand made, or one that /clear emptied before it, is
+    /// still to run in the main conversation, or was missed and is still to be told of: one that
+    /// this Session alone keeps, or a durable one that names the Session. Another Session's durable
+    /// job holds nothing of this conversation.
+    pub(super) fn holds_own_job(&self) -> bool {
+        let made_here = |made: &String| {
+            (self.session.as_ref()).is_some_and(|(id, _)| {
+                id == made || (self.emptied.get(id)).is_some_and(|before| before.contains(made))
+            })
+        };
+        let own = |job: &Job| !job.durable || job.session.as_ref().is_some_and(made_here);
+        let missed = || self.judged().cron.watch().missed.iter().any(own);
+        self.next_due(|job| job.agent.is_none() && own(job))
             .is_some()
+            || missed()
     }
 
     /// The job whose time came first of those due at `now` (milliseconds since the Unix epoch),
@@ -1404,6 +1422,7 @@ mod tests {
             next: Some(60_000.0),
             wake_up: None,
             agent: None,
+            session: None,
         });
         for at in [60_000, cron::MAX_AGE_MS - 1] {
             assert_eq!(actions.due_scheduled(at).unwrap().prompt, "Again.");
@@ -1439,6 +1458,7 @@ mod tests {
                 next: Some(next),
                 wake_up: None,
                 agent: None,
+                session: None,
             });
         }
         // Each Turn takes 130 seconds from 00:06 on, so the first job is due at every look.
@@ -1955,6 +1975,56 @@ mod tests {
         assert!(actions.due_scheduled(at + HOUR).is_some());
     }
 
+    /// A saved job counts as the conversation's own while that is in hand, and once /clear emptied
+    /// it, however often: also after it ran, where an earlier process made it, and where /resume
+    /// went to another Session and came back. One of another Session counts for none, and /resume
+    /// leaves the jobs of the Session left behind.
+    #[test]
+    fn a_saved_job_counts_for_the_conversation_that_made_it() {
+        let results = PathBuf::new;
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let others = earlier("00000000", "7 * * * *", now());
+        put(&mut actions, json!([others]));
+        actions.look_for_jobs(now());
+        actions.set_session("one", results());
+        assert!(actions.next_scheduled().is_some() && !actions.awaits_reports());
+        let durable = json!({"cron": "17 8 * * *", "prompt": "Daily.", "durable": true});
+        let (_, made) = ran(&mut actions, &create(1, durable)).unwrap();
+        assert!(actions.awaits_reports());
+        for next in ["two", "three"] {
+            actions.set_session(next, results());
+            assert!(actions.awaits_reports(), "{next}");
+        }
+        let at = made["nextFireAt"].as_f64().unwrap().ceil() as i64;
+        while actions.due_scheduled(at).unwrap().prompt != "Daily." {}
+        assert!(actions.awaits_reports());
+        actions.leave_session();
+        actions.set_session("four", results());
+        assert!(!actions.awaits_reports());
+        for (back, counts) in [
+            ("three", true),
+            ("four", false),
+            ("two", true),
+            ("one", true),
+        ] {
+            actions.leave_session();
+            actions.set_session(back, results());
+            assert_eq!(actions.awaits_reports(), counts, "{back}");
+        }
+
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        let own = with(
+            earlier("00000001", "7 * * * *", now()),
+            json!({"createdBySessionId": "one"}),
+        );
+        put(&mut actions, json!([own]));
+        actions.look_for_jobs(now());
+        actions.set_session("one", results());
+        assert!(actions.awaits_reports());
+    }
+
     /// cron-durable-120x40.json, recurring-late: matches that passed while no shell was open run
     /// once, when the next one opens, and the job goes on from there.
     #[test]
@@ -2152,6 +2222,28 @@ mod tests {
         let at = 6 * HOUR + 420_000;
         assert_eq!(actions.due_scheduled(at).unwrap().prompt, "Ahead.");
         assert!(ids(&mut actions).is_empty());
+    }
+
+    /// A missed job that the Model is still to be told of counts for the conversation that made
+    /// it as one still to run does: its prompt goes out in the note.
+    #[test]
+    fn a_missed_job_counts_until_the_model_was_told() {
+        for (maker, counts) in [("one", true), ("another", false)] {
+            let mut memory = Memory::default();
+            let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+            let members = json!({"recurring": null, "maxAgeMs": null, "createdBySessionId": maker});
+            put(
+                &mut actions,
+                json!([with(earlier("00000001", "7 1 1 1 *", 0), members)]),
+            );
+            let opened = 5 * HOUR;
+            actions.set_session("one", PathBuf::new());
+            actions.look_for_jobs(opened);
+            actions.set_session("two", PathBuf::new());
+            assert_eq!(actions.awaits_reports(), counts, "{maker}");
+            assert!(actions.missed_scheduled(opened).is_some());
+            assert!(!actions.awaits_reports(), "{maker}");
+        }
     }
 
     /// Missed jobs that could not be told, or not be taken out of the file, stay there for a

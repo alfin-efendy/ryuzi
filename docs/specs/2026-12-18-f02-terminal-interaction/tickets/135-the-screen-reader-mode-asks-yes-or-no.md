@@ -36,14 +36,14 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Record `screen-reader-yes-no-120x40.json` in `tests/fixtures/terminal/` first, with the cases listed under Edge cases to pin. Verify: the fixture gives the lines after each key, with build 2.1.337, the evidence id and the inputs.
-- [ ] AC2 Given the confirmation of a Model switch, the trust question for a directory or the offer of the fullscreen renderer, then the mode reads and answers it as AC1 records it. In the trace, `Ts` in `chunk-5evxgd5d.js` hands the dialog to `U4i` in `chunk-yvcsrpsf.js`. That prompt reads the two options with `y.` and `n.`, then `Enter y/n:`. Verify: adapter tests replay each dialog.
-- [ ] AC3 The prompt takes `y`, `yes`, `n` and `no` in any case, with Enter. Any other answer reads `Answer y or n.` and asks again, Backspace takes back a character, and Esc declines. Each follows AC1. Verify: a table test of the answers.
-- [ ] AC4 Text pasted at the prompt clears the typed answer and answers nothing, as the source does. This also holds on the review page of a question, where Ryuzi ignores the paste today. Verify: a test for both.
-- [ ] AC5 No key typed before the dialog appeared answers it. Verify: a test sends `y` and Enter before the trust question is drawn, and the directory stays untrusted.
-- [ ] AC6 A dialog that AC1 shows as a numbered list in the reference stays one, and the decorated renderers stay the same. Verify: their existing tests pass unchanged.
-- [ ] AC7 This ticket changes the terminal test target `terminal_screen_reader`. `terminal_renderer`, `terminal_model`, `terminal_questions`, `terminal_access` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
-- [ ] AC8 R40 in the ledger names the new tests, loses this part of its gap and names each dialog that AC1 could not reach. Verify: run `make docs-index`, commit the index and run `make docs-check`.
+- [x] AC1 Record `screen-reader-yes-no-120x40.json` in `tests/fixtures/terminal/` first, with the cases listed under Edge cases to pin. Verify: the fixture gives the lines after each key, with build 2.1.337, the evidence id and the inputs.
+- [x] AC2 Given the confirmation of a Model switch, the trust question for a directory or the offer of the fullscreen renderer, then the mode reads and answers it as AC1 records it. In the trace, `Ts` in `chunk-5evxgd5d.js` hands the dialog to `U4i` in `chunk-yvcsrpsf.js`. That prompt reads the two options with `y.` and `n.`, then `Enter y/n:`. Verify: adapter tests replay each dialog.
+- [x] AC3 The prompt takes `y`, `yes`, `n` and `no` in any case, with Enter. Any other answer reads `Answer y or n.` and asks again, Backspace takes back a character, and Esc declines. Each follows AC1. Verify: a table test of the answers.
+- [x] AC4 Text pasted at the prompt clears the typed answer and answers nothing, as the source does. This also holds on the review page of a question, where Ryuzi ignores the paste today. Verify: a test for both.
+- [x] AC5 No key typed before the dialog appeared answers it. Verify: a test sends `y` and Enter before the trust question is drawn, and the directory stays untrusted.
+- [x] AC6 A dialog that AC1 shows as a numbered list in the reference stays one, and the decorated renderers stay the same. Verify: their existing tests pass unchanged.
+- [x] AC7 This ticket changes the terminal test target `terminal_screen_reader`. `terminal_renderer`, `terminal_model`, `terminal_questions`, `terminal_access` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
+- [x] AC8 R40 in the ledger names the new tests, loses this part of its gap and names each dialog that AC1 could not reach. Verify: run `make docs-index`, commit the index and run `make docs-check`.
 
 ## Test seam
 

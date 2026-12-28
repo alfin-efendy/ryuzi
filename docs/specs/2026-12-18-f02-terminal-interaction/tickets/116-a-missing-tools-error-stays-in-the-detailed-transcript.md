@@ -35,12 +35,12 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Record `missing-tool-after-change-120x40.json` in `tests/fixtures/terminal/` first: a Write of 60 lines followed by a call to an unknown tool, and the same after an Edit. Verify: the fixture gives the short rows, the detailed transcript, the result opened by a click and the classic renderer, with build 2.1.337, the evidence id and the inputs.
-- [ ] AC2 Given AC1, when the detailed transcript is shown, then it holds the whole change and the error, in the order and with the glyphs recorded. Verify: adapter tests replay the Write and the Edit.
-- [ ] AC3 Given the change opened by a click, and the classic renderer, then the rows match AC1. Verify: replay both cases.
-- [ ] AC4 A change without a missing tool after it draws as before, and two missing tools after one change both keep their errors. Verify: the existing tests of `file_rows` pass unchanged, and a new test has two errors.
-- [ ] AC5 This ticket changes the terminal test target `terminal_tool_rows`. `terminal_screen_reader`, `terminal_default_renderer`, `terminal_selection`, `terminal_sessions` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
-- [ ] AC6 R17 in the ledger names the new test and loses this gap. Verify: run `make docs-index`, commit the index and run `make docs-check`.
+- [x] AC1 Record `missing-tool-after-change-120x40.json` in `tests/fixtures/terminal/` first: a Write of 60 lines followed by a call to an unknown tool, and the same after an Edit. Verify: the fixture gives the short rows, the detailed transcript, the result opened by a click and the classic renderer, with build 2.1.337, the evidence id and the inputs.
+- [x] AC2 Given AC1, when the detailed transcript is shown, then it holds the whole change and the error, in the order and with the glyphs recorded. Verify: adapter tests replay the Write and the Edit.
+- [x] AC3 Given the change opened by a click, and the classic renderer, then the rows match AC1. Verify: replay both cases.
+- [x] AC4 A change without a missing tool after it draws as before, and two missing tools after one change both keep their errors. Verify: the existing tests of `file_rows` pass unchanged, and a new test has two errors.
+- [x] AC5 This ticket changes the terminal test target `terminal_tool_rows`. `terminal_screen_reader`, `terminal_default_renderer`, `terminal_selection`, `terminal_sessions` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
+- [x] AC6 R17 in the ledger names the new test and loses this gap. Verify: run `make docs-index`, commit the index and run `make docs-check`.
 
 ## Test seam
 

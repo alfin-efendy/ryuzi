@@ -35,11 +35,11 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Record `draft-spelling-120x40.json` through the stock harness. Use only test executables such as `aspell.exe` from `tools/` on a controlled PATH for `aspell`, `hunspell` and `ispell`. Log arguments, pipe lines and responses. Try `checker` auto and each named checker, `language`, default and explicit `color`, enabled, disabled, unset and missing checker. Put the block separately in user, flag, managed and project settings. Capture styled spans before and after correction. Verify: inspect the fixture for the keys or inputs, resulting rows and evidence id.
-- [ ] AC2 Only the recorded settings sources can start a checker. Match PATH selection, `-a`, language arguments (`--lang=<language>` for aspell) and `^` input lines. Compare `spellcheck.enabled` with the block absent. For unreachable sources use chunk-w5hzhzjk.js `spellcheck` and chunk-7efwbsvy.js `dbt`. Verify: compare the stand-in logs at AS4 and test source precedence.
-- [ ] AC3 Match the recorded underline and colour for correct (`*`, `+`, `-`) and incorrect (`&`, `#`) answers. Ignore stale answers after edits. Verify: AS2 compares styled cells and cursor across AC1.
-- [ ] AC4 Apply `BVo` and `HVo` in chunk-7efwbsvy.js to exclude words over 128 characters or containing whitespace or controls. Drop an unresponsive checker at `OVo` (15000 ms). Verify: unit tests at both limits with a controlled clock.
-- [ ] AC5 Update the proof and state of R53 in `ledger.md`. Keep each remaining gap and its ticket until all parts are covered. Regenerate `index.md`. Verify: inspect the tests named in the ledger and run `make docs-check`.
+- [x] AC1 Record `draft-spelling-120x40.json` through the stock harness. Use only test executables such as `aspell.exe` from `tools/` on a controlled PATH for `aspell`, `hunspell` and `ispell`. Log arguments, pipe lines and responses. Try `checker` auto and each named checker, `language`, default and explicit `color`, enabled, disabled, unset and missing checker. Put the block separately in user, flag, managed and project settings. Capture styled spans before and after correction. Verify: inspect the fixture for the keys or inputs, resulting rows and evidence id.
+- [x] AC2 Only the recorded settings sources can start a checker. Match PATH selection, `-a`, language arguments (`--lang=<language>` for aspell) and `^` input lines. Compare `spellcheck.enabled` with the block absent. For unreachable sources use chunk-w5hzhzjk.js `spellcheck` and chunk-7efwbsvy.js `dbt`. Verify: compare the stand-in logs at AS4 and test source precedence.
+- [x] AC3 Match the recorded underline and colour for correct (`*`, `+`, `-`) and incorrect (`&`, `#`) answers. Ignore stale answers after edits. Verify: AS2 compares styled cells and cursor across AC1.
+- [x] AC4 Apply `BVo` and `HVo` in chunk-7efwbsvy.js to exclude words over 128 characters or containing whitespace or controls. Drop an unresponsive checker at `OVo` (15000 ms). Verify: unit tests at both limits with a controlled clock.
+- [x] AC5 Update the proof and state of R53 in `ledger.md`. Keep each remaining gap and its ticket until all parts are covered. Regenerate `index.md`. Verify: inspect the tests named in the ledger and run `make docs-check`.
 
 ## Test seam
 

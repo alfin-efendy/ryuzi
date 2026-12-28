@@ -35,11 +35,11 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Maintain the worker screen across VT updates and resize. Compare the replay at startup, during the Turn and after it, including truecolor under NO_COLOR. Verify: AS4 render the bytes and compare cells to `logs-piped.json` expected.startWindow, duringTurn and afterTurn. Use the Ryuzi banner and default mode under ADR 0025.
-- [ ] AC2 Feed the 900 numbered rows of `logs-retention-piped.json`. The held screen has no markers. The final viewport contains 42 consecutive markers and the end marker. Keep the full journal. Verify: AS4 against expected.logs including afterTurn.distinctMarkerRows and expected.files.
-- [ ] AC3 Resolve id, prefix, name, two words and a word only found in the prompt. Compare stdout, stderr and exit codes including missing arguments. Verify: AS4 seed the recorded name until 21 and replay `logs-piped.json` expected.byPrefix, byName, twoWords, wordOfThePrompt and negativePaths.
-- [ ] AC4 Compare failures after worker death, stop, service exit and removal. Verify: AS4 against expected.afterSessionProcessDied, afterStop and afterRm, using a missing job for the last case until 23. Check idle exit still occurs per `stop-and-kill.json` expected.stop.service.
-- [ ] AC5 Keep R43 partial until 23 exercises real removal. Name the delivering ticket on closure. Keep prior proof, regenerate and commit the index. Verify: run `make docs-index` and `make docs-check` and inspect the ledger diff.
+- [x] AC1 Maintain the worker screen across VT updates and resize. Compare the replay at startup, during the Turn and after it, including truecolor under NO_COLOR. Verify: AS4 render the bytes and compare cells to `logs-piped.json` expected.startWindow, duringTurn and afterTurn. Use the Ryuzi banner and default mode under ADR 0025.
+- [x] AC2 Feed the 900 numbered rows of `logs-retention-piped.json`. The held screen has no markers. The final viewport contains 42 consecutive markers and the end marker. Keep the full journal. Verify: AS4 against expected.logs including afterTurn.distinctMarkerRows and expected.files.
+- [x] AC3 Resolve id, prefix, name, two words and a word only found in the prompt. Compare stdout, stderr and exit codes including missing arguments. Verify: AS4 seed the recorded name until 21 and replay `logs-piped.json` expected.byPrefix, byName, twoWords, wordOfThePrompt and negativePaths.
+- [x] AC4 Compare failures after worker death, stop, service exit and removal. Verify: AS4 against expected.afterSessionProcessDied, afterStop and afterRm, using a missing job for the last case until 23. Check idle exit still occurs per `stop-and-kill.json` expected.stop.service.
+- [x] AC5 Keep R43 partial until 23 exercises real removal. Name the delivering ticket on closure. Keep prior proof, regenerate and commit the index. Verify: run `make docs-index` and `make docs-check` and inspect the ledger diff.
 
 ## Test seam
 

@@ -35,13 +35,13 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Record `grouped-other-tools-120x40.json` in `tests/fixtures/terminal/` first, with the cases listed under Edge cases to pin. Verify: the fixture gives the folded row and the detailed transcript of each case, with build 2.1.337, the evidence id and the inputs.
-- [ ] AC2 Given calls of tools without a row of their own, then the folded row has the words and the count of AC1, while they run and after they end. In the trace, `dR` in `chunk-d6s07s7y.js` writes `calling` or `called` with `N tool` or `N tools`, from the count that `otherToolCount` in `chunk-xghz0rbr.js` holds. Verify: adapter tests replay each case.
-- [ ] AC3 Given such calls in one group with reads and searches, then the parts stand in the recorded order. Verify: replay the mixed case of AC1.
-- [ ] AC4 Given a call that was denied, refused or skipped, then the row says so in the recorded words. The trace writes `did not run N call(s)` and, after other parts, `other call(s)`. The recorded words for a refused Bash call stay as they are. Verify: replay the denied case and the Skill with an unknown name, and the existing test of the refused Bash call passes unchanged.
-- [ ] AC5 The detailed transcript and the classic renderer show these calls as AC1 records them. Verify: replay both.
-- [ ] AC6 This ticket changes the terminal test target `terminal_tool_rows`. `terminal_screen_reader`, `terminal_default_renderer`, `terminal_sessions`, `terminal_selection`, `terminal_plan`, `terminal_mcp` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
-- [ ] AC7 R79 in the ledger names the new tests and any case that AC1 could not reach. Verify: run `make docs-index`, commit the index and run `make docs-check`.
+- [x] AC1 Record `grouped-other-tools-120x40.json` in `tests/fixtures/terminal/` first, with the cases listed under Edge cases to pin. Verify: the fixture gives the folded row and the detailed transcript of each case, with build 2.1.337, the evidence id and the inputs.
+- [x] AC2 Given calls of tools without a row of their own, then the folded row has the words and the count of AC1, while they run and after they end. In the trace, `dR` in `chunk-d6s07s7y.js` writes `calling` or `called` with `N tool` or `N tools`, from the count that `otherToolCount` in `chunk-xghz0rbr.js` holds. Verify: adapter tests replay each case.
+- [x] AC3 Given such calls in one group with reads and searches, then the parts stand in the recorded order. Verify: replay the mixed case of AC1.
+- [x] AC4 Given a call that was denied, refused or skipped, then the row says so in the recorded words. The trace writes `did not run N call(s)` and, after other parts, `other call(s)`. The recorded words for a refused Bash call stay as they are. Verify: replay the denied case and the Skill with an unknown name, and the existing test of the refused Bash call passes unchanged.
+- [x] AC5 The detailed transcript and the classic renderer show these calls as AC1 records them. Verify: replay both.
+- [x] AC6 This ticket changes the terminal test target `terminal_tool_rows`. `terminal_screen_reader`, `terminal_default_renderer`, `terminal_sessions`, `terminal_selection`, `terminal_plan`, `terminal_mcp` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
+- [x] AC7 R79 in the ledger names the new tests and any case that AC1 could not reach. Verify: run `make docs-index`, commit the index and run `make docs-check`.
 
 ## Test seam
 

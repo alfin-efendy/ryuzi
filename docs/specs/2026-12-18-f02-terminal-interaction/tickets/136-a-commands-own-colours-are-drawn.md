@@ -36,13 +36,13 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Record `own-colours-120x40.json` in `tests/fixtures/terminal/` first, with the cases listed under Edge cases to pin. Verify: the fixture gives the styled cells of each case in both renderers, with build 2.1.337, the evidence id and the inputs.
-- [ ] AC2 Given `!` output, a Bash result, the rows of a file change and a reply with SGR 31, then the word is red where `control-characters-120x40.json` has it red, and has no colour of its own where the fixture shows none. Verify: adapter tests compare the styles of the fixture's steps in fullscreen and in the classic renderer.
-- [ ] AC3 Given the other attributes, a colour that crosses a wrap or a line end, and a colour that is never reset, then the cells match AC1. No colour leaves the text it came with: the next entry, the draft and the footer keep their own. Verify: adapter tests replay each case.
-- [ ] AC4 Only the attributes that AC1 shows are taken over, as marks of cells. No byte of the text's own sequences reaches the terminal, and every rule of ticket 113 still holds. Verify: the table tests of `printable.rs` pass, extended with a sequence that is cut off, one with 100 parameters and one with a colon form, and `a_written_files_clipboard_sequence_never_reaches_the_classic_renderer` passes unchanged.
-- [ ] AC5 With `NO_COLOR` the cells match AC1. In the screen-reader mode and in a copy the text has no colours. The width of a row and its wraps do not change. Verify: tests for the four cases.
-- [ ] AC6 This ticket changes the terminal test target `terminal_shell_mode`. `terminal_default_renderer`, `terminal_tool_rows`, `terminal_selection`, `terminal_screen_reader`, `terminal_theme` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
-- [ ] AC7 R6 and R13 in the ledger name the new tests and lose this part of their gaps. Verify: run `make docs-index`, commit the index and run `make docs-check`.
+- [x] AC1 Record `own-colours-120x40.json` in `tests/fixtures/terminal/` first, with the cases listed under Edge cases to pin. Verify: the fixture gives the styled cells of each case in both renderers, with build 2.1.337, the evidence id and the inputs.
+- [x] AC2 Given `!` output, a Bash result, the rows of a file change and a reply with SGR 31, then the word is red where `control-characters-120x40.json` has it red, and has no colour of its own where the fixture shows none. Verify: adapter tests compare the styles of the fixture's steps in fullscreen and in the classic renderer.
+- [x] AC3 Given the other attributes, a colour that crosses a wrap or a line end, and a colour that is never reset, then the cells match AC1. No colour leaves the text it came with: the next entry, the draft and the footer keep their own. Verify: adapter tests replay each case.
+- [x] AC4 Only the attributes that AC1 shows are taken over, as marks of cells. No byte of the text's own sequences reaches the terminal, and every rule of ticket 113 still holds. Verify: the table tests of `printable.rs` pass, extended with a sequence that is cut off, one with 100 parameters and one with a colon form, and `a_written_files_clipboard_sequence_never_reaches_the_classic_renderer` passes unchanged.
+- [x] AC5 With `NO_COLOR` the cells match AC1. In the screen-reader mode and in a copy the text has no colours. The width of a row and its wraps do not change. Verify: tests for the four cases.
+- [x] AC6 This ticket changes the terminal test target `terminal_shell_mode`. `terminal_default_renderer`, `terminal_tool_rows`, `terminal_selection`, `terminal_screen_reader`, `terminal_theme` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
+- [x] AC7 R6 and R13 in the ledger name the new tests and lose this part of their gaps. Verify: run `make docs-index`, commit the index and run `make docs-check`.
 
 ## Test seam
 

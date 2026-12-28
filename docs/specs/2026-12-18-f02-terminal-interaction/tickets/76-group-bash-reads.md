@@ -36,11 +36,11 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Record `grouped-bash-120x40.json` with the stock harness and a mock Provider in a synthetic Workspace. Run `cat sample.txt`, `grep needle sample.txt`, `ls` and `printf hello` separately. Include a read piped to a search, a read followed by an unrelated command, a failed read and consecutive Bash and native Read or Grep calls. Verify: inspect commands, results, active and collapsed rows, counts, order and Ctrl+O detail for each case.
-- [ ] AC2 Classify the displayed command with `chunk-apeq4vjx.js` `isSearchOrReadCommand` and `U9i`. Use `Sor` for searches, `kor` for reads and `wor` for listings. Segments in `bor` alone supply no category. Verify: table-test each set and a nonmember. Test mixtures, skipped segments, invalid input and the initial command check (`H9i`, `O5t`).
-- [ ] AC3 Follow `U9i` for redirection, a cat here-document, sort output and find actions. Verify: use string-only classifier tests for both sides of each guard, including `/dev/null` and an ordinary output file (`Sie`, `B9i`, `F9i` and `Bjn`). No command execution is needed for these branches.
-- [ ] AC4 Count the recognised calls in the recorded groups. Use the recorded wording, order, failure treatment and group boundaries, including the mixed case. Retain the original command and result in detail. Verify: compare AC1 at AS2, including the `cat sample.txt` row, and check the mock Provider still sees the same tool names, inputs and results.
-- [ ] AC5 Add the new proof and remaining gaps to R79. Verify: regenerate the index and run `make docs-check`.
+- [x] AC1 Record `grouped-bash-120x40.json` with the stock harness and a mock Provider in a synthetic Workspace. Run `cat sample.txt`, `grep needle sample.txt`, `ls` and `printf hello` separately. Include a read piped to a search, a read followed by an unrelated command, a failed read and consecutive Bash and native Read or Grep calls. Verify: inspect commands, results, active and collapsed rows, counts, order and Ctrl+O detail for each case.
+- [x] AC2 Classify the displayed command with `chunk-apeq4vjx.js` `isSearchOrReadCommand` and `U9i`. Use `Sor` for searches, `kor` for reads and `wor` for listings. Segments in `bor` alone supply no category. Verify: table-test each set and a nonmember. Test mixtures, skipped segments, invalid input and the initial command check (`H9i`, `O5t`).
+- [x] AC3 Follow `U9i` for redirection, a cat here-document, sort output and find actions. Verify: use string-only classifier tests for both sides of each guard, including `/dev/null` and an ordinary output file (`Sie`, `B9i`, `F9i` and `Bjn`). No command execution is needed for these branches.
+- [x] AC4 Count the recognised calls in the recorded groups. Use the recorded wording, order, failure treatment and group boundaries, including the mixed case. Retain the original command and result in detail. Verify: compare AC1 at AS2, including the `cat sample.txt` row, and check the mock Provider still sees the same tool names, inputs and results.
+- [x] AC5 Add the new proof and remaining gaps to R79. Verify: regenerate the index and run `make docs-check`.
 
 ## Test seam
 

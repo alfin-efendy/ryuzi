@@ -35,11 +35,11 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The interactive reference is recorded: an observer of the main agent and one of a sub-agent's type, its row in the panel and in the footer, a report during a Turn and while the shell is idle, Escape, and an exit while an observer works. Verify: a new recording `observer-120x40.json` in `tests/fixtures/background/`.
-- [ ] AC2 The shell starts the observers on the rules of print mode and sends each digest once. Verify: a unit test in `apps/cli/src/adapters/input/tui/tests/subagent_recordings.rs` that reads the requests at the offline Provider.
-- [ ] AC3 A report reaches the observed conversation and is drawn as recorded. Verify: a unit test that compares the rows.
-- [ ] AC4 Without the switch the shell's requests and rows are unchanged, and at an exit no observer is left. Verify: a unit test for each.
-- [ ] AC5 The ledger row of R64 names the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [x] AC1 The interactive reference is recorded: an observer of the main agent and one of a sub-agent's type, its row in the panel and in the footer, a report during a Turn and while the shell is idle, Escape, and an exit while an observer works. Verify: a new recording `observer-120x40.json` in `tests/fixtures/background/`.
+- [x] AC2 The shell starts the observers on the rules of print mode and sends each digest once. Verify: a unit test in `apps/cli/src/adapters/input/tui/tests/subagent_recordings.rs` that reads the requests at the offline Provider.
+- [x] AC3 A report reaches the observed conversation and is drawn as recorded. Verify: a unit test that compares the rows.
+- [x] AC4 Without the switch the shell's requests and rows are unchanged, and at an exit no observer is left. Verify: a unit test for each.
+- [x] AC5 The ledger row of R64 names the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
 

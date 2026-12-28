@@ -36,12 +36,12 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Before building, record `result-clicks-120x40.json` through the stock harness in fullscreen and classic. Use the cases below. Check `sE` for eligibility and `wm` for collapse timing in `chunk-95501bc6.js` where a snapshot cannot distinguish them. Verify: inspect each target, input, visible rows, hints, scroll position, selection, draft, cursor and mock request list before and after each step.
-- [ ] AC2 Match which cells open a result and which close it. Follow the same entry after it moves on screen. Match the recorded contents, spacing and neighbouring rows, including any reply block that actually opens. Verify: replay AC1 in `terminal_tool_rows` and test the cell mapping after scrolling past a wrapped row.
-- [ ] AC3 Match the interaction with selection. In `chunk-95501bc6.js`, `Xx` lets links through and `wm`'s `Mi` ignores blank cells. It opens immediately but schedules closing with `Cp` (250 ms), retries during a drag and cancels on text selection. Verify: test the timer with a controlled clock and compare AC1's clicks, selection cells and clipboard writes.
-- [ ] AC4 Match the view and individual row states after each Ctrl+O. Preserve the recorded draft and cursor. Verify: replay the paired runs and compare `grouped-bash-120x40.json` (`expected.detail`) as the control without a click. Check the same tool results reach the mock Provider.
-- [ ] AC5 The new replay and the shared terminal tests pass. Verify: run `terminal_keybindings`, `terminal_composer`, `terminal_turn_keys`, `terminal_questions`, `terminal_selection`, `terminal_scrolling`, `terminal_screen_reader`, `terminal_tool_rows` and `terminal_walkthrough` and report the results.
-- [ ] AC6 Update R80 in the ledger with the comparisons and any remaining gap. Verify: run `make docs-index`, commit the index and run `make docs-check`.
+- [x] AC1 Before building, record `result-clicks-120x40.json` through the stock harness in fullscreen and classic. Use the cases below. Check `sE` for eligibility and `wm` for collapse timing in `chunk-95501bc6.js` where a snapshot cannot distinguish them. Verify: inspect each target, input, visible rows, hints, scroll position, selection, draft, cursor and mock request list before and after each step.
+- [x] AC2 Match which cells open a result and which close it. Follow the same entry after it moves on screen. Match the recorded contents, spacing and neighbouring rows, including any reply block that actually opens. Verify: replay AC1 in `terminal_tool_rows` and test the cell mapping after scrolling past a wrapped row.
+- [x] AC3 Match the interaction with selection. In `chunk-95501bc6.js`, `Xx` lets links through and `wm`'s `Mi` ignores blank cells. It opens immediately but schedules closing with `Cp` (250 ms), retries during a drag and cancels on text selection. Verify: test the timer with a controlled clock and compare AC1's clicks, selection cells and clipboard writes.
+- [x] AC4 Match the view and individual row states after each Ctrl+O. Preserve the recorded draft and cursor. Verify: replay the paired runs and compare `grouped-bash-120x40.json` (`expected.detail`) as the control without a click. Check the same tool results reach the mock Provider.
+- [x] AC5 The new replay and the shared terminal tests pass. Verify: run `terminal_keybindings`, `terminal_composer`, `terminal_turn_keys`, `terminal_questions`, `terminal_selection`, `terminal_scrolling`, `terminal_screen_reader`, `terminal_tool_rows` and `terminal_walkthrough` and report the results.
+- [x] AC6 Update R80 in the ledger with the comparisons and any remaining gap. Verify: run `make docs-index`, commit the index and run `make docs-check`.
 
 ## Test seam
 

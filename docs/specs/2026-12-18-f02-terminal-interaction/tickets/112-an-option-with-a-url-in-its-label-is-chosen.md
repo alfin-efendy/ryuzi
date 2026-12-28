@@ -37,12 +37,12 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Record `option-label-urls-120x40.json` in `tests/fixtures/terminal/` first. Set `BROWSER` to a stand-in program that only logs its arguments, so that no window opens. Verify: the fixture gives the logged URL or its absence, the screen and the requests after each case listed under Edge cases to pin, with build 2.1.337, the evidence id and the inputs.
-- [ ] AC2 Given a click on an option whose label shows a URL, then the shell chooses the option and opens nothing, with or without Ctrl or Alt. The trace is the release branch of `handleMouseEvent` in `chunk-jejvrp4j.js`: it follows a link only when `dispatchMouseClick` returned `"unhandled"`. Verify: adapter tests in `apps/cli/src/adapters/input/tui/tests/option_clicks.rs` replay AC1 for a question and a Permission prompt.
-- [ ] AC3 Given a click with Ctrl on such an option before its 300 ms have passed, then the shell neither chooses the option nor opens the URL. Verify: an adapter test with a controlled clock replays that case of AC1.
-- [ ] AC4 A URL in a row of the prompt that is no option opens as it does today. A click on a link in an openable result still neither opens nor closes that result. Verify: replay AC1, and the adapter tests of `reply_links.rs` pass unchanged.
-- [ ] AC5 This ticket changes the terminal test target `terminal_questions`, where one launch with `RYUZI_NO_BROWSER=1` clicks a URL in an option's label. `terminal_selection`, `terminal_reply_links`, `terminal_tool_rows`, `terminal_default_renderer` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
-- [ ] AC6 R22 and R65 in the ledger name the new tests and lose the gap about a URL in an option's label. Verify: run `make docs-index`, commit the index and run `make docs-check`.
+- [x] AC1 Record `option-label-urls-120x40.json` in `tests/fixtures/terminal/` first. Set `BROWSER` to a stand-in program that only logs its arguments, so that no window opens. Verify: the fixture gives the logged URL or its absence, the screen and the requests after each case listed under Edge cases to pin, with build 2.1.337, the evidence id and the inputs.
+- [x] AC2 Given a click on an option whose label shows a URL, then the shell chooses the option and opens nothing, with or without Ctrl or Alt. The trace is the release branch of `handleMouseEvent` in `chunk-jejvrp4j.js`: it follows a link only when `dispatchMouseClick` returned `"unhandled"`. Verify: adapter tests in `apps/cli/src/adapters/input/tui/tests/option_clicks.rs` replay AC1 for a question and a Permission prompt.
+- [x] AC3 Given a click with Ctrl on such an option before its 300 ms have passed, then the shell neither chooses the option nor opens the URL. Verify: an adapter test with a controlled clock replays that case of AC1.
+- [x] AC4 A URL in a row of the prompt that is no option opens as it does today. A click on a link in an openable result still neither opens nor closes that result. Verify: replay AC1, and the adapter tests of `reply_links.rs` pass unchanged.
+- [x] AC5 This ticket changes the terminal test target `terminal_questions`, where one launch with `RYUZI_NO_BROWSER=1` clicks a URL in an option's label. `terminal_selection`, `terminal_reply_links`, `terminal_tool_rows`, `terminal_default_renderer` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
+- [x] AC6 R22 and R65 in the ledger name the new tests and lose the gap about a URL in an option's label. Verify: run `make docs-index`, commit the index and run `make docs-check`.
 
 ## Test seam
 

@@ -109,18 +109,9 @@ pub(super) fn run<P: Profile>(
         }
     }
 
-    loop {
-        draw(
-            &mut terminal,
-            &header,
-            with_warning(security_notes()),
-            hinted(console).is_some(),
-        )?;
-        match next_key(console)? {
-            Some(Key::Enter) => break,
-            Some(Key::CtrlC) if second_press(console) => return ended(&mut terminal),
-            _ => {}
-        }
+    let notes = with_warning(security_notes());
+    if !read_notes(console, &mut terminal, &header, &notes)? {
+        return ended(&mut terminal);
     }
     console.dialog_interrupt = None;
     // The trust dialog starts where the first-run screens started, with them erased.
@@ -180,6 +171,32 @@ pub(super) fn choose_theme(
                     }
                 }
             }
+            _ => {}
+        }
+    }
+}
+
+/// Shows the security `notes` below `header` until an Enter typed once they were on the screen:
+/// false when Ctrl+C was pressed twice.
+pub(super) fn read_notes(
+    console: &mut Console,
+    terminal: &mut Terminal<impl Backend>,
+    header: &[String],
+    notes: &[String],
+) -> io::Result<bool> {
+    let mut drawn = false;
+    loop {
+        if !drawn {
+            console.begin_prompt()?;
+        }
+        draw(terminal, header, notes.to_vec(), hinted(console).is_some())?;
+        if !drawn {
+            console.first_frame_shown()?;
+            drawn = true;
+        }
+        match next_key(console)? {
+            Some(Key::Enter) => return Ok(true),
+            Some(Key::CtrlC) if second_press(console) => return Ok(false),
             _ => {}
         }
     }

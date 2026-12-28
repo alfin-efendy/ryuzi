@@ -36,12 +36,12 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Record `background-wraps-copy-120x40.json` in `tests/fixtures/terminal/` first: a drag over a wrapped Workflow call row, and over a wrapped prompt and a wrapped reply in a teammate's view. Verify: the fixture gives the copied text and the screen of each case, with build 2.1.337, the evidence id and the inputs. A case that the comparator cannot be brought to is named in the fixture's `coverage`, and the test then expects the unwrapped text.
-- [ ] AC2 Given a wrapped Workflow call row, when it is copied, then the text matches AC1. Its rows on the screen stay as recorded in `workflow-shell-120x40.json` and `team-in-process-120x40.json` in `tests/fixtures/background/`. Verify: an adapter test copies the rows, and the existing tests against both fixtures pass unchanged.
-- [ ] AC3 Given a wrapped prompt, typed line or reply in the teammate view, when it is copied, then the text matches AC1. Verify: an adapter test for each of the three.
-- [ ] AC4 Given a URL that wraps in either place, when either row is clicked with Ctrl, then the shell opens the whole URL. Verify: an adapter test clicks both rows with the stand-in opener.
-- [ ] AC5 This ticket changes the terminal test target `terminal_selection`, where one launch copies a wrapped Workflow call row. `terminal_workflow`, `terminal_teams`, `terminal_tool_rows`, `terminal_sessions`, `terminal_default_renderer` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
-- [ ] AC6 R22 in the ledger names the new tests and loses the gap about these rows. Verify: run `make docs-index`, commit the index and run `make docs-check`.
+- [x] AC1 Record `background-wraps-copy-120x40.json` in `tests/fixtures/terminal/` first: a drag over a wrapped Workflow call row, and over a wrapped prompt and a wrapped reply in a teammate's view. Verify: the fixture gives the copied text and the screen of each case, with build 2.1.337, the evidence id and the inputs. A case that the comparator cannot be brought to is named in the fixture's `coverage`, and the test then expects the unwrapped text.
+- [x] AC2 Given a wrapped Workflow call row, when it is copied, then the text matches AC1. Its rows on the screen stay as recorded in `workflow-shell-120x40.json` and `team-in-process-120x40.json` in `tests/fixtures/background/`. Verify: an adapter test copies the rows, and the existing tests against both fixtures pass unchanged.
+- [x] AC3 Given a wrapped prompt, typed line or reply in the teammate view, when it is copied, then the text matches AC1. Verify: an adapter test for each of the three.
+- [x] AC4 Given a URL that wraps in either place, when either row is clicked with Ctrl, then the shell opens the whole URL. Verify: an adapter test clicks both rows with the stand-in opener.
+- [x] AC5 This ticket changes the terminal test target `terminal_selection`, where one launch copies a wrapped Workflow call row. `terminal_workflow`, `terminal_teams`, `terminal_tool_rows`, `terminal_sessions`, `terminal_default_renderer` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
+- [x] AC6 R22 in the ledger names the new tests and loses the gap about these rows. Verify: run `make docs-index`, commit the index and run `make docs-check`.
 
 ## Test seam
 

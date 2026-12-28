@@ -4,7 +4,7 @@
 - Date: 2026-12-22
 - Decided by: the orchestrator of the f12-background-and-delegated-work run, by the owner's rule that a recording wins (2026-12-14) and the rewrite stays 1:1
 - Kind: parity (agent's call)
-- Deviates from reference: yes: a `disallowedTools` value that cannot be read still refuses, and a server-wide `mcp__` entry there does not count as taking a listed tool of that server
+- Deviates from reference: yes: a `disallowedTools` value that cannot be read still refuses, and a server-wide `mcp__` entry there does not count as taking a listed tool of that server (until the amendment of 2026-12-28; since then it does)
 - Spec: f12-background-and-delegated-work/R66
 - Amends: 0066
 - Amended by: none
