@@ -590,7 +590,8 @@ fn task_stop_ends_a_shells_watch_and_nothing_follows() {
             // Reproduce a Provider that takes longer than the old command's three-second wait.
             sleep("slow provider", 3500),
             case.tick("the stop, the reply and any later Turn", 4),
-            checkpoint(wait_for_within("stopped", "● Ack 1.", 20_000)),
+            // The hook starts eight processes before the call runs.
+            checkpoint(wait_for("stopped", "● Ack 1.")),
             sleep("STOP_END", 6000),
         ]
         .into_iter()
