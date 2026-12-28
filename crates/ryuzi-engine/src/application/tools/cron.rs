@@ -1046,16 +1046,20 @@ impl<E: Effects> Actions<E> {
     }
 
     /// Whether a job that the conversation in hand made, or one that /clear emptied before it, is
-    /// still to run in the main conversation: one that this Session alone keeps, or a durable one
-    /// that names the Session. Another Session's durable job holds nothing of this conversation.
+    /// still to run in the main conversation, or was missed and is still to be told of: one that
+    /// this Session alone keeps, or a durable one that names the Session. Another Session's durable
+    /// job holds nothing of this conversation.
     pub(super) fn holds_own_job(&self) -> bool {
-        let own = |made: &String| {
-            let hand = self.session.as_ref().is_some_and(|(id, _)| id == made);
-            hand || self.emptied.contains(made)
+        let made_here = |made: &String| {
+            (self.session.as_ref()).is_some_and(|(id, _)| {
+                id == made || (self.emptied.get(id)).is_some_and(|before| before.contains(made))
+            })
         };
-        let own = |job: &Job| !job.durable || job.session.as_ref().is_some_and(own);
+        let own = |job: &Job| !job.durable || job.session.as_ref().is_some_and(made_here);
+        let missed = || self.judged().cron.watch().missed.iter().any(own);
         self.next_due(|job| job.agent.is_none() && own(job))
             .is_some()
+            || missed()
     }
 
     /// The job whose time came first of those due at `now` (milliseconds since the Unix epoch),
@@ -1972,8 +1976,9 @@ mod tests {
     }
 
     /// A saved job counts as the conversation's own while that is in hand, and once /clear emptied
-    /// it, however often: also after it ran, and where an earlier process made it. One of another
-    /// Session counts for none, and /resume leaves the jobs of the Session left behind.
+    /// it, however often: also after it ran, where an earlier process made it, and where /resume
+    /// went to another Session and came back. One of another Session counts for none, and /resume
+    /// leaves the jobs of the Session left behind.
     #[test]
     fn a_saved_job_counts_for_the_conversation_that_made_it() {
         let results = PathBuf::new;
@@ -1997,9 +2002,16 @@ mod tests {
         actions.leave_session();
         actions.set_session("four", results());
         assert!(!actions.awaits_reports());
-        actions.leave_session();
-        actions.set_session("one", results());
-        assert!(actions.awaits_reports());
+        for (back, counts) in [
+            ("three", true),
+            ("four", false),
+            ("two", true),
+            ("one", true),
+        ] {
+            actions.leave_session();
+            actions.set_session(back, results());
+            assert_eq!(actions.awaits_reports(), counts, "{back}");
+        }
 
         let mut memory = Memory::default();
         let mut actions = Actions::new(Policy::default(), places(), &mut memory);
@@ -2210,6 +2222,28 @@ mod tests {
         let at = 6 * HOUR + 420_000;
         assert_eq!(actions.due_scheduled(at).unwrap().prompt, "Ahead.");
         assert!(ids(&mut actions).is_empty());
+    }
+
+    /// A missed job that the Model is still to be told of counts for the conversation that made
+    /// it as one still to run does: its prompt goes out in the note.
+    #[test]
+    fn a_missed_job_counts_until_the_model_was_told() {
+        for (maker, counts) in [("one", true), ("another", false)] {
+            let mut memory = Memory::default();
+            let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+            let members = json!({"recurring": null, "maxAgeMs": null, "createdBySessionId": maker});
+            put(
+                &mut actions,
+                json!([with(earlier("00000001", "7 1 1 1 *", 0), members)]),
+            );
+            let opened = 5 * HOUR;
+            actions.set_session("one", PathBuf::new());
+            actions.look_for_jobs(opened);
+            actions.set_session("two", PathBuf::new());
+            assert_eq!(actions.awaits_reports(), counts, "{maker}");
+            assert!(actions.missed_scheduled(opened).is_some());
+            assert!(!actions.awaits_reports(), "{maker}");
+        }
     }
 
     /// Missed jobs that could not be told, or not be taken out of the file, stay there for a

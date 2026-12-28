@@ -143,8 +143,8 @@ pub struct Actions<E: Effects> {
     timeouts: Timeouts,
     plan_profile: Option<PathBuf>,
     session: Option<(String, PathBuf)>,
-    /// The IDs of the Sessions whose conversations /clear emptied before the one in hand began.
-    emptied: Vec<String>,
+    /// The Sessions that /clear began, each with the IDs of those it emptied before it.
+    emptied: std::collections::HashMap<String, Vec<String>>,
     tasks: Vec<Started>,
     /// Where the background commands and the moved calls to tool servers are posted while they
     /// run.

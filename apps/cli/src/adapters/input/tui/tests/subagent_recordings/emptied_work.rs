@@ -3,6 +3,7 @@
 //! background, a job of the Session, and what waits for the next prompt. Each holds words or output
 //! of the conversation it is from.
 
+use super::super::super::Answer as Said;
 use super::super::background_footer::monitoring;
 use super::super::mcp_move::{moving, slow};
 use super::super::panel::{rewind_turns, REWIND_ID};
@@ -124,12 +125,22 @@ fn with_saved_job<'a>(
     scratch: &Scratch,
     maker: &str,
 ) -> (Shell<'a>, ToolRecord, Arc<Recording>) {
+    with_saved_job_at(boot, scratch, maker, 0.0)
+}
+
+/// As [`with_saved_job`], for a job that is due at `at`.
+fn with_saved_job_at<'a>(
+    boot: &'a mut Boot,
+    scratch: &Scratch,
+    maker: &str,
+    at: f64,
+) -> (Shell<'a>, ToolRecord, Arc<Recording>) {
     let extra = vec![text("NOTED"), text("NOTED")];
     let (mut shell, record) = rewind_turns(boot, scratch, 1, extra);
     let (_, second) = providers(Vec::new());
     let second = second.shared();
     shell.conversation.add_provider(second.clone());
-    let mut due = job(FOUND, 0.0);
+    let mut due = job(FOUND, at);
     due.durable = true;
     due.session = Some(maker.into());
     let task = json!({"id": due.id, "cron": due.cron, "prompt": due.prompt, "createdAt": 0,
@@ -151,6 +162,29 @@ fn a_saved_jobs_prompt_goes_to_another_provider_by_a_yes_alone() {
         let (mut shell, record, second) = with_saved_job(&mut boot, &scratch, REWIND_ID);
         goes_by_a_yes_alone((&mut shell, &record), &second, (case, &scratch), || ());
     }
+}
+
+/// /resume leaves the conversation that /clear began, and comes back to it: the saved job of the
+/// one emptied before it still runs in this shell, so it is asked about as before.
+#[test]
+fn a_saved_job_is_asked_about_after_another_session_was_resumed() {
+    let scratch = Scratch::new("emptied-job-back");
+    let mut boot = Boot::default();
+    let later = 4e12;
+    let (mut shell, _record, _second) = with_saved_job_at(&mut boot, &scratch, REWIND_ID, later);
+    let began = |shell: &mut Shell<'_>| {
+        Clear.empties(shell, &scratch);
+        shell.prompt("Say hello.");
+        shell.session.clone()
+    };
+    let (back, away) = (began(&mut shell), began(&mut shell));
+    assert_ne!(back, away);
+    let yes = |_: &Shell<'_>, _: &Dialog| Ok(Said::Proceed);
+    let resumed = shell.resume_selected(Resume::Previous(back), None, yes);
+    assert!(resumed.unwrap());
+    Rewind.empties(&mut shell, &scratch);
+    shell.enter("/model openai::far");
+    assert!(question(&shell).is_some() && !moved(&shell));
 }
 
 /// One of another Session, perhaps of an earlier day, is not asked about at each change.

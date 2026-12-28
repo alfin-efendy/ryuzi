@@ -170,8 +170,11 @@ impl<E: Effects> Actions<E> {
     /// was not left first ([`Actions::leave_session`]) goes on in this one with what works for it,
     /// as after /clear.
     pub fn set_session(&mut self, id: &str, results: PathBuf) {
-        let before = self.session.replace((id.to_owned(), results));
-        self.emptied.extend(before.map(|(before, _)| before));
+        if let Some((before, _)) = self.session.replace((id.to_owned(), results)) {
+            let mut emptied = self.emptied.get(&before).cloned().unwrap_or_default();
+            emptied.push(before);
+            self.emptied.insert(id.to_owned(), emptied);
+        }
     }
 
     /// Ends the Session's part of the Actions. A notification still queued
@@ -190,7 +193,6 @@ impl<E: Effects> Actions<E> {
         self.mcp_tasks.stop_all();
         self.taken.clear();
         self.untold.clear();
-        self.emptied.clear();
         if let Some((id, _)) = self.session.take() {
             self.effects.remove_task_output(&id);
         }
