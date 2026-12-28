@@ -34,11 +34,11 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference is recorded: a slow call to a local HTTP server in the shell and in print mode, and a quick call to the same stdio server while a moved call is never answered, from the main conversation and from a sub-agent. Verify: new recordings `mcp-move-servers-120x40.json` and `mcp-move-servers-print.json` in `tests/fixtures/background/`.
-- [ ] AC2 An HTTP server's slow call moves after the same delay and under the same switches as a stdio server's, and its answer starts a notification Turn. Verify: tests in `apps/cli/tests/print/mcp_tasks.rs` and `apps/cli/src/adapters/input/tui/tests/mcp_move.rs`.
-- [ ] AC3 A second call to a server is sent while an earlier one waits, and each answer reaches its own call, also in reverse order. Verify: a unit test of the MCP Client, and a test in `mcp_tasks.rs` where the first call is never answered.
-- [ ] AC4 Stopping one call cancels that call alone, and a server's end fails every call that waits for it. Verify: unit tests beside the MCP Client.
-- [ ] AC5 The ledger row of R36 names the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [x] AC1 The reference is recorded: a slow call to a local HTTP server in the shell and in print mode, and a quick call to the same stdio server while a moved call is never answered, from the main conversation and from a sub-agent. Verify: new recordings `mcp-move-servers-120x40.json` and `mcp-move-servers-print.json` in `tests/fixtures/background/`.
+- [x] AC2 An HTTP server's slow call moves after the same delay and under the same switches as a stdio server's, and its answer starts a notification Turn. Verify: tests in `apps/cli/tests/print/mcp_tasks.rs` and `apps/cli/src/adapters/input/tui/tests/mcp_move.rs`.
+- [x] AC3 A second call to a server is sent while an earlier one waits, and each answer reaches its own call, also in reverse order. Verify: a unit test of the MCP Client, and a test in `mcp_tasks.rs` where the first call is never answered.
+- [x] AC4 Stopping one call cancels that call alone, and a server's end fails every call that waits for it. Verify: unit tests beside the MCP Client.
+- [x] AC5 The ledger row of R36 names the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
 

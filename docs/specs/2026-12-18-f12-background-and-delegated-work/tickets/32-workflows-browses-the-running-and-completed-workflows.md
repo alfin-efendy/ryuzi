@@ -37,11 +37,11 @@ Produces (exact, because the ledger builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the shell and no workflow run, when `/workflows` is entered, then the panel shows the recorded empty state, and the key that the recording closes it with returns to the composer. Verify: an AS2 test on conhost (ADR 0001), which compares the screen after each step against a new recording of the reference under `tests/fixtures/background/`.
-- [ ] AC2 Given a workflow run that has not ended (the recording holds the reply of the run's last agent), when `/workflows` is entered, then the panel lists the run as running, with the rows the recording shows (at least its title from the script's `meta` block and its state). Verify: an AS2 test on conhost against the same recording as AC1.
-- [ ] AC3 Given the same run after its end, when `/workflows` is entered, then the panel lists the run as completed, as the recording shows it, and a run that failed is listed as the recording shows a failed run. Verify: an AS2 test on conhost against the same recording as AC1.
-- [ ] AC4 Given a Turn that is still running, when `/workflows` is entered, then the panel opens at once, without waiting for the Turn to end (the reference marks the command immediate). Verify: an AS2 test on conhost against the same recording as AC1.
-- [ ] AC5 The ledger row of R71 names its new proof and stays partial for any missing F02 action or unmeasured case. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [x] AC1 Given the shell and no workflow run, when `/workflows` is entered, then the panel shows the recorded empty state, and the key that the recording closes it with returns to the composer. Verify: an AS2 test on conhost (ADR 0001), which compares the screen after each step against a new recording of the reference under `tests/fixtures/background/`.
+- [x] AC2 Given a workflow run that has not ended (the recording holds the reply of the run's last agent), when `/workflows` is entered, then the panel lists the run as running, with the rows the recording shows (at least its title from the script's `meta` block and its state). Verify: an AS2 test on conhost against the same recording as AC1.
+- [x] AC3 Given the same run after its end, when `/workflows` is entered, then the panel lists the run as completed, as the recording shows it, and a run that failed is listed as the recording shows a failed run. Verify: an AS2 test on conhost against the same recording as AC1.
+- [x] AC4 Given a Turn that is still running, when `/workflows` is entered, then the panel opens at once, without waiting for the Turn to end (the reference marks the command immediate). Verify: an AS2 test on conhost against the same recording as AC1.
+- [x] AC5 The ledger row of R71 names its new proof and stays partial for any missing F02 action or unmeasured case. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
 

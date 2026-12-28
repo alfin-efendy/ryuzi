@@ -34,11 +34,11 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 A sub-agent of a type with `permissionMode` `acceptEdits` writes in the Workspace without a question, and one without the member is refused, as cases `m2-permissionMode` and `m2-write-base` record. Verify: tests in `apps/cli/tests/tool_loop/agent_options.rs` that replay both cases.
-- [ ] AC2 The source's rule for a Session mode and a definition's mode together is built: which one wins, and what a Session in plan mode or with bypass does. A definition never lets a sub-agent do what a deny rule of the Session forbids. Verify: unit tests, one per pair of modes the source tells apart, and the report names the lines read.
-- [ ] AC3 A type with `skills` gets each named skill's tags and body after its prompt in its first message, as case `m2-skills` records. A name that is no skill is treated as the source treats it. Verify: a test in `agent_options.rs` that replays the case.
-- [ ] AC4 A type that sets `hooks` is still refused in the present words, after the two members above stop being refused or dropped. Verify: a test that starts a type with all three members.
-- [ ] AC5 The ledger row of R14 names the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [x] AC1 A sub-agent of a type with `permissionMode` `acceptEdits` writes in the Workspace without a question, and one without the member is refused, as cases `m2-permissionMode` and `m2-write-base` record. Verify: tests in `apps/cli/tests/tool_loop/agent_options.rs` that replay both cases.
+- [x] AC2 The source's rule for a Session mode and a definition's mode together is built: which one wins, and what a Session in plan mode or with bypass does. A definition never lets a sub-agent do what a deny rule of the Session forbids. Verify: unit tests, one per pair of modes the source tells apart, and the report names the lines read.
+- [x] AC3 A type with `skills` gets each named skill's tags and body after its prompt in its first message, as case `m2-skills` records. A name that is no skill is treated as the source treats it. Verify: a test in `agent_options.rs` that replays the case.
+- [x] AC4 A type that sets `hooks` is still refused in the present words, after the two members above stop being refused or dropped. Verify: a test that starts a type with all three members.
+- [x] AC5 The ledger row of R14 names the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
 

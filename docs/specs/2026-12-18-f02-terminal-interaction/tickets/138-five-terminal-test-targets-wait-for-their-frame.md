@@ -35,13 +35,13 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 The cause is shown first. Verify: with the shell's draw delayed past the 150 ms window by a temporary change, run each test named below and report the comparison at which it fails. The temporary change is not committed. If a test does not fail this way, the report gives the cause found for it.
-- [ ] AC2 In `terminal_theme`, `a_custom_theme_draws_the_frame_in_its_colours` and `a_custom_theme_is_made_saved_and_chosen_from_the_picker` wait for the frame of each recorded step. Verify: both pass with the delay of AC1.
-- [ ] AC3 In `terminal_discovery`, `user_and_project_commands_in_the_menu` and `wide_and_emoji_descriptions_in_the_menu` wait for the menu after each key. Verify: both pass with the delay of AC1.
-- [ ] AC4 In `terminal_screen_reader`, `the_mode_wins_over_the_other_variables` and `the_review_page_reads_its_answers_and_asks_y_or_n` wait for the line that each key changes. Verify: both pass with the delay of AC1.
-- [ ] AC5 `prompt_clicks_on_several_choices` in `terminal_questions` and `a_workflow_call_shows_its_launch_progress_and_completion` in `terminal_workflow` wait for the frame after each key and click. Verify: both pass with the delay of AC1. A click that has to come within a recorded time after the prompt still does.
-- [ ] AC6 No expected value changes, no comparison is dropped and no time limit grows to hide a late frame. Verify: the change touches waits only, and the report lists each wait that stays on quiet, with its reason.
-- [ ] AC7 This ticket changes the terminal test targets `terminal_theme`, `terminal_discovery`, `terminal_screen_reader`, `terminal_questions` and `terminal_workflow`. `terminal_walkthrough` still passes. Verify: each named test passes ten times alone, and the whole terminal lane passes once. Report both.
+- [x] AC1 The cause is shown first. Verify: with the shell's draw delayed past the 150 ms window by a temporary change, run each test named below and report the comparison at which it fails. The temporary change is not committed. If a test does not fail this way, the report gives the cause found for it.
+- [x] AC2 In `terminal_theme`, `a_custom_theme_draws_the_frame_in_its_colours` and `a_custom_theme_is_made_saved_and_chosen_from_the_picker` wait for the frame of each recorded step. Verify: both pass with the delay of AC1.
+- [x] AC3 In `terminal_discovery`, `user_and_project_commands_in_the_menu` and `wide_and_emoji_descriptions_in_the_menu` wait for the menu after each key. Verify: both pass with the delay of AC1.
+- [x] AC4 In `terminal_screen_reader`, `the_mode_wins_over_the_other_variables` and `the_review_page_reads_its_answers_and_asks_y_or_n` wait for the line that each key changes. Verify: both pass with the delay of AC1.
+- [x] AC5 `prompt_clicks_on_several_choices` in `terminal_questions` and `a_workflow_call_shows_its_launch_progress_and_completion` in `terminal_workflow` wait for the frame after each key and click. Verify: both pass with the delay of AC1. A click that has to come within a recorded time after the prompt still does.
+- [x] AC6 No expected value changes, no comparison is dropped and no time limit grows to hide a late frame. Verify: the change touches waits only, and the report lists each wait that stays on quiet, with its reason.
+- [x] AC7 This ticket changes the terminal test targets `terminal_theme`, `terminal_discovery`, `terminal_screen_reader`, `terminal_questions` and `terminal_workflow`. `terminal_walkthrough` still passes. Verify: each named test passes ten times alone, and the whole terminal lane passes once. Report both.
 
 ## Test seam
 

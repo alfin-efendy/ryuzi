@@ -35,10 +35,10 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The Workflow tool's description says in Ryuzi's words (ADR 0025, ADR 0079) what the three options of agent() do, with the facts the engine checks. Verify: a test of the offered description that finds each name, and a script in `apps/cli/tests/print/workflow_agent_types.rs` written as the description says.
-- [ ] AC2 The launch result points the Model to `/workflows` in the shell, where the panel exists. Print mode has no panel, so its result does not name it, and the report names that difference from the recording. Verify: a test in each Client.
-- [ ] AC3 A resumed Session tells the Model once of a run that did not finish before the earlier process ended, with the status and summary that `workflow-resume-print.json` records. Verify: a test in `apps/cli/tests/print/workflow_resume.rs`.
-- [ ] AC4 The ledger row of R66 names the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [x] AC1 The Workflow tool's description says in Ryuzi's words (ADR 0025, ADR 0079) what the three options of agent() do, with the facts the engine checks. Verify: a test of the offered description that finds each name, and a script in `apps/cli/tests/print/workflow_agent_types.rs` written as the description says.
+- [x] AC2 The launch result points the Model to `/workflows` in the shell, where the panel exists. Print mode has no panel, so its result does not name it, and the report names that difference from the recording. Verify: a test in each Client.
+- [x] AC3 A resumed Session tells the Model once of a run that did not finish before the earlier process ended, with the status and summary that `workflow-resume-print.json` records. Verify: a test in `apps/cli/tests/print/workflow_resume.rs`.
+- [x] AC4 The ledger row of R66 names the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
 

@@ -36,11 +36,11 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 The exit dialog (`background_exit.rs`), the fullscreen offer (`fullscreen_offer.rs`), the switch dialog (`conversation/clicks.rs`), the two dialogs in `permissions.rs`, the choices in `rewind.rs` and the theme picker fill `Options` while they draw. Verify: a search finds no code in these files that works out an option's row from the length of the drawn rows.
-- [ ] AC2 Every cell that chooses an option today still chooses the same one, and no other cell does. Verify: before the change, a test writes the option under every cell of each dialog at 120x40 and 80x24. Compare the list after the change.
-- [ ] AC3 A row added above or below the options keeps the clicks right. Verify: for each dialog, a unit test draws it with one more footer row and clicks each option.
-- [ ] AC4 The dialogs look as before in both renderers and in screen-reader mode. Verify: their frame tests pass unchanged.
-- [ ] AC5 No terminal test target changes. `terminal_questions`, `terminal_renderer`, `terminal_default_renderer`, `terminal_sessions`, `terminal_monitor`, `terminal_theme`, `terminal_model`, `terminal_exit`, `terminal_selection`, `terminal_screen_reader` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
+- [x] AC1 The exit dialog (`background_exit.rs`), the fullscreen offer (`fullscreen_offer.rs`), the switch dialog (`conversation/clicks.rs`), the two dialogs in `permissions.rs`, the choices in `rewind.rs` and the theme picker fill `Options` while they draw. Verify: a search finds no code in these files that works out an option's row from the length of the drawn rows.
+- [x] AC2 Every cell that chooses an option today still chooses the same one, and no other cell does. Verify: before the change, a test writes the option under every cell of each dialog at 120x40 and 80x24. Compare the list after the change.
+- [x] AC3 A row added above or below the options keeps the clicks right. Verify: for each dialog, a unit test draws it with one more footer row and clicks each option.
+- [x] AC4 The dialogs look as before in both renderers and in screen-reader mode. Verify: their frame tests pass unchanged.
+- [x] AC5 No terminal test target changes. `terminal_questions`, `terminal_renderer`, `terminal_default_renderer`, `terminal_sessions`, `terminal_monitor`, `terminal_theme`, `terminal_model`, `terminal_exit`, `terminal_selection`, `terminal_screen_reader` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
 
 ## Test seam
 

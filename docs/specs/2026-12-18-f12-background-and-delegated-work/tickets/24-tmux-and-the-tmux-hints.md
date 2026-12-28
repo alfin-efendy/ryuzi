@@ -36,9 +36,9 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Record terminal startup with CLAUDE_CODE_TMUX_SESSION unset, then CLAUDE_CODE_TMUX_SESSION=c12tmux and CLAUDE_CODE_TMUX_PREFIX=C-b. Repeat with CLAUDE_CODE_TMUX_PREFIX_CONFLICTS true and false. Match absence, the ordinary detach hint and the doubled prefix hint. Verify: AS2 conhost at 120×40 against tmux-hints-120x40.json and `chunk-95501bc6.js` tmux-session. Substitute Ryuzi in the conflict explanation.
-- [ ] AC2 On a pipe run -w c12wt --tmux, the classic form --tmux=classic, --tmux without -w and --tmux before a subcommand. Compare worktree effects, refusal or stub arguments after ticket 22’s name substitutions. Verify: AS1 against tmux-launch-piped.json and `chunk-ht86dyvc.js` --tmux. Match both output streams, exit status and the stub log.
-- [ ] AC3 Name 24 on R53 and R57. Keep R57 partial for unmeasured tmux and iTerm2 panes unless the recording proves Windows refuses the launch and the refusal matches. Name the delivering ticket on closure. Keep prior proof, regenerate and commit the index. Verify: run `make docs-index` and `make docs-check` and inspect the ledger diff.
+- [x] AC1 Record terminal startup with CLAUDE_CODE_TMUX_SESSION unset, then CLAUDE_CODE_TMUX_SESSION=c12tmux and CLAUDE_CODE_TMUX_PREFIX=C-b. Repeat with CLAUDE_CODE_TMUX_PREFIX_CONFLICTS true and false. Match absence, the ordinary detach hint and the doubled prefix hint. Verify: AS2 conhost at 120×40 against tmux-hints-120x40.json and `chunk-95501bc6.js` tmux-session. Substitute Ryuzi in the conflict explanation.
+- [x] AC2 On a pipe run -w c12wt --tmux, the classic form --tmux=classic, --tmux without -w and --tmux before a subcommand. Compare worktree effects, refusal or stub arguments after ticket 22’s name substitutions. Verify: AS1 against tmux-launch-piped.json and `chunk-ht86dyvc.js` --tmux. Match both output streams, exit status and the stub log.
+- [x] AC3 Name 24 on R53 and R57. Keep R57 partial for unmeasured tmux and iTerm2 panes unless the recording proves Windows refuses the launch and the refusal matches. Name the delivering ticket on closure. Keep prior proof, regenerate and commit the index. Verify: run `make docs-index` and `make docs-check` and inspect the ledger diff.
 
 ## Test seam
 

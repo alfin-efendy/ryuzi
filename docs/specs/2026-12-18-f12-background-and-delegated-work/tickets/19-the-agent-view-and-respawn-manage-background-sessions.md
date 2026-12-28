@@ -35,10 +35,10 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 For one running job reproduce the success bytes and exit status of `worker-second-crash-piped.json` expected.respawn. Compare new pid, identity, history, sibling and request count in a two-job run. Verify: AS4 against expected.agentsJson, expected.files and a new `respawn-piped.json`. Use a normal active job for the new case.
-- [ ] AC2 Record --all with two jobs and with no jobs, omitted argument, stopped id and unknown id. Compare stdout, stderr, status, affected jobs and journal effects including failure. Verify: AS4 compare each case with the same print fixture and `chunk-06334fgv.js` lRc.
-- [ ] AC3 Hold a prompt reply through respawn. Match the recorded wait, interruption or refusal and check every journal line is complete. Verify: AS4 compare the held case timestamps, registration and final history. If the command arrives outside the Turn, label it inconclusive and keep that gap.
-- [ ] AC4 Update R48 with 19 and all recorded and outstanding cases. Name the delivering ticket on closure. Keep prior proof, regenerate and commit the index. Verify: run `make docs-index` and `make docs-check` and inspect the ledger diff.
+- [x] AC1 For one running job reproduce the success bytes and exit status of `worker-second-crash-piped.json` expected.respawn. Compare new pid, identity, history, sibling and request count in a two-job run. Verify: AS4 against expected.agentsJson, expected.files and a new `respawn-piped.json`. Use a normal active job for the new case.
+- [x] AC2 Record --all with two jobs and with no jobs, omitted argument, stopped id and unknown id. Compare stdout, stderr, status, affected jobs and journal effects including failure. Verify: AS4 compare each case with the same print fixture and `chunk-06334fgv.js` lRc.
+- [x] AC3 Hold a prompt reply through respawn. Match the recorded wait, interruption or refusal and check every journal line is complete. Verify: AS4 compare the held case timestamps, registration and final history. If the command arrives outside the Turn, label it inconclusive and keep that gap.
+- [x] AC4 Update R48 with 19 and all recorded and outstanding cases. Name the delivering ticket on closure. Keep prior proof, regenerate and commit the index. Verify: run `make docs-index` and `make docs-check` and inspect the ledger diff.
 
 ## Test seam
 

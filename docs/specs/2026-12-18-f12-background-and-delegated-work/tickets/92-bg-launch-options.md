@@ -35,12 +35,12 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference is recorded on a pipe: `--bg` with each option the agent view forwards and with `--name`, `--append-system-prompt`, `--allowedTools` and `--print`, before and after `--bg`; and `--help` of `agents`, `attach`, `logs`, `stop`, `respawn` and `rm`. Verify: a new recording `bg-launch-options-piped.json` in `tests/fixtures/background/`.
-- [ ] AC2 `--bg` takes the options that a Session dispatched by the agent view takes, with the same checks, and the first request shows them. Verify: tests in `apps/cli/tests/background.rs` that read the request at the offline Provider.
-- [ ] AC3 The options are kept in the job, so a wake, a `respawn` and a restart use them again. Verify: a test in `apps/cli/tests/background/respawn.rs`.
-- [ ] AC4 Bypassing permissions needs the recorded consent as in the shell. An option that Ryuzi does not take ends the launch with its name and starts no Session. Verify: a test for each.
-- [ ] AC5 `--help` of each background command prints a usage in Ryuzi's words with the recorded options that Ryuzi has, and exits 0 without a service. Verify: a test that runs all six.
-- [ ] AC6 The ledger rows of R39 and R43 name the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [x] AC1 The reference is recorded on a pipe: `--bg` with each option the agent view forwards and with `--name`, `--append-system-prompt`, `--allowedTools` and `--print`, before and after `--bg`; and `--help` of `agents`, `attach`, `logs`, `stop`, `respawn` and `rm`. Verify: a new recording `bg-launch-options-piped.json` in `tests/fixtures/background/`.
+- [x] AC2 `--bg` takes the options that a Session dispatched by the agent view takes, with the same checks, and the first request shows them. Verify: tests in `apps/cli/tests/background.rs` that read the request at the offline Provider.
+- [x] AC3 The options are kept in the job, so a wake, a `respawn` and a restart use them again. Verify: a test in `apps/cli/tests/background/respawn.rs`.
+- [x] AC4 Bypassing permissions needs the recorded consent as in the shell. An option that Ryuzi does not take ends the launch with its name and starts no Session. Verify: a test for each.
+- [x] AC5 `--help` of each background command prints a usage in Ryuzi's words with the recorded options that Ryuzi has, and exits 0 without a service. Verify: a test that runs all six.
+- [x] AC6 The ledger rows of R39 and R43 name the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
 

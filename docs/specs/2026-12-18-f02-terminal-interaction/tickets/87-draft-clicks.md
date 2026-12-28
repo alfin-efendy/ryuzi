@@ -36,11 +36,11 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Before building, record `draft-clicks-120x40.json` through the stock harness in fullscreen and classic. Use the cases below. Check `chunk-7efwbsvy.js` `ZRt` and its `Jk` handler for any viewport or input state the harness cannot reach. Verify: inspect the clicked cell, drawn cursor, text, selection and focus after each input. Compare the marker's position and the prompt received after Enter.
-- [ ] AC2 Match the insertion position on single, wrapped, explicit and scrolled draft rows. In `ZRt`, `Jk` adds the viewport start to the local row and passes the local column to `getTypingOffset`. It converts back to a buffer offset and discounts the prefix. Verify: replay AC1 in `terminal_composer` and test the mapping at a wrap, either half of a wide character and the end of a short row.
-- [ ] AC3 Match the controls for an empty draft, history search, a click outside the text and disabled clicks. `Jk` returns during history search and calls `rk` to clear footer selection before checking for empty text. Verify: compare AC1's cursor, focus and next edit. Check the mock request count before Enter and the exact text sent on submission.
-- [ ] AC4 The new replay and the shared terminal tests pass. Verify: run `terminal_keybindings`, `terminal_composer`, `terminal_turn_keys`, `terminal_questions`, `terminal_selection`, `terminal_scrolling`, `terminal_screen_reader`, `terminal_tool_rows` and `terminal_walkthrough` and report the results.
-- [ ] AC5 Update R81 in the ledger with the comparisons and any remaining gap. Verify: run `make docs-index`, commit the index and run `make docs-check`.
+- [x] AC1 Before building, record `draft-clicks-120x40.json` through the stock harness in fullscreen and classic. Use the cases below. Check `chunk-7efwbsvy.js` `ZRt` and its `Jk` handler for any viewport or input state the harness cannot reach. Verify: inspect the clicked cell, drawn cursor, text, selection and focus after each input. Compare the marker's position and the prompt received after Enter.
+- [x] AC2 Match the insertion position on single, wrapped, explicit and scrolled draft rows. In `ZRt`, `Jk` adds the viewport start to the local row and passes the local column to `getTypingOffset`. It converts back to a buffer offset and discounts the prefix. Verify: replay AC1 in `terminal_composer` and test the mapping at a wrap, either half of a wide character and the end of a short row.
+- [x] AC3 Match the controls for an empty draft, history search, a click outside the text and disabled clicks. `Jk` returns during history search and calls `rk` to clear footer selection before checking for empty text. Verify: compare AC1's cursor, focus and next edit. Check the mock request count before Enter and the exact text sent on submission.
+- [x] AC4 The new replay and the shared terminal tests pass. Verify: run `terminal_keybindings`, `terminal_composer`, `terminal_turn_keys`, `terminal_questions`, `terminal_selection`, `terminal_scrolling`, `terminal_screen_reader`, `terminal_tool_rows` and `terminal_walkthrough` and report the results.
+- [x] AC5 Update R81 in the ledger with the comparisons and any remaining gap. Verify: run `make docs-index`, commit the index and run `make docs-check`.
 
 ## Test seam
 

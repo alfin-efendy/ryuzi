@@ -34,9 +34,9 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Move worker creation, execution and completion from the shell into the engine application layer. Each child has its own Actions and cancellation handle. It can ask the Client for permission and observe live Session policy while the main conversation runs. Verify: an engine test holds two requests across a main request, cancels one, answers the other's question and checks one terminal outcome per child without blocking the parent.
-- [ ] AC2 The shell uses this launcher and keeps its views, metadata, grouped row, interruption and notification order. Verify: run the existing AS2 replays before and after, including the paired launch and permission prompt. Check that terminal rendering stays in the Client.
-- [ ] AC3 First measure two workers with distinct known usage and a main request. Check the Session's spending and statistics against their sum after completion in both orders. If either omits or double counts usage, correct only that path. If both pass, report the result and drop the fix. Verify: compare the budget balance and statistics before and after each completion, including a cancelled child with usage already reported.
+- [x] AC1 Move worker creation, execution and completion from the shell into the engine application layer. Each child has its own Actions and cancellation handle. It can ask the Client for permission and observe live Session policy while the main conversation runs. Verify: an engine test holds two requests across a main request, cancels one, answers the other's question and checks one terminal outcome per child without blocking the parent.
+- [x] AC2 The shell uses this launcher and keeps its views, metadata, grouped row, interruption and notification order. Verify: run the existing AS2 replays before and after, including the paired launch and permission prompt. Check that terminal rendering stays in the Client.
+- [x] AC3 First measure two workers with distinct known usage and a main request. Check the Session's spending and statistics against their sum after completion in both orders. If either omits or double counts usage, correct only that path. If both pass, report the result and drop the fix. Verify: compare the budget balance and statistics before and after each completion, including a cancelled child with usage already reported.
 
 ## Test seam
 

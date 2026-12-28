@@ -35,9 +35,9 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 With `schema`, constrain only that child and return the validated object to the script. Without it preserve the text path. Verify: AS3 compare offers, requests and returned values for a valid object, plain text and an invalid object followed by a valid one (`chunk-dy1shxyf.js`, `Rs` and judgeSchema).
-- [ ] AC2 Match the response to malformed schemas, repeated invalid answers and an agent ending without a valid object, including null where observed. Verify: AS3 record each failure to its terminal outcome. Test concurrent siblings with independent validation attempts. Compare the required fields and retry guidance as facts.
-- [ ] AC3 Add the tests and fixture members to R66 with ticket 51. Keep R66 partial and preserve earlier proof. Name outstanding slices, F10 plugin contributions and any missing F01 Task records or F10 hooks in the gap. Identify source-only cases as unmeasured. Verify: commit the regenerated index and run `make docs-check`.
+- [x] AC1 With `schema`, constrain only that child and return the validated object to the script. Without it preserve the text path. Verify: AS3 compare offers, requests and returned values for a valid object, plain text and an invalid object followed by a valid one (`chunk-dy1shxyf.js`, `Rs` and judgeSchema).
+- [x] AC2 Match the response to malformed schemas, repeated invalid answers and an agent ending without a valid object, including null where observed. Verify: AS3 record each failure to its terminal outcome. Test concurrent siblings with independent validation attempts. Compare the required fields and retry guidance as facts.
+- [x] AC3 Add the tests and fixture members to R66 with ticket 51. Keep R66 partial and preserve earlier proof. Name outstanding slices, F10 plugin contributions and any missing F01 Task records or F10 hooks in the gap. Identify source-only cases as unmeasured. Verify: commit the regenerated index and run `make docs-check`.
 
 ## Test seam
 

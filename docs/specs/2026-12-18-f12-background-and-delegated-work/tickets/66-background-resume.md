@@ -37,11 +37,11 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Resume a free full id with no prompt. Keep the id, idle output, unchanged journal and zero requests. Verify: AS4 compare `bg-resume.json` expected.idle.
-- [ ] AC2 Repeat while running with and without a prompt and by partial id. Compare copy notices, new ids, history, first journal write and the untouched original. Verify: AS4 with a mock Provider against expected.running, runningWithPrompt and partialId. Check the copied prompt and history facts.
-- [ ] AC3 Resume after stop with a prompt. Preserve creation time and id, append the Turn and update registration. Verify: AS4 against expected.afterStop and agentsJsonOrder.
-- [ ] AC4 Given a conversation whose history was sent to another Provider than the Active Model's, when `--bg --resume <S> "prompt"` runs, then the Session waits at the history-transfer question, no request is sent, and an attached client that accepts it releases the prompt (root spec, "History dispatch rule" and "Detached work"). Verify: an AS4 test with two mock Providers, including refusal and an obsolete route under the root history dispatch rule. This consent test is local only.
-- [ ] AC5 Add 66 proof for R47 and retain any F06 journal gaps. Name the delivering ticket on closure. Keep prior proof, regenerate and commit the index. Verify: run `make docs-index` and `make docs-check` and inspect the ledger diff.
+- [x] AC1 Resume a free full id with no prompt. Keep the id, idle output, unchanged journal and zero requests. Verify: AS4 compare `bg-resume.json` expected.idle.
+- [x] AC2 Repeat while running with and without a prompt and by partial id. Compare copy notices, new ids, history, first journal write and the untouched original. Verify: AS4 with a mock Provider against expected.running, runningWithPrompt and partialId. Check the copied prompt and history facts.
+- [x] AC3 Resume after stop with a prompt. Preserve creation time and id, append the Turn and update registration. Verify: AS4 against expected.afterStop and agentsJsonOrder.
+- [x] AC4 Given a conversation whose history was sent to another Provider than the Active Model's, when `--bg --resume <S> "prompt"` runs, then the Session waits at the history-transfer question, no request is sent, and an attached client that accepts it releases the prompt (root spec, "History dispatch rule" and "Detached work"). Verify: an AS4 test with two mock Providers, including refusal and an obsolete route under the root history dispatch rule. This consent test is local only.
+- [x] AC5 Add 66 proof for R47 and retain any F06 journal gaps. Name the delivering ticket on closure. Keep prior proof, regenerate and commit the index. Verify: run `make docs-index` and `make docs-check` and inspect the ledger diff.
 
 ## Test seam
 

@@ -35,15 +35,15 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Record `table-cell-wraps-120x40.json` in `tests/fixtures/terminal/` first, with the tables listed under Edge cases to pin. Verify: the fixture gives the rows and styles of each table, with build 2.1.337, the evidence id and the inputs.
-- [ ] AC2 Given a table wider than the terminal, then its columns get the widths and its cells break at the places AC1 shows. In the trace (`Cr` in `chunk-jqy333nh.js`), natural widths are used if they fit. Otherwise each column gets the width of its longest word and a share of the rest, and a word is broken only if the words do not fit. A column is at least 3 cells wide, and 4 cells stay free at the edge. Verify: adapter tests replay each table with its cells.
-- [ ] AC3 Given a row whose cells take different numbers of lines, then the shorter cells stand in the middle, as AC1 shows. Verify: replay that table.
-- [ ] AC4 Given a cell that would take more than 4 lines, or a table that does not fit, then the table becomes a list of `header: value` lines with a rule between the rows. The trace is `eo` in the same file, whose rule has at most 40 `─`. Verify: replay both tables of AC1.
-- [ ] AC5 Given a table of more than 200 rows, then the line that AC1 shows replaces the rows after the limit (`… N more rows not shown` in the trace). Verify: replay that table.
-- [ ] AC6 A copy over a wrapped cell gives the recorded text. Verify: replay the steps `cell-wrap`, `cell-only` and `table-cross` of the case `table` in `copy-soft-wraps-120x40.json`, with their cells.
-- [ ] AC7 A table that fits draws as before, and so do a table in a quote and the tables of `reply-rendering-*`. Verify: their existing tests pass unchanged.
-- [ ] AC8 This ticket changes the terminal test target `terminal_selection`, where the case `table` is replayed. `terminal_theme`, `terminal_reply_links`, `terminal_sessions`, `terminal_default_renderer`, `terminal_screen_reader` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
-- [ ] AC9 R13 and R22 in the ledger name the new tests, and R22 loses the drawing difference about table cells. Verify: run `make docs-index`, commit the index and run `make docs-check`.
+- [x] AC1 Record `table-cell-wraps-120x40.json` in `tests/fixtures/terminal/` first, with the tables listed under Edge cases to pin. Verify: the fixture gives the rows and styles of each table, with build 2.1.337, the evidence id and the inputs.
+- [x] AC2 Given a table wider than the terminal, then its columns get the widths and its cells break at the places AC1 shows. In the trace (`Cr` in `chunk-jqy333nh.js`), natural widths are used if they fit. Otherwise each column gets the width of its longest word and a share of the rest, and a word is broken only if the words do not fit. A column is at least 3 cells wide, and 4 cells stay free at the edge. Verify: adapter tests replay each table with its cells.
+- [x] AC3 Given a row whose cells take different numbers of lines, then the shorter cells stand in the middle, as AC1 shows. Verify: replay that table.
+- [x] AC4 Given a cell that would take more than 4 lines, or a table that does not fit, then the table becomes a list of `header: value` lines with a rule between the rows. The trace is `eo` in the same file, whose rule has at most 40 `─`. Verify: replay both tables of AC1.
+- [x] AC5 Given a table of more than 200 rows, then the line that AC1 shows replaces the rows after the limit (`… N more rows not shown` in the trace). Verify: replay that table.
+- [x] AC6 A copy over a wrapped cell gives the recorded text. Verify: replay the steps `cell-wrap`, `cell-only` and `table-cross` of the case `table` in `copy-soft-wraps-120x40.json`, with their cells.
+- [x] AC7 A table that fits draws as before, and so do a table in a quote and the tables of `reply-rendering-*`. Verify: their existing tests pass unchanged.
+- [x] AC8 This ticket changes the terminal test target `terminal_selection`, where the case `table` is replayed. `terminal_theme`, `terminal_reply_links`, `terminal_sessions`, `terminal_default_renderer`, `terminal_screen_reader` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
+- [x] AC9 R13 and R22 in the ledger name the new tests, and R22 loses the drawing difference about table cells. Verify: run `make docs-index`, commit the index and run `make docs-check`.
 
 ## Test seam
 

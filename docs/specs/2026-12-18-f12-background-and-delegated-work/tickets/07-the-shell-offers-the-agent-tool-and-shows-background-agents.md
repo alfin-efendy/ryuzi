@@ -35,10 +35,10 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 R4 holds in Ryuzi: On the interactive screen a background Agent call shows `Backgrounded agent (↓ to manage · ctrl+o to expand)`, the waiting line for unfinished agents and a completion row per agent. Verify: an AS2 test on conhost (ADR 0001), which compares the screen, against `tests/fixtures/background/subagent-background-120x40.json; tests/fixtures/background/subagent-run-120x40.json`.
-- [ ] AC2 R5 holds in Ryuzi: Several Agent calls in one reply launch together under one grouped row (`2 background agents launched (↓ to manage)`), and their completions reach the next request in order. Verify: an AS2 test on conhost (ADR 0001), which compares the screen, against `tests/fixtures/background/subagents-parallel-120x40.json`.
-- [ ] AC3 R7 holds in Ryuzi: Escape during a held sub-agent run interrupts the main request with the interruption marker, and the first Ctrl+C while background agents run stops them with `Background agents stopped`. Verify: an AS2 test on conhost (ADR 0001), which compares the screen, against `tests/fixtures/background/subagent-escape-120x40.json`.
-- [ ] AC4 The ledger rows of R4, R5, R7 name their new proof and carry the state that the root spec's rules give. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [x] AC1 R4 holds in Ryuzi: On the interactive screen a background Agent call shows `Backgrounded agent (↓ to manage · ctrl+o to expand)`, the waiting line for unfinished agents and a completion row per agent. Verify: an AS2 test on conhost (ADR 0001), which compares the screen, against `tests/fixtures/background/subagent-background-120x40.json; tests/fixtures/background/subagent-run-120x40.json`.
+- [x] AC2 R5 holds in Ryuzi: Several Agent calls in one reply launch together under one grouped row (`2 background agents launched (↓ to manage)`), and their completions reach the next request in order. Verify: an AS2 test on conhost (ADR 0001), which compares the screen, against `tests/fixtures/background/subagents-parallel-120x40.json`.
+- [x] AC3 R7 holds in Ryuzi: Escape during a held sub-agent run interrupts the main request with the interruption marker, and the first Ctrl+C while background agents run stops them with `Background agents stopped`. Verify: an AS2 test on conhost (ADR 0001), which compares the screen, against `tests/fixtures/background/subagent-escape-120x40.json`.
+- [x] AC4 The ledger rows of R4, R5, R7 name their new proof and carry the state that the root spec's rules give. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
 

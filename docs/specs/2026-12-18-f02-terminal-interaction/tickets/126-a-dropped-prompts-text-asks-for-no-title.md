@@ -39,12 +39,12 @@ When a Turn ends with an error that no request caused, and nothing of it is save
 
 ## Acceptance criteria
 
-- [ ] AC1 A test shows the defect first. It ends a Turn with `TurnError::Invalid` and nothing to save, submits a prompt of fewer than ten characters and reads the title requests. Verify: the test fails at this ticket's base because a title request holds the text of the dropped prompt.
-- [ ] AC2 Given a Turn that removed its prompt from the Session, when the next prompt is submitted, then no title request holds the text of the removed prompt. A next prompt of ten characters or more asks with its own text. Verify: the test of AC1 passes, and a second one uses a long next prompt.
-- [ ] AC3 Given the same Turn in a Combo whose title request waits for the target that answers, then no target receives the text of the removed prompt. Verify: an adapter test beside `a_combo_session_asks_for_its_title_while_the_turn_still_runs` reads the requests of both targets.
-- [ ] AC4 Given a Turn that failed and keeps its prompt or its reply in the Session, then its text still waits for a title as before. Verify: `session_title_needs_ten_characters_or_an_earlier_prompt` and `session_title_is_asked_until_one_titled_reply` pass unchanged.
-- [ ] AC5 This ticket changes no terminal test target. `terminal_title`, `terminal_retry` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
-- [ ] AC6 R32 in the ledger names the new tests and loses its gap. Verify: run `make docs-index`, commit the index and run `make docs-check`.
+- [x] AC1 A test shows the defect first. It ends a Turn with `TurnError::Invalid` and nothing to save, submits a prompt of fewer than ten characters and reads the title requests. Verify: the test fails at this ticket's base because a title request holds the text of the dropped prompt.
+- [x] AC2 Given a Turn that removed its prompt from the Session, when the next prompt is submitted, then no title request holds the text of the removed prompt. A next prompt of ten characters or more asks with its own text. Verify: the test of AC1 passes, and a second one uses a long next prompt.
+- [x] AC3 Given the same Turn in a Combo whose title request waits for the target that answers, then no target receives the text of the removed prompt. Verify: an adapter test beside `a_combo_session_asks_for_its_title_while_the_turn_still_runs` reads the requests of both targets.
+- [x] AC4 Given a Turn that failed and keeps its prompt or its reply in the Session, then its text still waits for a title as before. Verify: `session_title_needs_ten_characters_or_an_earlier_prompt` and `session_title_is_asked_until_one_titled_reply` pass unchanged.
+- [x] AC5 This ticket changes no terminal test target. `terminal_title`, `terminal_retry` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
+- [x] AC6 R32 in the ledger names the new tests and loses its gap. Verify: run `make docs-index`, commit the index and run `make docs-check`.
 
 ## Test seam
 

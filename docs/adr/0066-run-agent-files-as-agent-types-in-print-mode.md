@@ -4,8 +4,8 @@
 - Date: 2026-12-17
 - Decided by: not recorded
 - Kind: parity (agent's call)
-- Deviates from reference: yes: the heading, the `general-purpose` line and the frame after an agent file's body are Ryuzi's own prose, a call with `run_in_background` true is refused, and the shell offers no Agent tool
-- Spec: f12/R13
+- Deviates from reference: yes: the heading, the `general-purpose` line and the frame after an agent file's body are Ryuzi's own prose, a call with `run_in_background` true is refused, and the shell offers no Agent tool (neither holds since ADR 0072 and ADR 0091), and the built-in types `claude` and `claude-code-guide` are not offered
+- Spec: f12/R10; f12/R13
 - Amends: none
 - Amended by: 0072, 0091, 0094, 0096
 - Superseded by: none
@@ -31,6 +31,8 @@ Project agent files count in an untrusted Workspace, as in the comparator: they 
 **Amended 2026-12-26 — a file's Model, effort and isolation (ADR 0096).** The sentence above that ignores a file's members no longer holds for `model`, `effort` and `isolation`: they are its type's, as a `--agents` definition's are. The other members it names stay ignored.
 
 **Amended 2026-12-28 — what a sub-agent has (the orchestrator's ruling under the owner's delegation).** The recording `tests/fixtures/background/agent-mcp-servers-print.json` wins over three rules of this record. First, what a definition's `tools` or `disallowedTools` leaves a conversation is that conversation's alone: a sub-agent it starts has the Session's whole set, Ryuzi's own tools as well as the servers', whether `--agent` narrowed the main conversation (`session-main-listed`) or a type narrowed the sub-agent that starts it (`session-nested-disallowed`). This replaces the note of 2026-12-17 where it hands down a parent's limits and exclusions. The person's deny rules and `--disallowedTools` are no definition's list and hold for every sub-agent, and so do the spawn depth limit and the hooks. Second, an entry of a `tools` list gives a server's tools: `mcp__<server>__<tool>` that tool, `mcp__<server>` or `mcp__<server>__*` all of that server, in the place of the entry (`session-listed`, `session-listed-server`, `session-listed-star`). This replaces the sentence that a `mcp__` entry resolves to nothing. An entry only offers a tool; whether a call runs is still for the rules. Third, an entry of `disallowedTools` that names a server or its star takes all tools of that server (`session-disallowed`, `session-disallowed-star`), and one that starts with `mcp__` is read as a deny rule is (ADR 0064). This replaces the sentence that a star there is no pattern, for those entries; the entries for Ryuzi's own tools stay exact names.
+
+**Note 2026-12-29 — the built-in types `claude` and `claude-code-guide` (the orchestrator's ruling under the owner's delegation).** The recorded lists hold two built-in types that Ryuzi does not offer: `claude` in print mode and in the shell (`tests/fixtures/background/subagent-types-print.json`, `tests/fixtures/background/subagent-types-shell-120x40.json`) and `claude-code-guide` in the shell. Both describe another product: its name, its documentation and its hosted services. A call that names one gets the refusal of an unknown type, unless an agent file or a definition has that name. The other built-in types stay as recorded.
 
 ## Options not chosen
 

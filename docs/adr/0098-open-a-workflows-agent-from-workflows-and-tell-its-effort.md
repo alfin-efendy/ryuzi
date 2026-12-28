@@ -42,6 +42,8 @@
 - The recorded rows of `/workflows` are compared with the effort added after the Model.
 - Stopping, pausing, restarting, filtering and saving stay unbuilt (F02), and so do the keys j, k and Space.
 
+**Note 2026-12-29 (tickets f12-background-and-delegated-work/88 and f12-background-and-delegated-work/89).** Stopping, pausing, resuming and saving a run are built, and so are stopping, restarting and filtering its agents. The keys j, k and Space are not. The view of an agent keeps its own keys, so p and s do nothing there.
+
 ## Evidence
 
 - Recording: `tests/fixtures/background/workflow-browser-120x40.json`, the screens named above.

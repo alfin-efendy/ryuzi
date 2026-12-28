@@ -36,9 +36,9 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Resolve `agentType` from active definitions. Compare role, instruction facts, available tools and unknown-type refusal. Verify: AS3 print cases for default, Explore, a restricted `--agents` definition, a missing name and a blocked type (`chunk-dy1shxyf.js`, activeAgents and its call to `FQs` in `chunk-apeq4vjx.js`).
-- [ ] AC2 Apply `disallowedTools` and `bashCommandClamp` arrays. Validate nonempty, trimmed Bash rules before spawning. Verify: AS3 cases for allowed and excluded tools, valid and malformed clamps, a command outside the clamp and an existing deny rule. Compare requests, permission outcomes and whether a child starts (`chunk-dy1shxyf.js`, `bs` and bashCommandClamp validation).
-- [ ] AC3 Add the tests and fixture members to R66 with ticket 49. Keep R66 partial and preserve earlier proof. Name outstanding slices, F10 plugin contributions and any missing F01 Task records or F10 hooks in the gap. Identify source-only cases as unmeasured. Verify: commit the regenerated index and run `make docs-check`.
+- [x] AC1 Resolve `agentType` from active definitions. Compare role, instruction facts, available tools and unknown-type refusal. Verify: AS3 print cases for default, Explore, a restricted `--agents` definition, a missing name and a blocked type (`chunk-dy1shxyf.js`, activeAgents and its call to `FQs` in `chunk-apeq4vjx.js`).
+- [x] AC2 Apply `disallowedTools` and `bashCommandClamp` arrays. Validate nonempty, trimmed Bash rules before spawning. Verify: AS3 cases for allowed and excluded tools, valid and malformed clamps, a command outside the clamp and an existing deny rule. Compare requests, permission outcomes and whether a child starts (`chunk-dy1shxyf.js`, `bs` and bashCommandClamp validation).
+- [x] AC3 Add the tests and fixture members to R66 with ticket 49. Keep R66 partial and preserve earlier proof. Name outstanding slices, F10 plugin contributions and any missing F01 Task records or F10 hooks in the gap. Identify source-only cases as unmeasured. Verify: commit the regenerated index and run `make docs-check`.
 
 ## Test seam
 

@@ -34,9 +34,9 @@ Produces (exact, because other tickets build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference's call rows wider than the screen are recorded as a new fixture under `tests/fixtures/terminal/`, in the form of the existing fixtures of that folder: a `Read` call with a path of 150 characters, a `Bash` call with a command of 150 characters that is refused at its permission prompt, and each of them with wide characters among the characters. Verify: the file exists, its `comparator` field names build 2.1.337, its `size` is 120x40, and the pull request names the case file and the evidence id of the run.
-- [ ] AC2 R15: Given the AC1 recording, then Ryuzi draws the call row of each case with the same wrapped rows, the same indent of the continuation rows and the same result row. Verify: a test at the AS2 seam compares the AC1 fixture at 120x40.
-- [ ] AC3 Given a call row that fits the screen, then it is drawn as before. Verify: the existing tests of `view.rs` pass unchanged.
+- [x] AC1 The reference's call rows wider than the screen are recorded as a new fixture under `tests/fixtures/terminal/`, in the form of the existing fixtures of that folder: a `Read` call with a path of 150 characters, a `Bash` call with a command of 150 characters that is refused at its permission prompt, and each of them with wide characters among the characters. Verify: the file exists, its `comparator` field names build 2.1.337, its `size` is 120x40, and the pull request names the case file and the evidence id of the run.
+- [x] AC2 R15: Given the AC1 recording, then Ryuzi draws the call row of each case with the same wrapped rows, the same indent of the continuation rows and the same result row. Verify: a test at the AS2 seam compares the AC1 fixture at 120x40.
+- [x] AC3 Given a call row that fits the screen, then it is drawn as before. Verify: the existing tests of `view.rs` pass unchanged.
 - [ ] AC4 The ledger row of R15 in `ledger.md` has the state `delivered` with the new test as proof and no gap, `make docs-index` was run and `index.md` is committed. Verify: read the row, and `make docs-check` prints no failure for the family folder.
 
 ## Test seam

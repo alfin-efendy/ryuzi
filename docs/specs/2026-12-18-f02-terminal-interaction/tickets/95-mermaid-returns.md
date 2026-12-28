@@ -36,13 +36,13 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Draw `cycle` and `group` in `more-full-*` and `more-classic-*`. Verify: compare section 1’s BT return on the right and `subgraph One: Top, Done` below the boxes. Compare only the visible suffix for `more-classic-80/cycle`.
-- [ ] AC2 Use `Oe/ht/Re` to mark self and active-stack edges, charge two spans each and order channels by rank difference (section 4, steps 1 and 5). Verify: test self loops, reverse pairs, stable ties, labelled joins including loops, span overflow and channels that exceed the width.
-- [ ] AC3 Apply `xt` exceptions for loop entry and exit. Route across outside gaps using `Re/O/Ft/U/Ce` in steps 6–9. Verify: test both outside gaps, reflected axes, track conflicts, joined tracks, entry label and head, and compact retry with return channels.
-- [ ] AC4 Parse plain and named groups by `At/Ie/kt` and charge hidden IDs by `Y`. Verify: test existing nodes entering a group, repeated use, empty groups, repeated names, nesting, unmatched or missing ends, illegal IDs, name collisions, conflicting membership and hidden-cost overflow. Reject invalid groups as a whole fence.
-- [ ] AC5 Append one summary per group in declaration order with final labels in first membership order (`_e`). Verify: test renamed and multiline members, no enclosing rectangle, exact width, a summary one cell too wide and a summary taking the result past 300 rows (`je`, section 3). Keep source on overflow.
-- [ ] AC6 The new comparisons and shared transcript tests pass. Verify: run `terminal_theme`, `terminal_screen_reader`, `terminal_tool_rows` and `terminal_walkthrough` on Windows, including the ignored conhost tests.
-- [ ] AC7 Update R84, R83 and R86 with tests, remaining gaps and next open work. Leave combined proof to 96. Verify: run `make docs-index`, commit the index and run `make docs-check`.
+- [x] AC1 Draw `cycle` and `group` in `more-full-*` and `more-classic-*`. Verify: compare section 1’s BT return on the right and `subgraph One: Top, Done` below the boxes. Compare only the visible suffix for `more-classic-80/cycle`.
+- [x] AC2 Use `Oe/ht/Re` to mark self and active-stack edges, charge two spans each and order channels by rank difference (section 4, steps 1 and 5). Verify: test self loops, reverse pairs, stable ties, labelled joins including loops, span overflow and channels that exceed the width.
+- [x] AC3 Apply `xt` exceptions for loop entry and exit. Route across outside gaps using `Re/O/Ft/U/Ce` in steps 6–9. Verify: test both outside gaps, reflected axes, track conflicts, joined tracks, entry label and head, and compact retry with return channels.
+- [x] AC4 Parse plain and named groups by `At/Ie/kt` and charge hidden IDs by `Y`. Verify: test existing nodes entering a group, repeated use, empty groups, repeated names, nesting, unmatched or missing ends, illegal IDs, name collisions, conflicting membership and hidden-cost overflow. Reject invalid groups as a whole fence.
+- [x] AC5 Append one summary per group in declaration order with final labels in first membership order (`_e`). Verify: test renamed and multiline members, no enclosing rectangle, exact width, a summary one cell too wide and a summary taking the result past 300 rows (`je`, section 3). Keep source on overflow.
+- [x] AC6 The new comparisons and shared transcript tests pass. Verify: run `terminal_theme`, `terminal_screen_reader`, `terminal_tool_rows` and `terminal_walkthrough` on Windows, including the ignored conhost tests.
+- [x] AC7 Update R84, R83 and R86 with tests, remaining gaps and next open work. Leave combined proof to 96. Verify: run `make docs-index`, commit the index and run `make docs-check`.
 
 ## Test seam
 

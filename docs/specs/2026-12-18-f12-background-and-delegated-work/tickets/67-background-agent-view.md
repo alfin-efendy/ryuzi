@@ -35,9 +35,9 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Show the Working selection and each row’s name, state and age. Compare the full list, --cwd and --all after stop, including Completed and exit. Verify: AS2 conhost replay `agents-filters-120x40.json` launches agents-all, agents-cwd and agents-stopped. Compare membership with expected.agentsJsonAll and preserve the distinct screen order. Use seeded registrations for generated labels until 21.
-- [ ] AC2 Submit a unique prompt in the view. Capture the composer, new row, first request, Workspace, exit and empty view in `agent-view-dispatch-120x40.json`. Exercise Escape and Ctrl+C in separate cases. Verify: AS2 screen and AS4 Ryuzi list and journal checks. Match `chunk-6cmfpxzf.js` dispatchDefaults and `chunk-06334fgv.js` fleet launch. Inspect agents --json in the Ryuzi test only.
-- [ ] AC3 Keep R42 partial for options (68), missing F02 actions and any unmeasured dispatch behaviour. No external kill during a terminal launch. Name the delivering ticket on closure. Keep prior proof, regenerate and commit the index. Verify: run `make docs-index` and `make docs-check` and inspect the ledger diff.
+- [x] AC1 Show the Working selection and each row’s name, state and age. Compare the full list, --cwd and --all after stop, including Completed and exit. Verify: AS2 conhost replay `agents-filters-120x40.json` launches agents-all, agents-cwd and agents-stopped. Compare membership with expected.agentsJsonAll and preserve the distinct screen order. Use seeded registrations for generated labels until 21.
+- [x] AC2 Submit a unique prompt in the view. Capture the composer, new row, first request, Workspace, exit and empty view in `agent-view-dispatch-120x40.json`. Exercise Escape and Ctrl+C in separate cases. Verify: AS2 screen and AS4 Ryuzi list and journal checks. Match `chunk-6cmfpxzf.js` dispatchDefaults and `chunk-06334fgv.js` fleet launch. Inspect agents --json in the Ryuzi test only.
+- [x] AC3 Keep R42 partial for options (68), missing F02 actions and any unmeasured dispatch behaviour. No external kill during a terminal launch. Name the delivering ticket on closure. Keep prior proof, regenerate and commit the index. Verify: run `make docs-index` and `make docs-check` and inspect the ledger diff.
 
 ## Test seam
 

@@ -35,9 +35,9 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Given a peer returning input_required, record discovery, the question notification and a missing-id call in `bg-mcp-question-print.json`. Match what print mode can show without a person. Verify: AS3 print replay and AS2 controlled Ryuzi question and dismissal with the real id against `chunk-aq3250h6.js` (D, hasWaitingCard). Compare question content, whether a user can answer and server traffic.
-- [ ] AC2 Given an explicit request to resume, capture the offer and unknown-id answer in `bg-mcp-resume-print.json`. Exercise TaskStop followed by resume against a still-running peer and one already finished. Preserve tracking separately from remote cancellation. Verify: AS3 compare status, errors and renewed polling against `chunk-4e1etxq9.js` (McpTaskResumePollingTool) and the peer trace.
-- [ ] AC3 Add proof to R36. Retain gaps for missing F01 records, F02 question actions and unfinished siblings. Name the delivering ticket on closure. Keep prior proof, regenerate and commit the index. Verify: run `make docs-index` and `make docs-check` and inspect the ledger diff.
+- [x] AC1 Given a peer returning input_required, record discovery, the question notification and a missing-id call in `bg-mcp-question-print.json`. Match what print mode can show without a person. Verify: AS3 print replay and AS2 controlled Ryuzi question and dismissal with the real id against `chunk-aq3250h6.js` (D, hasWaitingCard). Compare question content, whether a user can answer and server traffic.
+- [x] AC2 Given an explicit request to resume, capture the offer and unknown-id answer in `bg-mcp-resume-print.json`. Exercise TaskStop followed by resume against a still-running peer and one already finished. Preserve tracking separately from remote cancellation. Verify: AS3 compare status, errors and renewed polling against `chunk-4e1etxq9.js` (McpTaskResumePollingTool) and the peer trace.
+- [x] AC3 Add proof to R36. Retain gaps for missing F01 records, F02 question actions and unfinished siblings. Name the delivering ticket on closure. Keep prior proof, regenerate and commit the index. Verify: run `make docs-index` and `make docs-check` and inspect the ledger diff.
 
 ## Test seam
 

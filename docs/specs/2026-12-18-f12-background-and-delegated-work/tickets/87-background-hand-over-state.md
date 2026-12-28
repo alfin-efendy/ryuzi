@@ -35,12 +35,12 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference is recorded: `/background` after a rule allowed for the Session, a folder added, a task list, a Session-only effort, a prompt with a pasted picture, a running background command and sub-agent, and in the middle of a streamed reply. Verify: a new recording `slash-background-state-120x40.json` in `tests/fixtures/background/`.
-- [ ] AC2 The background Session has the rules and folders of the shell, and no more. A rule the person did not allow for the Session is asked for. Verify: tests in `apps/cli/tests/background/slash.rs` with one allowed and one other command.
-- [ ] AC3 The task list, the Session-only effort and the pictures of the prompt reach the background Session. Verify: a test that reads its first request at the offline Provider.
-- [ ] AC4 The background Session is told of work that ended with the shell, and goes on from a reply that was cut off, as AC1 recorded. Verify: a test for each in `slash.rs`.
-- [ ] AC5 What is handed over reaches the service on its authenticated pipe and is written to no file other users can read. Verify: a test that reads the job folder after the hand-over.
-- [ ] AC6 The ledger row of R49 names the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [x] AC1 The reference is recorded: `/background` after a rule allowed for the Session, a folder added, a task list, a Session-only effort, a prompt with a pasted picture, a running background command and sub-agent, and in the middle of a streamed reply. Verify: a new recording `slash-background-state-120x40.json` in `tests/fixtures/background/`.
+- [x] AC2 The background Session has the rules and folders of the shell, and no more. A rule the person did not allow for the Session is asked for. Verify: tests in `apps/cli/tests/background/slash.rs` with one allowed and one other command.
+- [x] AC3 The task list, the Session-only effort and the pictures of the prompt reach the background Session. Verify: a test that reads its first request at the offline Provider.
+- [x] AC4 The background Session is told of work that ended with the shell, and goes on from a reply that was cut off, as AC1 recorded. Verify: a test for each in `slash.rs`.
+- [x] AC5 What is handed over reaches the service on its authenticated pipe and is written to no file other users can read. Verify: a test that reads the job folder after the hand-over.
+- [x] AC6 The ledger row of R49 names the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
 

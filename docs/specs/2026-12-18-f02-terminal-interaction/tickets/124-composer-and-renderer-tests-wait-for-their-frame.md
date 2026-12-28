@@ -35,11 +35,11 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 The cause is shown first. Verify: with the shell's draw delayed past the 150 ms window by a temporary change, run each test named in AC2 and AC3 and report the comparison at which it fails. The temporary change is not committed. If a test does not fail this way, the report gives the cause found for it.
-- [ ] AC2 In `terminal_composer`, these tests wait for the frame after each key: `a_drag_from_the_draft_leaves_its_cursor_as_recorded`, `altgr_text_follows_the_variable_as_recorded`, `classic_draft_keys_as_recorded`, `history_keys_up_on_a_wrapped_line`, `history_search_panel_keys_as_recorded` and `kill_ctrl_w_prepends`. Verify: each passes with the delay of AC1.
-- [ ] AC3 In `terminal_default_renderer`, `esc_pairs_and_the_keys_after_esc` waits for the frame of each key, and `the_tall_draft_scrolls_around_its_middle_row` waits for the row it compares. Verify: each passes with the delay of AC1. The gap between the two presses of Esc stays inside the limit that the test measures.
-- [ ] AC4 No expected value changes, no comparison is dropped and no time limit grows to hide a late frame. After a key that changes nothing on the screen, the test waits for something the shell does draw, or a comment says why it waits for quiet. Verify: the change touches waits only, and the report lists each wait that stays on quiet.
-- [ ] AC5 This ticket changes the terminal test targets `terminal_composer` and `terminal_default_renderer`. `terminal_walkthrough` still passes. Verify: each named test passes ten times alone, and the whole terminal lane passes once. Report both.
+- [x] AC1 The cause is shown first. Verify: with the shell's draw delayed past the 150 ms window by a temporary change, run each test named in AC2 and AC3 and report the comparison at which it fails. The temporary change is not committed. If a test does not fail this way, the report gives the cause found for it.
+- [x] AC2 In `terminal_composer`, these tests wait for the frame after each key: `a_drag_from_the_draft_leaves_its_cursor_as_recorded`, `altgr_text_follows_the_variable_as_recorded`, `classic_draft_keys_as_recorded`, `history_keys_up_on_a_wrapped_line`, `history_search_panel_keys_as_recorded` and `kill_ctrl_w_prepends`. Verify: each passes with the delay of AC1.
+- [x] AC3 In `terminal_default_renderer`, `esc_pairs_and_the_keys_after_esc` waits for the frame of each key, and `the_tall_draft_scrolls_around_its_middle_row` waits for the row it compares. Verify: each passes with the delay of AC1. The gap between the two presses of Esc stays inside the limit that the test measures.
+- [x] AC4 No expected value changes, no comparison is dropped and no time limit grows to hide a late frame. After a key that changes nothing on the screen, the test waits for something the shell does draw, or a comment says why it waits for quiet. Verify: the change touches waits only, and the report lists each wait that stays on quiet.
+- [x] AC5 This ticket changes the terminal test targets `terminal_composer` and `terminal_default_renderer`. `terminal_walkthrough` still passes. Verify: each named test passes ten times alone, and the whole terminal lane passes once. Report both.
 
 ## Test seam
 

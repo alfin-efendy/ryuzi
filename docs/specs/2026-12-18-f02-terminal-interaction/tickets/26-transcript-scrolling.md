@@ -35,10 +35,10 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Replay `scroll-hint-cells-120x40.json` and `scroll-hint-cells-80x24.json` at their native sizes. Match each `variants` step, including cells overwritten by the pill and surviving wide cells. Verify: AS2 compares the top row, last transcript row and `expected.hintCells` after PageUp, PageDown and Ctrl+End.
-- [ ] AC2 Record `transcript-keys-120x40.json` through the stock harness. Fill gaps in the two existing recordings only. Use the Transcript and Scroll bindings of chunk-z0vtgbmd.js `g8` listed in 04. Include the last row of a one-row entry above a permission prompt, and streaming at the bottom and scrolled up with `autoScrollEnabled` true, false and absent. Capture visible boundaries and the hint after each key and tick. Verify: inspect the fixture for the keys or inputs, resulting rows and evidence id.
-- [ ] AC3 Match line, half-page, page and end positions in both contexts, clipping at either end. Preserve row zero or blank it exactly as the prompt case shows. Follow new output and return to the bottom only in the recorded states. Verify: AS2 replays AC2 and viewport tests compare the visible ranges.
-- [ ] AC4 Update the proof and state of R20 in `ledger.md`. Keep each remaining gap and its ticket until all parts are covered. Regenerate `index.md`. Verify: inspect the tests named in the ledger and run `make docs-check`.
+- [x] AC1 Replay `scroll-hint-cells-120x40.json` and `scroll-hint-cells-80x24.json` at their native sizes. Match each `variants` step, including cells overwritten by the pill and surviving wide cells. Verify: AS2 compares the top row, last transcript row and `expected.hintCells` after PageUp, PageDown and Ctrl+End.
+- [x] AC2 Record `transcript-keys-120x40.json` through the stock harness. Fill gaps in the two existing recordings only. Use the Transcript and Scroll bindings of chunk-z0vtgbmd.js `g8` listed in 04. Include the last row of a one-row entry above a permission prompt, and streaming at the bottom and scrolled up with `autoScrollEnabled` true, false and absent. Capture visible boundaries and the hint after each key and tick. Verify: inspect the fixture for the keys or inputs, resulting rows and evidence id.
+- [x] AC3 Match line, half-page, page and end positions in both contexts, clipping at either end. Preserve row zero or blank it exactly as the prompt case shows. Follow new output and return to the bottom only in the recorded states. Verify: AS2 replays AC2 and viewport tests compare the visible ranges.
+- [x] AC4 Update the proof and state of R20 in `ledger.md`. Keep each remaining gap and its ticket until all parts are covered. Regenerate `index.md`. Verify: inspect the tests named in the ledger and run `make docs-check`.
 
 ## Test seam
 

@@ -36,13 +36,13 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Draw `branch` in `seed-full-*` and `seed-classic-*` and `compact` in `more-full-*` and `more-classic-*`. Verify: compare section 1, including rounded ends, the yes label, dotted and thick strokes, join and compact spacing.
-- [ ] AC2 Follow `Oe/ht/Re` in section 4, steps 1–2. Identify loops for 95 and rank the remaining edges by longest path. Insert crossings in edge order with the head and label only on the last segment. Verify: test unequal path lengths, crossing depth, stable order and 1,000 versus 1,001 total spans (`ft`). Reject duplicate links and any labelled incoming edge at a join.
-- [ ] AC3 Apply four stable neighbour-order sweeps (`De/Re`) then four centre sweeps (`gt/pe`) in the directions of steps 3–4. Verify: unit-test ties, isolated nodes, incoming label slots, two-sided packing, rounding and normalisation on both axes.
-- [ ] AC4 Group nonstraight segments and take the first eligible track group by `xt` in step 6. Verify: test shared destinations, multiple exits, conflicting tracks and no eligible group. At the gap boundary test 64 segments including straight ones and 24 groups, then 65 and 25 separately (`pt/mt`). Structural failure keeps source.
-- [ ] AC5 Place gaps, labels and paths by `Re/O/Ft` in steps 7–9. Retry compact only on width or area excess (`_e`). Verify: test both spacing pairs on both axes, early and final width rejection, the 400,000-cell guard before allocation, compact success and failure, and no retry for structural failure.
-- [ ] AC6 The new comparisons and shared transcript tests pass. Verify: run `terminal_theme`, `terminal_screen_reader`, `terminal_tool_rows` and `terminal_walkthrough` on Windows, including the ignored conhost tests.
-- [ ] AC7 Add AS2 proof and remaining work to R84 and R86. Keep returns and group fit open for 95. Verify: run `make docs-index`, commit the index and run `make docs-check`.
+- [x] AC1 Draw `branch` in `seed-full-*` and `seed-classic-*` and `compact` in `more-full-*` and `more-classic-*`. Verify: compare section 1, including rounded ends, the yes label, dotted and thick strokes, join and compact spacing.
+- [x] AC2 Follow `Oe/ht/Re` in section 4, steps 1–2. Identify loops for 95 and rank the remaining edges by longest path. Insert crossings in edge order with the head and label only on the last segment. Verify: test unequal path lengths, crossing depth, stable order and 1,000 versus 1,001 total spans (`ft`). Reject duplicate links and any labelled incoming edge at a join.
+- [x] AC3 Apply four stable neighbour-order sweeps (`De/Re`) then four centre sweeps (`gt/pe`) in the directions of steps 3–4. Verify: unit-test ties, isolated nodes, incoming label slots, two-sided packing, rounding and normalisation on both axes.
+- [x] AC4 Group nonstraight segments and take the first eligible track group by `xt` in step 6. Verify: test shared destinations, multiple exits, conflicting tracks and no eligible group. At the gap boundary test 64 segments including straight ones and 24 groups, then 65 and 25 separately (`pt/mt`). Structural failure keeps source.
+- [x] AC5 Place gaps, labels and paths by `Re/O/Ft` in steps 7–9. Retry compact only on width or area excess (`_e`). Verify: test both spacing pairs on both axes, early and final width rejection, the 400,000-cell guard before allocation, compact success and failure, and no retry for structural failure.
+- [x] AC6 The new comparisons and shared transcript tests pass. Verify: run `terminal_theme`, `terminal_screen_reader`, `terminal_tool_rows` and `terminal_walkthrough` on Windows, including the ignored conhost tests.
+- [x] AC7 Add AS2 proof and remaining work to R84 and R86. Keep returns and group fit open for 95. Verify: run `make docs-index`, commit the index and run `make docs-check`.
 
 ## Test seam
 

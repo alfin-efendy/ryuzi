@@ -35,9 +35,9 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Record `teammate-mode-print.json` with auto, tmux, iterm2, in-process and an invalid value in the setting and then the option. Conflict the two valid sources and compare selection or refusal on Windows without pane hosts. Verify: AS1 parser and AS3 first request or failure against the recording and `chunk-ht86dyvc.js` --teammate-mode choices. Keep TMUX_PANE unchanged under ADR 0004. Use a named Agent call only with a local in-process backend.
-- [ ] AC2 Start a single process without a lead in `teammate-alone-print.json`. Supply --agent-id, --agent-name, --team-name, --agent-color, --agent-type and --lead-verify-key with synthetic inputs. Compare parsing, identity and team facts if visible, requests or absence, exit and files. Verify: AS1 and AS3 compare with a plain control. Use a bounded timeout and mark a wait as a wait.
-- [ ] AC3 Keep R62 partial for real pane spawn and F10 hooks. Keep R63 partial for lead handshake, F08 --plan-mode-required and any unseen identity behaviour. Cite 70. Name the delivering ticket on closure. Keep prior proof, regenerate and commit the index. Verify: run `make docs-index` and `make docs-check` and inspect the ledger diff.
+- [x] AC1 Record `teammate-mode-print.json` with auto, tmux, iterm2, in-process and an invalid value in the setting and then the option. Conflict the two valid sources and compare selection or refusal on Windows without pane hosts. Verify: AS1 parser and AS3 first request or failure against the recording and `chunk-ht86dyvc.js` --teammate-mode choices. Keep TMUX_PANE unchanged under ADR 0004. Use a named Agent call only with a local in-process backend.
+- [x] AC2 Start a single process without a lead in `teammate-alone-print.json`. Supply --agent-id, --agent-name, --team-name, --agent-color, --agent-type and --lead-verify-key with synthetic inputs. Compare parsing, identity and team facts if visible, requests or absence, exit and files. Verify: AS1 and AS3 compare with a plain control. Use a bounded timeout and mark a wait as a wait.
+- [x] AC3 Keep R62 partial for real pane spawn and F10 hooks. Keep R63 partial for lead handshake, F08 --plan-mode-required and any unseen identity behaviour. Cite 70. Name the delivering ticket on closure. Keep prior proof, regenerate and commit the index. Verify: run `make docs-index` and `make docs-check` and inspect the ledger diff.
 
 ## Test seam
 

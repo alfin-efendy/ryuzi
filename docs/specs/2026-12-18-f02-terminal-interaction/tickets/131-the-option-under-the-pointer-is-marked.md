@@ -37,13 +37,13 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Record `option-hover-120x40.json` in `tests/fixtures/terminal/` first, with the cases listed under Edge cases to pin. Verify: the fixture gives the styled cells before and after each motion, with build 2.1.337, the evidence id and the inputs.
-- [ ] AC2 Given an open prompt or dialog that takes clicks, when the pointer moves onto an option, then the cells and the style are those of AC1. When the pointer leaves the option, they go back. Verify: adapter tests replay each dialog of AC1.
-- [ ] AC3 The hover moves no focus, chooses nothing and sends no request. The option that a click chooses is the one that is marked, unless AC1 shows a difference. Verify: a test compares the marked option with `Options::at` for every cell of one prompt and of one dialog.
-- [ ] AC4 Without colours the option has the style that AC1 records with `NO_COLOR`. The classic renderer and a shell with mouse clicks switched off mark nothing. Verify: tests for the three cases.
-- [ ] AC5 A motion that stays on the same option lays out no transcript again. Verify: a test counts the layouts, as `motion_reuses_the_drawn_transcript` does.
-- [ ] AC6 This ticket changes the terminal test targets `terminal_questions` and `terminal_theme`. `terminal_selection`, `terminal_model`, `terminal_tool_rows`, `terminal_plan`, `terminal_exit` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
-- [ ] AC7 R22 and R65 in the ledger name the new tests and lose this part of their gaps. Verify: run `make docs-index`, commit the index and run `make docs-check`.
+- [x] AC1 Record `option-hover-120x40.json` in `tests/fixtures/terminal/` first, with the cases listed under Edge cases to pin. Verify: the fixture gives the styled cells before and after each motion, with build 2.1.337, the evidence id and the inputs.
+- [x] AC2 Given an open prompt or dialog that takes clicks, when the pointer moves onto an option, then the cells and the style are those of AC1. When the pointer leaves the option, they go back. Verify: adapter tests replay each dialog of AC1.
+- [x] AC3 The hover moves no focus, chooses nothing and sends no request. The option that a click chooses is the one that is marked, unless AC1 shows a difference. Verify: a test compares the marked option with `Options::at` for every cell of one prompt and of one dialog.
+- [x] AC4 Without colours the option has the style that AC1 records with `NO_COLOR`. The classic renderer and a shell with mouse clicks switched off mark nothing. Verify: tests for the three cases.
+- [x] AC5 A motion that stays on the same option lays out no transcript again. Verify: a test counts the layouts, as `motion_reuses_the_drawn_transcript` does.
+- [x] AC6 This ticket changes the terminal test targets `terminal_questions` and `terminal_theme`. `terminal_selection`, `terminal_model`, `terminal_tool_rows`, `terminal_plan`, `terminal_exit` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
+- [x] AC7 R22 and R65 in the ledger name the new tests and lose this part of their gaps. Verify: run `make docs-index`, commit the index and run `make docs-check`.
 
 ## Test seam
 

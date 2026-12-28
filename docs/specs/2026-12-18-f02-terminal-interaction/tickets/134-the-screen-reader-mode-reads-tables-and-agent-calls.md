@@ -35,13 +35,13 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Record `screen-reader-tables-120x40.json` in `tests/fixtures/terminal/` first, with the cases listed under Edge cases to pin. Verify: the fixture gives the lines of each case, with build 2.1.337, the evidence id and the inputs.
-- [ ] AC2 Given a table in a reply, then the mode reads it as AC1 records it. In the trace, `P4i` in `chunk-8ztk2q1k.js` writes one line for each row. Each value follows its header and a colon, and each part ends with a full stop unless it already ends a sentence. A table without rows gives its headers. Verify: a table test of the reader with each case.
-- [ ] AC3 Given a table in a plan and in a teammate's message, then the mode reads it as AC1 records it. Verify: replay both.
-- [ ] AC4 Given the launch of a teammate, then the mode reads `tool: Agent (Worker Alpha)` as recorded. A sub-agent's call reads as AC1 records it. Verify: replay the case `teammate` and the cases of AC1.
-- [ ] AC5 The decorated renderers draw tables and Agent calls as before. Verify: their existing tests pass unchanged.
-- [ ] AC6 This ticket changes the terminal test target `terminal_screen_reader`. `terminal_agents`, `terminal_teams` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
-- [ ] AC7 R40 in the ledger names the new tests and loses this part of its gap. Verify: run `make docs-index`, commit the index and run `make docs-check`.
+- [x] AC1 Record `screen-reader-tables-120x40.json` in `tests/fixtures/terminal/` first, with the cases listed under Edge cases to pin. Verify: the fixture gives the lines of each case, with build 2.1.337, the evidence id and the inputs.
+- [x] AC2 Given a table in a reply, then the mode reads it as AC1 records it. In the trace, `P4i` in `chunk-8ztk2q1k.js` writes one line for each row. Each value follows its header and a colon, and each part ends with a full stop unless it already ends a sentence. A table without rows gives its headers. Verify: a table test of the reader with each case.
+- [x] AC3 Given a table in a plan and in a teammate's message, then the mode reads it as AC1 records it. Verify: replay both.
+- [x] AC4 Given the launch of a teammate, then the mode reads `tool: Agent (Worker Alpha)` as recorded. A sub-agent's call reads as AC1 records it. Verify: replay the case `teammate` and the cases of AC1.
+- [x] AC5 The decorated renderers draw tables and Agent calls as before. Verify: their existing tests pass unchanged.
+- [x] AC6 This ticket changes the terminal test target `terminal_screen_reader`. `terminal_agents`, `terminal_teams` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
+- [x] AC7 R40 in the ledger names the new tests and loses this part of its gap. Verify: run `make docs-index`, commit the index and run `make docs-check`.
 
 ## Test seam
 

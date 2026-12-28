@@ -34,11 +34,11 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The interactive reference is recorded: the menu row of `/batch`, a submission with an instruction, one without, and one outside a repository. Verify: a new recording `batch-command-120x40.json` in `tests/fixtures/background/`.
-- [ ] AC2 A submission in a repository sends the same expansion as print mode and draws the row AC1 recorded. Verify: a unit test in `apps/cli/src/adapters/input/tui/tests/slash_recordings.rs`.
-- [ ] AC3 Without an instruction and outside a repository the shell sends no request and shows what AC1 recorded. Verify: a unit test for each case.
-- [ ] AC4 The command is in the menu and in `/help` where the recording has it. Verify: a unit test in `apps/cli/src/adapters/input/tui/tests/menu_recordings.rs`.
-- [ ] AC5 The ledger row of R78 names the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [x] AC1 The interactive reference is recorded: the menu row of `/batch`, a submission with an instruction, one without, and one outside a repository. Verify: a new recording `batch-command-120x40.json` in `tests/fixtures/background/`.
+- [x] AC2 A submission in a repository sends the same expansion as print mode and draws the row AC1 recorded. Verify: a unit test in `apps/cli/src/adapters/input/tui/tests/slash_recordings.rs`.
+- [x] AC3 Without an instruction and outside a repository the shell sends no request and shows what AC1 recorded. Verify: a unit test for each case.
+- [x] AC4 The command is in the menu and in `/help` where the recording has it. Verify: a unit test in `apps/cli/src/adapters/input/tui/tests/menu_recordings.rs`.
+- [x] AC5 The ledger row of R78 names the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
 

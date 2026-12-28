@@ -36,14 +36,14 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Record `screen-reader-details-120x40.json` in `tests/fixtures/terminal/` first under `--ax-screen-reader`, with a snapshot before Ctrl+O, after it and after a second Ctrl+O. Use the cases listed under Edge cases to pin. Verify: the fixture gives the flat rows, the native cursor, the order of the output, build 2.1.337, the evidence id and the inputs.
-- [ ] AC2 Given Ctrl+O, then the detailed rows are read as in AC1, and a second Ctrl+O returns to the short rows. A row that says `(ctrl+o to expand)` has something to reveal. Verify: replay AC1 in `terminal_screen_reader`, and test `reader::lines` with `Frame::detailed` on and off.
-- [ ] AC3 Given a Write, an Edit and a failed Edit, then they are read with the labels and the rows of AC1. The trace: `chunk-d6s07s7y.js` draws a call's first cell with `Ipe`, whose label is `tool error:` for an error and `tool:` otherwise (`chunk-cmp2kfjv.js`). Verify: replay AC1, and compare `reader::entry_lines` for each entry.
-- [ ] AC4 Given a second `!` command, then the output of the first folds as in AC1, and the output of the last is read whole. Verify: replay the `!` case of AC1.
-- [ ] AC5 A compaction summary and a tool validation error are read only where AC1 reads them. Verify: replay both cases of AC1 before and after Ctrl+O.
-- [ ] AC6 `messages` in `wheel.rs` counts a `FileError` as two messages, its call and its result, like every other tool call. The reference compares the length of its message list with 20 (`kt` and `st` in `chunk-8zjhzam1.js`), and a failed call has both messages there. R21's gap names the row of a monitor event (`Entry::Cut`), which no recording counts. Verify: a unit test of `messages` with a failed Edit, and `wheel/tests.rs` unchanged otherwise.
-- [ ] AC7 This ticket changes the terminal test target `terminal_screen_reader`. `terminal_tool_rows`, `terminal_theme` (the `mermaid_reader_*` cases), `terminal_scrolling`, `terminal_shell` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
-- [ ] AC8 R40 and R21 in the ledger name the new tests, lose the parts this ticket closes and keep the rest. Verify: run `make docs-index`, commit the index and run `make docs-check`.
+- [x] AC1 Record `screen-reader-details-120x40.json` in `tests/fixtures/terminal/` first under `--ax-screen-reader`, with a snapshot before Ctrl+O, after it and after a second Ctrl+O. Use the cases listed under Edge cases to pin. Verify: the fixture gives the flat rows, the native cursor, the order of the output, build 2.1.337, the evidence id and the inputs.
+- [x] AC2 Given Ctrl+O, then the detailed rows are read as in AC1, and a second Ctrl+O returns to the short rows. A row that says `(ctrl+o to expand)` has something to reveal. Verify: replay AC1 in `terminal_screen_reader`, and test `reader::lines` with `Frame::detailed` on and off.
+- [x] AC3 Given a Write, an Edit and a failed Edit, then they are read with the labels and the rows of AC1. The trace: `chunk-d6s07s7y.js` draws a call's first cell with `Ipe`, whose label is `tool error:` for an error and `tool:` otherwise (`chunk-cmp2kfjv.js`). Verify: replay AC1, and compare `reader::entry_lines` for each entry.
+- [x] AC4 Given a second `!` command, then the output of the first folds as in AC1, and the output of the last is read whole. Verify: replay the `!` case of AC1.
+- [x] AC5 A compaction summary and a tool validation error are read only where AC1 reads them. Verify: replay both cases of AC1 before and after Ctrl+O.
+- [x] AC6 `messages` in `wheel.rs` counts a `FileError` as two messages, its call and its result, like every other tool call. The reference compares the length of its message list with 20 (`kt` and `st` in `chunk-8zjhzam1.js`), and a failed call has both messages there. R21's gap names the row of a monitor event (`Entry::Cut`), which no recording counts. Verify: a unit test of `messages` with a failed Edit, and `wheel/tests.rs` unchanged otherwise.
+- [x] AC7 This ticket changes the terminal test target `terminal_screen_reader`. `terminal_tool_rows`, `terminal_theme` (the `mermaid_reader_*` cases), `terminal_scrolling`, `terminal_shell` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
+- [x] AC8 R40 and R21 in the ledger name the new tests, lose the parts this ticket closes and keep the rest. Verify: run `make docs-index`, commit the index and run `make docs-check`.
 
 ## Test seam
 

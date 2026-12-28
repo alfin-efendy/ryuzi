@@ -36,14 +36,14 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 The cause is shown first. Verify: with the shell's draw delayed past the 150 ms window by a temporary change, run each test named below and report the comparison at which it fails. The temporary change is not committed. If a test does not fail this way, the report gives the cause found for it.
-- [ ] AC2 `wheel_speed_follows_the_variable_and_the_acceleration_setting` in `terminal_scrolling` works out the expected rows from the times at which the shell read the wheel reports, not from the times at which the test sent them. The allowed difference stays the same. Verify: the test passes with a pause added between two sends, and still fails when the acceleration is switched off in the shell.
-- [ ] AC3 `mouse_selection_writes_at_release_before_any_copy_key` in `terminal_selection` waits for the highlight before the release and for the copy after it. Verify: it passes with the delay of AC1, and still fails when the copy happens only at a key.
-- [ ] AC4 `large_patch_opens_and_closes` and `searches_collapse_to_their_group_in_every_mode` in `terminal_tool_rows` wait for the rows they compare. Verify: both pass with the delay of AC1.
-- [ ] AC5 `missing_read_opens_as_a_group` in `terminal_tool_rows` compares a row that does not depend on the length of the test folder's path. Verify: it passes with a short and with a long `RYUZI_TEST_ROOT`.
-- [ ] AC6 `searches_collapse_to_their_group_in_every_mode` also compares the rows of a Read, an Edit and a Write under `--yolo`, which it does not do today. Verify: the test has these comparisons, with rows from a recorded fixture.
-- [ ] AC7 No expected value changes, no comparison is dropped and no time limit grows to hide a late frame. Verify: the report lists each wait that stays on quiet, with its reason.
-- [ ] AC8 This ticket changes the terminal test targets `terminal_scrolling`, `terminal_selection` and `terminal_tool_rows`. `terminal_walkthrough` still passes. Verify: each named test passes ten times alone, and the whole terminal lane passes once. Report both.
+- [x] AC1 The cause is shown first. Verify: with the shell's draw delayed past the 150 ms window by a temporary change, run each test named below and report the comparison at which it fails. The temporary change is not committed. If a test does not fail this way, the report gives the cause found for it.
+- [x] AC2 `wheel_speed_follows_the_variable_and_the_acceleration_setting` in `terminal_scrolling` works out the expected rows from the times at which the shell read the wheel reports, not from the times at which the test sent them. The allowed difference stays the same. Verify: the test passes with a pause added between two sends, and still fails when the acceleration is switched off in the shell.
+- [x] AC3 `mouse_selection_writes_at_release_before_any_copy_key` in `terminal_selection` waits for the highlight before the release and for the copy after it. Verify: it passes with the delay of AC1, and still fails when the copy happens only at a key.
+- [x] AC4 `large_patch_opens_and_closes` and `searches_collapse_to_their_group_in_every_mode` in `terminal_tool_rows` wait for the rows they compare. Verify: both pass with the delay of AC1.
+- [x] AC5 `missing_read_opens_as_a_group` in `terminal_tool_rows` compares a row that does not depend on the length of the test folder's path. Verify: it passes with a short and with a long `RYUZI_TEST_ROOT`.
+- [x] AC6 `searches_collapse_to_their_group_in_every_mode` also compares the rows of a Read, an Edit and a Write under `--yolo`, which it does not do today. Verify: the test has these comparisons, with rows from a recorded fixture.
+- [x] AC7 No expected value changes, no comparison is dropped and no time limit grows to hide a late frame. Verify: the report lists each wait that stays on quiet, with its reason.
+- [x] AC8 This ticket changes the terminal test targets `terminal_scrolling`, `terminal_selection` and `terminal_tool_rows`. `terminal_walkthrough` still passes. Verify: each named test passes ten times alone, and the whole terminal lane passes once. Report both.
 
 ## Test seam
 

@@ -36,10 +36,10 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Replay `unsupported`, `malformed`, `wide` and `ordinary` in `seed-*` and `default-*` fullscreen and classic at both sizes. Replay those four cases plus `flow` and `sequence` in both reader arms separately. Replay the `stock` control (`flow`, fullscreen 120×40 only) as fresh-profile evidence. Verify: match the label, code and surrounding cells in section 1. Keep `stock` as a source baseline at the ordinary Markdown boundary when drawing lands. D28 selects `seed-*` for a new Session.
-- [ ] AC2 When drawing declines a block, pass the original text through the ordinary reply renderer. In `Fe` a failed `xe` leaves the fence intact. `Ke` passes the original message on when its text is unchanged. Verify: compare AC1 in `terminal_theme` and check that the next mock request retains the original reply.
-- [ ] AC3 The fallback replay and shared transcript tests pass. Verify: run `terminal_theme`, `terminal_screen_reader`, `terminal_tool_rows` and `terminal_walkthrough`.
-- [ ] AC4 Add only the baseline proof to R82 and R83. Leave drawing and active refusal open for 90–96 and point both rows at 90. Verify: run `make docs-index`, commit the index and run `make docs-check`.
+- [x] AC1 Replay `unsupported`, `malformed`, `wide` and `ordinary` in `seed-*` and `default-*` fullscreen and classic at both sizes. Replay those four cases plus `flow` and `sequence` in both reader arms separately. Replay the `stock` control (`flow`, fullscreen 120×40 only) as fresh-profile evidence. Verify: match the label, code and surrounding cells in section 1. Keep `stock` as a source baseline at the ordinary Markdown boundary when drawing lands. D28 selects `seed-*` for a new Session.
+- [x] AC2 When drawing declines a block, pass the original text through the ordinary reply renderer. In `Fe` a failed `xe` leaves the fence intact. `Ke` passes the original message on when its text is unchanged. Verify: compare AC1 in `terminal_theme` and check that the next mock request retains the original reply.
+- [x] AC3 The fallback replay and shared transcript tests pass. Verify: run `terminal_theme`, `terminal_screen_reader`, `terminal_tool_rows` and `terminal_walkthrough`.
+- [x] AC4 Add only the baseline proof to R82 and R83. Leave drawing and active refusal open for 90–96 and point both rows at 90. Verify: run `make docs-index`, commit the index and run `make docs-check`.
 
 ## Test seam
 

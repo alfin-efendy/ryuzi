@@ -36,10 +36,10 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Record `vim-modes-120x40.json` through the stock harness. Use single keys and multiline drafts. Capture start, INSERT to NORMAL, repeated Esc on empty and nonempty drafts, `i I a A o O`, `v V`, visual kind changes and exits. Record `jj` within and beyond 1000 ms (chunk-d3cxpte3.js `Gt`) with `vimInsertModeRemaps` set to `{"jj":"<Esc>"}`. Try invalid keys and targets. Repeat literal keys with normal, absent and invalid `editorMode`. Verify: inspect the fixture for the keys or inputs, resulting rows and evidence id.
-- [ ] AC2 Match the recorded draft, visual anchor, cursor and indicator after each transition. Expose the current mode even when no indicator appears. Compare the NORMAL suppression and `-- INSERT --`, `-- VISUAL --` and `-- VISUAL LINE --` against chunk-7efwbsvy.js `vimIndicatorShown`. Verify: AS2 and state transition tests, including Esc with a draft.
-- [ ] AC3 Apply chunk-d3cxpte3.js `hn` to INSERT remaps. After NFC require two code points outside Unicode categories C and Z, two cells total and a case-insensitive `<Esc>` target. Match the recorded timing. Other editor modes keep ordinary keys. Verify: test the filter and replay the valid and rejected sequences at AS2.
-- [ ] AC4 Update the proof and state of R50 in `ledger.md`. Keep each remaining gap and its ticket until all parts are covered. Regenerate `index.md`. Verify: inspect the tests named in the ledger and run `make docs-check`.
+- [x] AC1 Record `vim-modes-120x40.json` through the stock harness. Use single keys and multiline drafts. Capture start, INSERT to NORMAL, repeated Esc on empty and nonempty drafts, `i I a A o O`, `v V`, visual kind changes and exits. Record `jj` within and beyond 1000 ms (chunk-d3cxpte3.js `Gt`) with `vimInsertModeRemaps` set to `{"jj":"<Esc>"}`. Try invalid keys and targets. Repeat literal keys with normal, absent and invalid `editorMode`. Verify: inspect the fixture for the keys or inputs, resulting rows and evidence id.
+- [x] AC2 Match the recorded draft, visual anchor, cursor and indicator after each transition. Expose the current mode even when no indicator appears. Compare the NORMAL suppression and `-- INSERT --`, `-- VISUAL --` and `-- VISUAL LINE --` against chunk-7efwbsvy.js `vimIndicatorShown`. Verify: AS2 and state transition tests, including Esc with a draft.
+- [x] AC3 Apply chunk-d3cxpte3.js `hn` to INSERT remaps. After NFC require two code points outside Unicode categories C and Z, two cells total and a case-insensitive `<Esc>` target. Match the recorded timing. Other editor modes keep ordinary keys. Verify: test the filter and replay the valid and rejected sequences at AS2.
+- [x] AC4 Update the proof and state of R50 in `ledger.md`. Keep each remaining gap and its ticket until all parts are covered. Regenerate `index.md`. Verify: inspect the tests named in the ledger and run `make docs-check`.
 
 ## Test seam
 

@@ -40,6 +40,8 @@ The schema with `persistent` and a watch without a timeout: it is what the ticke
 
 R30 stays `partial` because the `ws` source is refused and the persistent variant is absent. The recording names `1 monitor` where Ryuzi's footer counts background commands as shells. The recordings do not cover the permission prompt, `TaskStop` on a shell's watch, interrupting the launching Turn, Session exit with an active watch, multiline rows or delivery alongside other background tasks.
 
+**Note 2026-12-29.** The footer now counts a watch as the recording does, `1 monitor`, and not among the shells.
+
 ## Evidence
 
 Evidence: the comparator recordings `bg-monitor-tty-120x40.json` and `bg-monitor-persistent-120x40.json` (case `persistent-tty`, smoke pin 22c67de30d21ccd5); static reading of chunk-pttehbb1.js (`Ae`, `Re`, `De`, the start result) and chunk-d822kf2c.js (`Bje`, `kxd`, `Smt`); terminal tests `the_shell_shows_a_monitors_lines_as_event_rows_and_its_end` and `the_shell_drops_persistent_and_stops_the_watch_at_its_timeout` in `apps/cli/tests/terminal_monitor.rs`; offline tests in `crates/ryuzi-engine/src/application/tools.rs` and `crates/ryuzi-engine/src/application/tools/monitor.rs`.

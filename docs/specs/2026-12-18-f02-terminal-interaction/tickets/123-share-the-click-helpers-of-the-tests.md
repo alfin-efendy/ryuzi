@@ -36,13 +36,13 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 The terminal tests have one builder for an SGR mouse report, in place of those in `prompt_clicks.rs`, `dialog_clicks.rs`, `terminal_selection.rs` and `terminal_scrolling.rs`. Verify: a search for the start of such a report finds one builder, and a unit test compares it with the four old results for a press, a drag, a release and the wheel.
-- [ ] AC2 `dialog_clicks.rs` and `prompt_clicks.rs` queue their replies through one helper, in place of `exit`, `replies` and the loop in `replay`. Verify: a search finds one.
-- [ ] AC3 The adapter tests have one helper for a click on a cell and one for a click on a text, used by `dialog_clicks.rs` and `option_clicks.rs`. Verify: a search finds one definition of each.
-- [ ] AC4 No Rust source holds a raw escape byte. Verify: a search of `apps/` and `crates/` for the byte 0x1B finds no `.rs` file, and the changed strings are equal to the old ones.
-- [ ] AC5 `highlight/edit.rs` uses `javascript::space` in place of its own `js_space`. The trim in `footer.rs` uses `javascript::trim` only if both remove the same characters. Verify: a table test with U+FEFF, U+0085, U+00A0 and U+3000 before and after. If the two trims differ, `footer.rs` keeps its own and a comment names the difference.
-- [ ] AC6 `reply_links.rs` contains no `cfg!(test)`. The shell that the tests build gets an opener that fails the test when it is called without a stand-in. Verify: a test shows that this opener fails when a link is clicked, and no test opens a browser.
-- [ ] AC7 This ticket changes the terminal test targets that use the helpers: `terminal_selection`, `terminal_scrolling`, `terminal_questions` and any other target that includes one of the two click modules. No expectation changes. `terminal_footer`, `terminal_reply_links` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results, with the number of tests before and after.
+- [x] AC1 The terminal tests have one builder for an SGR mouse report, in place of those in `prompt_clicks.rs`, `dialog_clicks.rs`, `terminal_selection.rs` and `terminal_scrolling.rs`. Verify: a search for the start of such a report finds one builder, and a unit test compares it with the four old results for a press, a drag, a release and the wheel.
+- [x] AC2 `dialog_clicks.rs` and `prompt_clicks.rs` queue their replies through one helper, in place of `exit`, `replies` and the loop in `replay`. Verify: a search finds one.
+- [x] AC3 The adapter tests have one helper for a click on a cell and one for a click on a text, used by `dialog_clicks.rs` and `option_clicks.rs`. Verify: a search finds one definition of each.
+- [x] AC4 No Rust source holds a raw escape byte. Verify: a search of `apps/` and `crates/` for the byte 0x1B finds no `.rs` file, and the changed strings are equal to the old ones.
+- [x] AC5 `highlight/edit.rs` uses `javascript::space` in place of its own `js_space`. The trim in `footer.rs` uses `javascript::trim` only if both remove the same characters. Verify: a table test with U+FEFF, U+0085, U+00A0 and U+3000 before and after. If the two trims differ, `footer.rs` keeps its own and a comment names the difference.
+- [x] AC6 `reply_links.rs` contains no `cfg!(test)`. The shell that the tests build gets an opener that fails the test when it is called without a stand-in. Verify: a test shows that this opener fails when a link is clicked, and no test opens a browser.
+- [x] AC7 This ticket changes the terminal test targets that use the helpers: `terminal_selection`, `terminal_scrolling`, `terminal_questions` and any other target that includes one of the two click modules. No expectation changes. `terminal_footer`, `terminal_reply_links` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results, with the number of tests before and after.
 
 ## Test seam
 

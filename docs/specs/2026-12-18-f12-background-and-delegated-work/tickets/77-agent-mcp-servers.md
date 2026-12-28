@@ -35,11 +35,11 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 What the present recording leaves out is recorded in print mode: a call of the inline server's tool, a definition that names a server of the Session, a `general-purpose` sub-agent in a Session with a server, a server that fails to start, and the server's process after the sub-agent ended. Verify: a new recording `agent-mcp-servers-print.json` in `tests/fixtures/background/`.
-- [ ] AC2 A type with an inline stdio server is offered `mcp__<server>__<tool>` after its declared tools, as case `m2-mcpServers` of `agent-options-print.json` records, and a call reaches the server. Verify: a test in `apps/cli/tests/tool_loop/agent_options.rs`.
-- [ ] AC3 A named server, a sub-agent of a type without a tools list and a server that fails behave as AC1 recorded. Verify: one test each in `agent_options.rs`.
-- [ ] AC4 An inline server needs the same trust as a server the Session is given. A call goes through the Session's permission rules. The server's process ends as AC1 recorded. Verify: a test that finds no server process left at the end, and a deny rule that stops the call.
-- [ ] AC5 The ledger row of R14 names the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [x] AC1 What the present recording leaves out is recorded in print mode: a call of the inline server's tool, a definition that names a server of the Session, a `general-purpose` sub-agent in a Session with a server, a server that fails to start, and the server's process after the sub-agent ended. Verify: a new recording `agent-mcp-servers-print.json` in `tests/fixtures/background/`.
+- [x] AC2 A type with an inline stdio server is offered `mcp__<server>__<tool>` after its declared tools, as case `m2-mcpServers` of `agent-options-print.json` records, and a call reaches the server. Verify: a test in `apps/cli/tests/tool_loop/agent_options.rs`.
+- [x] AC3 A named server, a sub-agent of a type without a tools list and a server that fails behave as AC1 recorded. Verify: one test each in `agent_options.rs`.
+- [x] AC4 An inline server needs the same trust as a server the Session is given. A call goes through the Session's permission rules. The server's process ends as AC1 recorded. Verify: a test that finds no server process left at the end, and a deny rule that stops the call.
+- [x] AC5 The ledger row of R14 names the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
 
