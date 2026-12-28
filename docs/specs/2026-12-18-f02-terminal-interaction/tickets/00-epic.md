@@ -3,10 +3,10 @@ id: f02-terminal-interaction/00
 type: epic
 title: "Cut the open work of F02 terminal interaction into tickets"
 status: approved
-approved: "2026-12-25 by alfin-efendy (delegated to the orchestrator: tickets 126 to 139 of f02-terminal-interaction, 2026-12-25)"
-approved_digest: "sha256:53dc28534ef319b5054404de3a0bd0764866d2bc445eacd9d860da27930307ad"
+approved: "2026-12-29 by alfin-efendy (delegated to the orchestrator)"
+approved_digest: "sha256:9fe000d65cb6558dacddd83a46c507d8be5d3faa27fc15601febde5688be1cd9"
 spec: docs/specs/2026-12-18-f02-terminal-interaction/spec.md
-spec_digest: "sha256:a6c80045854fa433c5d7c50fd34c7424a0302fa7e957ac8a59a791f70746db22"
+spec_digest: "sha256:26784456401e27e26aa76de0d034896bf0f48c5c26d0d772e626588194c51e66"
 method: flow
 tracker: local
 tracker_container: ""
