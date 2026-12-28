@@ -41,13 +41,20 @@ A sub-agent's requests went out on what answered the Turn that launched it, so a
 
 An agent file's Model and a workflow call's Model work alike. The Agent tool's own `model` member keeps its four families.
 
-**Amended 2026-12-28 (an emptied conversation whose agents still report).** The orchestrator decided this in the task that asked for it, by the owner's delegation. The sentences above that say that nothing is asked once `/clear` or a rewind emptied the conversation hold only while no agent has anything to report. A conversation goes to another Provider by the person's yes alone, also when it is empty, while a background sub-agent, a workflow, a teammate or an observer of its own that works for the Session is still at work, or something of theirs waits to be told: the end of one, also of one that the person stopped, a message or a report. All of that goes where the conversation goes, and a workflow starts its later agents there.
+**Amended 2026-12-28 (an emptied conversation whose earlier work still reports).** The orchestrator decided this in the task that asked for it, by the owner's delegation. The sentences above that say that nothing is asked once `/clear` or a rewind emptied the conversation hold only while nothing from before has anything to report. What began in a conversation and is told to it later holds its words or output, and goes where the conversation goes. So a conversation goes to another Provider by the person's yes alone, also when it is empty, while one of these is still to come:
 
-- It is the question of `/model`, which says besides that agents still report, that their results go there without a new prompt, and that a workflow goes on there. A conversation with history is told so too while agents still report. A no leaves the Model as it is.
+- Of an agent, which is a background sub-agent, a workflow, a teammate or an observer of the conversation's own: its end, also of one that the person stopped, a message or a report. A workflow starts its later agents where the conversation went.
+- Of a background command or a monitor, the notice with the description that the Model gave it, and with what a monitor's command printed. Of a call of a tool server, the notice with its whole answer.
+- Of a job that the Session alone keeps, a Cron job or the wake-up of a loop, the prompt that it runs.
+- What waits for the next prompt: the stop of a workflow or of a tool server's call, the lines of a file that a rewind wrote back, and a wake-up whose time passed.
+
+A folder that the person added is asked about in no case, nor is a durable job: it belongs to the project, whose next Session runs it on any Provider.
+
+- It is the question of `/model`, which says besides that earlier work still reports, that this can go there before the next prompt, and that a workflow goes on there. A conversation with history is told so too while something is still at work. A no leaves the Model, the account and the Combo as they are, and what comes while the question stands waits for the answer.
 - It holds for every way to another Provider: `/model` with a name or from its list; a Combo with a target on a Provider the conversation is not on, which names those Providers; and a login after the conversation lost its Model, by a logout or a removed account, which then gives the conversation no Model of its own accord, as with history, so that `/model` asks.
 - `/clear` ends the team and what the conversation's own observers still had to report, so neither is asked about then.
 - Nobody is asked anew where nobody can answer: print mode chooses its Model at the launch alone, before anything runs.
-- A background command, a monitor and a tool server's task are no agents and are not asked about, although the notice of their end reaches the Provider the conversation is on by then.
+- `/resume` stays on the conversation's Model and ends what was at work, and the fallback Model is used on the conversation's own Provider alone, so neither takes anything along.
 
 ## Options not chosen
 
@@ -75,7 +82,7 @@ An agent file's Model and a workflow call's Model work alike. The Agent tool's o
 - A sub-agent from before the conversation was emptied and put on a Combo: `a_combo_takes_along_no_sub_agent_from_before_it` in the same file.
 - What a yes leaves as it is, and a sub-agent that its call waits for: `a_yes_loosens_no_permission_mode` and `a_sub_agent_its_call_waits_for_goes_elsewhere_after_the_yes` in the same file.
 - An observer of what a sub-agent elsewhere starts: `an_observer_of_what_a_sub_agent_elsewhere_starts_stays_with_the_conversation` in the same file. One whose type names a Model of the Provider that the conversation left: `an_observers_own_model_is_left_when_the_conversation_changes_its_provider` in `apps/cli/src/adapters/input/tui/tests/subagent_recordings/observers.rs`. One of a sub-agent, after the conversation went to another Provider: `a_sub_agents_observer_follows_the_conversation_to_no_other_provider` in that file. One at work while the conversation goes to another Provider: `a_digest_that_waited_goes_where_the_conversation_went` there, and one of an emptied conversation: `an_emptied_conversation_takes_no_observer_to_another_provider`.
-- An emptied conversation whose agents still report, for each kind of them and each way to another Provider: `apps/cli/src/adapters/input/tui/tests/subagent_recordings/emptied.rs`; a workflow, against two mock Providers: `a_workflow_from_before_goes_elsewhere_by_a_yes_alone` in `apps/cli/tests/terminal_agent_providers.rs`.
+- An emptied conversation whose earlier work still reports, in `apps/cli/src/adapters/input/tui/tests/subagent_recordings/`: each kind of agent in `emptied.rs`; commands, monitors, calls of tool servers, jobs and what waits for the next prompt in `emptied_work.rs`; the list of `/model`, a removed account, `/resume`, the fallback Model and what comes while the question stands in `emptied_doors.rs`. A workflow, against two mock Providers: `a_workflow_from_before_goes_elsewhere_by_a_yes_alone` in `apps/cli/tests/terminal_agent_providers.rs`.
 - Who may be asked: `only_a_persons_yes_lets_a_sub_agent_go_to_another_provider` in `crates/ryuzi-engine/src/domain/release.rs`.
 - The refusals that stay: `a_qualified_model_of_another_provider_still_needs_consent` in `apps/cli/tests/tool_loop/agent_model.rs`.
 - No recording: the reference has no second Provider.
