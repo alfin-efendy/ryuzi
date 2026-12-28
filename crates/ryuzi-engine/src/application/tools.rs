@@ -18,6 +18,7 @@ pub use effects::{
 #[cfg(any(test, feature = "testing"))]
 pub use effects::{FilePause, ToolStep};
 mod judgement;
+pub(in crate::application) use judgement::tells_of_directories;
 use judgement::Reads;
 pub use judgement::{directories_added, folder, judged, Folder, Judgement, SharedJudgement};
 pub mod left_behind;

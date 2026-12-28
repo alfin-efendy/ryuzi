@@ -165,7 +165,7 @@ impl Chat {
         }
     }
     /// The names of the Providers of `combo` that an empty Session is not on, when what its
-    /// agents still report could go there ([`Chat::expect_reports`]): [`Chat::select_combo`]
+    /// earlier work still reports could go there ([`Chat::expect_reports`]): [`Chat::select_combo`]
     /// needs the person's consent for them first.
     pub fn combo_reports_to(&self, combo: &Combo) -> Vec<String> {
         if !self.has_reports() || !self.session.is_empty() {

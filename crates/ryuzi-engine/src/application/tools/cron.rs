@@ -1037,6 +1037,13 @@ impl<E: Effects> Actions<E> {
         among.filter_map(|job| job.next).reduce(f64::min)
     }
 
+    /// Whether a job that this Session alone keeps is still to run in the main conversation. A
+    /// durable one belongs to the project, whose next Session runs it as well.
+    pub(super) fn holds_session_job(&self) -> bool {
+        self.next_due(|job| !job.durable && job.agent.is_none())
+            .is_some()
+    }
+
     /// The job whose time came first of those due at `now` (milliseconds since the Unix epoch),
     /// taken up: a one-shot job is removed, a recurring one runs again from now, and one past its
     /// longest age runs this last time and is removed. The jobs this process made run here, and

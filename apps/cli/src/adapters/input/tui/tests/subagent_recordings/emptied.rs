@@ -15,19 +15,19 @@ use std::sync::mpsc::Sender;
 const FIRST: &str = "claude-opus-5-5";
 /// What the agent from before is asked, and what it reports.
 const TASK: &str = "EARLIER_TASK";
-const FOUND: &str = "EARLIER_RESULT";
+pub(super) const FOUND: &str = "EARLIER_RESULT";
 
 /// How a conversation is emptied.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum By {
+pub(super) enum By {
     Clear,
     Rewind,
 }
-use By::{Clear, Rewind};
+pub(super) use By::{Clear, Rewind};
 
 impl By {
     /// Empties the conversation, whose journals are kept in `scratch`.
-    fn empties(self, shell: &mut Shell<'_>, scratch: &Scratch) {
+    pub(super) fn empties(self, shell: &mut Shell<'_>, scratch: &Scratch) {
         match self {
             Clear => {
                 shell.session_data = Some(scratch.0.join("data"));
@@ -44,7 +44,7 @@ impl By {
 }
 
 /// The first Provider, which answers the call `call` and then all else, and the second one.
-fn providers(call: Vec<Content>) -> (Recording, Recording) {
+pub(super) fn providers(call: Vec<Content>) -> (Recording, Recording) {
     let mut turns = vec![call];
     turns.extend(vec![text("NOTED"); 12]);
     let first = Recording::new("anthropic", "Anthropic", &[FIRST], Some(FIRST));
@@ -56,7 +56,7 @@ fn providers(call: Vec<Content>) -> (Recording, Recording) {
 }
 
 /// A shell whose first Turn started a sub-agent that is still at work, with what ends it.
-fn at_work<'a>(
+pub(super) fn at_work<'a>(
     boot: &'a mut Boot,
     agents: Vec<Agent>,
 ) -> (Shell<'a>, ToolRecord, Arc<Recording>, Sender<Vec<Content>>) {
@@ -69,7 +69,7 @@ fn at_work<'a>(
 }
 
 /// The rows of the question that stands, if one does.
-fn question(shell: &Shell<'_>) -> Option<String> {
+pub(super) fn question(shell: &Shell<'_>) -> Option<String> {
     let rows = shell.conversation.panel(WIDTH)?;
     let asks = rows.iter().any(|row| row == "  Switch model?");
     asks.then(|| {
@@ -79,13 +79,13 @@ fn question(shell: &Shell<'_>) -> Option<String> {
 }
 
 /// Whether a request of `provider` holds `words`.
-fn got(provider: &Recording, words: &str) -> bool {
+pub(super) fn got(provider: &Recording, words: &str) -> bool {
     let holds = |request: &Request| format!("{:?}", request.messages).contains(words);
     provider.requests().iter().any(holds)
 }
 
 /// Answers the question, if one stands, and says whether it did.
-fn answered(shell: &mut Shell<'_>, yes: bool) -> bool {
+pub(super) fn answered(shell: &mut Shell<'_>, yes: bool) -> bool {
     let asked = question(shell).is_some();
     if asked {
         shell.key(if yes { Key::Enter } else { Key::Esc });
@@ -94,8 +94,23 @@ fn answered(shell: &mut Shell<'_>, yes: bool) -> bool {
     asked
 }
 
+/// Points at the row of the open picker that names `name`.
+pub(super) fn point_at(shell: &mut Shell<'_>, name: &str) {
+    let pointed = |shell: &Shell<'_>| {
+        let screen = shell.screen();
+        let mut rows = screen.iter();
+        rows.any(|row| row.contains('❯') && row.contains(name))
+    };
+    for _ in 0..12 {
+        if !pointed(shell) {
+            shell.key(Key::Down);
+        }
+    }
+    assert!(pointed(shell), "{:#?}", shell.screen());
+}
+
 /// Whether the conversation is on the second Provider's Model.
-fn moved(shell: &Shell<'_>) -> bool {
+pub(super) fn moved(shell: &Shell<'_>) -> bool {
     let model = shell.conversation.model_label();
     model.is_some_and(|model| model.contains("far"))
 }
@@ -136,19 +151,7 @@ fn a_waiting_result_goes_to_another_provider_by_a_yes_alone() {
             ends.send(text(FOUND)).unwrap();
             let actions = shell.conversation.shared_actions();
             shell.wait(|_| actions.lock().unwrap().waiting_notifications() == 1);
-            let pointed = |shell: &Shell<'_>| {
-                let screen = shell.screen();
-                let row = screen
-                    .iter()
-                    .find(|row| row.contains('❯') && row.contains("far"));
-                row.is_some()
-            };
-            for _ in 0..6 {
-                if !pointed(&shell) {
-                    shell.key(Key::Down);
-                }
-            }
-            assert!(pointed(&shell), "{:#?}", shell.screen());
+            point_at(&mut shell, "far");
             shell.key(Key::Enter);
             let asked = answered(&mut shell, yes);
             if asked && !yes {
@@ -359,28 +362,28 @@ fn the_stop_of_a_sub_agent_goes_to_another_provider_by_a_yes_alone() {
 /// What the person reads, each with the Provider's name: what goes there, when, and that a
 /// workflow goes on there. Without anything to report the question is the one of before.
 #[test]
-fn the_question_says_that_agents_still_report() {
+fn the_question_says_that_earlier_work_still_reports() {
     let scratch = Scratch::new("emptied-question");
     let mut boot = Boot::default();
     let (mut shell, record, _second, ends) = at_work(&mut boot, Vec::new());
     shell.enter("/model openai::far");
     let rows = question(&shell).unwrap();
-    let with_history = "OpenAI receives this conversation, and what agents started earlier still \
-                        report Switching to far on OpenAI sends it the 4 messages of this \
-                        conversation with your next prompt, or before that with the next result \
-                        of such an agent. A workflow that goes on starts its next agents there, \
-                        with what the ones before them found. ❯ 1. Yes, switch to far 2. No, go \
-                        back";
+    let with_history = "OpenAI receives this conversation, and what earlier work still reports \
+                        Switching to far on OpenAI sends it the 4 messages of this conversation \
+                        with your next prompt, or before that with what work that still runs or \
+                        is scheduled reports. A workflow that goes on starts its next agents \
+                        there, with what the ones before them found. ❯ 1. Yes, switch to far 2. \
+                        No, go back";
     assert!(rows.contains(with_history), "{rows}");
     shell.key(Key::Esc);
     Rewind.empties(&mut shell, &scratch);
     shell.enter("/model openai::far");
     let rows = question(&shell).unwrap();
-    let emptied = "Switch model? OpenAI gets what agents started earlier still report Such an \
-                   agent is still at work, or its result waits to be told. On far its result goes \
-                   to OpenAI without a new prompt, and a workflow that goes on starts its next \
-                   agents there, with what the ones before them found. ❯ 1. Yes, switch to far 2. \
-                   No, go back";
+    let emptied = "Switch model? OpenAI gets what earlier work still reports Work from before \
+                   still runs or is scheduled, or something of it waits to be told. On far that \
+                   goes to OpenAI, perhaps before your next prompt, and a workflow that goes on \
+                   starts its next agents there, with what the ones before them found. ❯ 1. Yes, \
+                   switch to far 2. No, go back";
     assert!(rows.contains(emptied), "{rows}");
     shell.key(Key::Esc);
     ends.send(text(FOUND)).unwrap();

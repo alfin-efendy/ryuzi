@@ -613,6 +613,15 @@ impl Conversation {
         logged.login
     }
 
+    /// Adds `provider`, and access to it.
+    #[cfg(test)]
+    pub(in super::super) fn add_provider(
+        &mut self,
+        provider: Arc<dyn crate::application::chat::Provider>,
+    ) {
+        self.chat.register_public(provider);
+    }
+
     /// `/logout <provider>`, typed as `line`: the Provider's saved credential and access go, and
     /// so does an Active Model there; the history and the other Providers stay. Bare `/logout`,
     /// with `provider` empty, does so for the active Provider (ADR 0035), or names the connected
@@ -872,11 +881,12 @@ impl Conversation {
         transcript.push(Entry::Submitted { line, result });
     }
 
-    /// Tells the Chat whether agents have something to report yet, the end of one that the person
-    /// stopped included, before it is asked for another Model or a login gives it one.
+    /// Tells the Chat whether earlier work has something to report yet, before it is asked for
+    /// another Model or a login gives it one. The end of a sub-agent that the person stopped counts,
+    /// and so does a wake-up whose time passed, which the next prompt tells of.
     pub(super) fn expect_reports(&mut self) {
         let shared = self.actions.as_ref().map(|(shared, _)| shared);
-        let agents = shared.is_some_and(|shared| {
+        let awaits = shared.is_some_and(|shared| {
             let actions = match shared.try_lock() {
                 // What runs holds them, and what it does is content of the conversation.
                 Err(TryLockError::WouldBlock) if self.busy() => return true,
@@ -884,9 +894,10 @@ impl Conversation {
                 Err(TryLockError::Poisoned(poisoned)) => Ok(poisoned.into_inner()),
                 Ok(actions) => Ok(actions),
             };
-            actions.unwrap_or_else(|e| e.into_inner()).awaits_agents()
+            actions.unwrap_or_else(|e| e.into_inner()).awaits_reports()
         });
-        let reports = agents || !self.agents.untold.is_empty();
+        let passed = self.job_reports.passed.is_some();
+        let reports = awaits || passed || !self.agents.untold.is_empty();
         self.chat.expect_reports(reports);
     }
 

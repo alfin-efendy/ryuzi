@@ -2223,19 +2223,21 @@ impl Chat {
         }
     }
 
-    /// Whether agents that work for the Session have something to report yet. It goes where the
-    /// conversation goes, so with `reports` an empty Session changes its Provider by consent
-    /// alone, as one with history does (ADR 0100). A Client that can ask says so before each
-    /// [`Chat::choose`], [`Chat::select_combo`] and login.
+    /// Whether what works for the Session has something to report yet
+    /// ([`tools::Actions::awaits_reports`]). It goes where the conversation goes, so with
+    /// `reports` an empty Session changes its Provider by consent alone, as one with history does
+    /// (ADR 0100). A Client that can ask says so before each [`Chat::choose`],
+    /// [`Chat::select_combo`] and login.
     pub fn expect_reports(&mut self, reports: bool) {
         self.reports = reports;
     }
 
-    /// [`Chat::expect_reports`], or the stop of a workflow run waits to be told with the next
-    /// prompt.
+    /// [`Chat::expect_reports`], or a note of the conversation waits for the next prompt: what the
+    /// person stopped, or the lines of a file that a rewind wrote back. A folder that the person
+    /// added is none.
     fn has_reports(&self) -> bool {
-        let stops = |note| tools::workflow::tells_of_stop(note);
-        self.reports || self.session.notes().iter().any(stops)
+        let mut notes = self.session.notes().iter();
+        self.reports || notes.any(|note| !tools::tells_of_directories(note))
     }
 
     /// A Provider-owned helper override already resolved by the launch adapter (ADR 0042).
@@ -2592,7 +2594,7 @@ impl Chat {
                 name: name.clone(),
                 reason,
             })?;
-        // What agents still report needs consent before a Provider gets it: no Default Model then.
+        // What earlier work still reports needs consent before a Provider gets it: no Default Model.
         let default = catalog.default.as_deref().filter(|_| !self.has_reports());
         let login = self
             .session
@@ -3014,7 +3016,11 @@ impl Chat {
     /// An explicit selection from the shell, which can ask for consent.
     pub fn choose(&mut self, selected: &str) -> Result<Choice, Unresolved> {
         let model = self.resolve(selected)?;
-        let reports = self.has_reports();
+        // With history a note adds nothing to ask about: it goes with the same next prompt.
+        let reports = match self.session.is_empty() {
+            true => self.has_reports(),
+            false => self.reports,
+        };
         let choice = (self.session).choose_recipient(model, self.combo.is_some(), reports);
         if matches!(choice, Choice::Selected(_)) {
             self.combo = None;

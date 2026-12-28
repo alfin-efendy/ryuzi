@@ -337,19 +337,18 @@ impl<E: Effects> Actions<E> {
             || (self.agents.observing.as_ref()).is_some_and(|observing| observing.has_main_report())
     }
 
-    /// Whether an agent that works for the conversation, a workflow's included, is still at work or
-    /// left something the conversation is still to be told. All of that goes where the
-    /// conversation goes (ADR 0100). A background command is no agent.
-    pub fn awaits_agents(&mut self) -> bool {
+    /// Whether what works for the conversation is still at work, or left something the conversation
+    /// is still to be told: an agent, a workflow, a background command, a monitor, a call of a tool
+    /// server, or a job of the Session that is still to run. What each of them tells holds words or
+    /// output of the conversation it began in, and goes where the conversation goes (ADR 0100).
+    pub fn awaits_reports(&mut self) -> bool {
         self.take_arrivals();
         let agents = &self.agents;
         let runs = |agent: &messaging::Listed| agent.status == messaging::Status::Running;
-        let told = |told| matches!(told, Told::Report | Told::Message);
-        self.awaits_agent_turn()
-            || self.taken.iter().any(|taken| told(taken.told))
-            || self.workflows.running()
-            || !(agents.active.is_empty() && agents.queued.is_empty() && agents.resumed.is_empty())
-            || agents.has_lent()
+        self.works()
+            || self.awaits_agent_turn()
+            || self.holds_session_job()
+            || !(agents.queued.is_empty() && agents.resumed.is_empty())
             || agents.known.sub_agents().iter().any(runs)
             || agents.team.works()
             || (agents.observing.as_ref()).is_some_and(|observing| observing.watches_main())

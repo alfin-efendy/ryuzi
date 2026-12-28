@@ -1157,14 +1157,14 @@ enum Panel {
 
 enum SwitchReason {
     Cache,
-    /// With `reports`, agents have something to report yet, which goes there too.
+    /// With `reports`, earlier work has something to report yet, which goes there too.
     Transfer {
         name: String,
         messages: usize,
         reports: bool,
     },
-    /// A Combo with targets on the Providers `names`, which get what agents of the emptied
-    /// conversation still report (ADR 0100): the yes selects the `route` as it was asked about.
+    /// A Combo with targets on the Providers `names`, which get what earlier work of the emptied
+    /// conversation still reports (ADR 0100): the yes selects the `route` as it was asked about.
     Combo {
         names: Vec<String>,
         route: Box<(Combo, Vec<Credential>)>,
@@ -3642,6 +3642,28 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    /// What the next prompt tells of a wake-up whose time passed holds what the loop was to do.
+    #[test]
+    fn a_passed_wake_up_goes_to_another_provider_by_a_yes_alone() {
+        use crate::adapters::output::recording::Recording;
+        let store = Memory::default()
+            .with("anthropic", Credential::api_key("a"))
+            .with("openai", Credential::api_key("b"));
+        let first = Recording::new("anthropic", "Anthropic", &["one"], Some("one")).shared();
+        let second = Recording::new("openai", "OpenAI", &["far"], None).shared();
+        let mut chat = Chat::new(vec![first, second], Box::new(store));
+        chat.login("anthropic").unwrap();
+        chat.login("openai").unwrap();
+        let mut view = Conversation::new(chat, None, Box::new(|_| Ok(())));
+        let mut transcript = Vec::new();
+        for waits in [true, false] {
+            view.job_reports.passed = waits.then(|| "The loop was to go on.".into());
+            view.model("openai::far", "/model openai::far".into(), &mut transcript);
+            assert_eq!(matches!(view.panel, Some(Panel::Switch(_))), waits);
+            view.refuse(&mut transcript);
+        }
     }
 
     fn open_usage(view: &mut Conversation, now: Instant, plans: Vec<PlanUsage>) {

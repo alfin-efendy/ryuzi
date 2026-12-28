@@ -1014,30 +1014,31 @@ pub(super) fn switch_rows(panel: &Switch, width: usize, options: &mut Options) -
             format!("This conversation is cached for the current model. Switching to {} means the full history gets re-read.", target.id),
         ),
         SwitchReason::Transfer { name, messages: 0, .. } => (
-            wrap::words(&format!("{name} gets what agents started earlier still report"), room),
+            wrap::words(&format!("{name} gets what earlier work still reports"), room),
             format!(
-                "Such an agent is still at work, or its result waits to be told. On {} its result \
-                 goes to {name} without a new prompt, and a workflow that goes on starts its next \
-                 agents there, with what the ones before them found.",
+                "Work from before still runs or is scheduled, or something of it waits to be \
+                 told. On {} that goes to {name}, perhaps before your next prompt, and a workflow \
+                 that goes on starts its next agents there, with what the ones before them found.",
                 target.id
             ),
         ),
         SwitchReason::Transfer { name, messages, reports: true } => (
-            wrap::words(&format!("{name} receives this conversation, and what agents started earlier still report"), room),
+            wrap::words(&format!("{name} receives this conversation, and what earlier work still reports"), room),
             format!(
                 "Switching to {} on {name} sends it the {messages} messages of this conversation \
-                 with your next prompt, or before that with the next result of such an agent. A \
-                 workflow that goes on starts its next agents there, with what the ones before \
-                 them found.",
+                 with your next prompt, or before that with what work that still runs or is \
+                 scheduled reports. A workflow that goes on starts its next agents there, with \
+                 what the ones before them found.",
                 target.id
             ),
         ),
         SwitchReason::Combo { names, .. } => (
-            wrap::words(&format!("{} can get what agents started earlier still report", names.join(", ")), room),
+            wrap::words(&format!("{} can get what earlier work still reports", names.join(", ")), room),
             format!(
-                "Such an agent is still at work, or its result waits to be told. On {} its result \
-                 can go to {} without a new prompt, and a workflow that goes on can start its next \
-                 agents there, with what the ones before them found.",
+                "Work from before still runs or is scheduled, or something of it waits to be \
+                 told. On {} that can go to {}, perhaps before your next prompt, and a workflow \
+                 that goes on can start its next agents there, with what the ones before them \
+                 found.",
                 panel.selector,
                 names.join(", ")
             ),

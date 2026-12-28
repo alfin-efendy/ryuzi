@@ -12,11 +12,18 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 /// the comparator's next request carries it after the tool_result
 /// (fixtures/authorization/bash-repeat-approval-120x40.json, the path case).
 pub fn directories_added(dirs: &[PathBuf]) -> String {
-    let mut text = "# Environment update\n - Additional working directories added:".to_owned();
+    let mut text = DIRECTORIES_ADDED.to_owned();
     for dir in dirs {
         text.push_str(&format!("\n  - {}", dir.display()));
     }
     text
+}
+
+const DIRECTORIES_ADDED: &str = "# Environment update\n - Additional working directories added:";
+
+/// Whether `message` is a [`directories_added`].
+pub(in crate::application) fn tells_of_directories(message: &Message) -> bool {
+    matches!(message, Message::System(text) if text.starts_with(DIRECTORIES_ADDED))
 }
 
 /// The folder a `/add-dir` path names, and what stops it being added.
