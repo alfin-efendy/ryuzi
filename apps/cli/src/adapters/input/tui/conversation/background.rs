@@ -1,5 +1,6 @@
 use super::super::background_exit::{self, Choice};
 use super::super::glyphs::glyphs;
+use super::super::keys::ONE_GO;
 use super::super::subagent_line::{self, AgentTask};
 use super::super::{background_panel, printable, worktree_exit, Input};
 use super::observers::Observers;
@@ -1816,7 +1817,7 @@ impl Conversation {
         if shown.is_some() {
             self.panel = None;
         }
-        let pressing = |read| now.saturating_duration_since(read) < COMPOSING;
+        let pressing = |read| now.saturating_duration_since(read) < ONE_GO;
         if input_pending || self.panel.is_some() || self.last_key.is_some_and(pressing) {
             return shown.is_some();
         }

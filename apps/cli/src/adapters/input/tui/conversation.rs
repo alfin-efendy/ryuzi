@@ -181,9 +181,6 @@ pub(super) const SPIN: Duration = Duration::from_millis(120);
 const TIMER: Duration = Duration::from_millis(16_000);
 /// How often the shell looks for a running Turn's events.
 const POLL: Duration = Duration::from_millis(40);
-/// How long the shell has had no key when the person is taken to write no prompt and to answer no
-/// panel, so that a question may open in the composer's place: Ryuzi's own (ADR 0100).
-const COMPOSING: Duration = Duration::from_millis(1_500);
 /// The longest wait between two looks at the clock while a Cron job waits for its time.
 const SCHEDULED_LOOK: Duration = Duration::from_secs(1);
 /// How often a running group's first cells blink: Ryuzi's own period, as the fixture does not
