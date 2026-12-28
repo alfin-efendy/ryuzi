@@ -2,7 +2,6 @@
 //! chunk-d49htyb6.js): the first press stops a Session that runs and asks, and a second within
 //! [`CONFIRM`] removes it as `rm` does. On a heading the pair removes the section's Sessions.
 
-use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
 
 use super::*;
@@ -202,7 +201,7 @@ impl AgentView {
             };
             self.removals.stopping.remove(&short);
             self.removals.removing.insert(short.clone());
-            self.replies.forget(&short);
+            self.replies.close();
             asked.push(Asked::Remove(short, consent));
         }
         self.rows
@@ -218,6 +217,7 @@ impl AgentView {
     /// Takes the answer to [`Asked::Stop`]: why the end of the Session `short` is not known.
     pub(super) fn stop_answered(&mut self, short: &str, failure: Option<String>) {
         self.unanswered -= 1;
+        let typed = self.replies.stopped(short);
         let Some(why) = failure else { return };
         // The list has it stopped by now, or its removal says what became of it.
         if self.removals.stopping.remove(short).is_none() {
@@ -228,17 +228,26 @@ impl AgentView {
                 .stopped
                 .filter(|_| !armed.jobs.iter().any(|job| job == short));
         }
-        self.say(format!("Couldn't stop — {why}"));
+        let why = format!("Couldn't stop — {why}");
+        self.say(why.clone());
+        if typed {
+            self.replies.give_back(short, reply::STOP, why);
+        }
     }
 
-    /// Takes the answer to [`Asked::Remove`]: a Session that was kept comes back with why.
+    /// Takes the answer to [`Asked::Remove`]: a Session that was kept comes back with why, and with
+    /// the reply typed for it (chunk-d49htyb6.js).
     pub(super) fn removed(&mut self, short: &str, consent: &Consent, removed: daemon::Rm) {
         use daemon::Rm;
         self.unanswered -= 1;
         self.removals.removing.remove(short);
         let said = match removed {
-            Rm::NoMatch => return,
+            Rm::NoMatch => {
+                self.replies.forget(short);
+                return;
+            }
             Rm::Removed(_, what) => {
+                self.replies.forget(short);
                 if let Some(said) = what.footer(consent) {
                     self.say(said);
                 }
@@ -266,13 +275,20 @@ impl AgentView {
     }
 
     /// Waits until what was asked for is answered, so that no removal ends half done with the view
-    /// and no reply is lost. What the view would say of it, each with its Session's short id.
+    /// and no prompt or reply is lost. What the view would say of it, each with its Session's
+    /// short id.
     pub(super) fn finish(&mut self, answers: &mpsc::Receiver<Answer>) -> Vec<String> {
         self.replies.close();
         let mut told = Vec::new();
-        while self.unanswered > 0 {
+        while self.unanswered > 0 || !self.launched.is_empty() {
             self.notice = Notice::None;
             let short = match answers.recv_timeout(FINISH) {
+                Ok(Answer::Dispatched(short, failure)) => {
+                    let prompt = (self.launched.get(&short)).map(|sent| sent.draft.text());
+                    self.answer(&short, failure);
+                    self.quote(prompt);
+                    short
+                }
                 Ok(Answer::Stopped(short, failure)) => {
                     self.stop_answered(&short, failure);
                     short
@@ -280,9 +296,7 @@ impl AgentView {
                 Ok(Answer::Replied(short, failure)) => {
                     let reply = self.replies.on_its_way(&short);
                     self.replied(&short, failure);
-                    if let (Notice::Said(why), Some(reply)) = (&mut self.notice, reply) {
-                        why.push_str(&format!(" (“{}”)", plain(&reply)));
-                    }
+                    self.quote(reply);
                     short
                 }
                 Ok(Answer::Removed(short, consent, removed)) => {
@@ -300,6 +314,13 @@ impl AgentView {
             }
         }
         told
+    }
+
+    /// Ends what the view says with `text`, which did not get where it was sent.
+    fn quote(&mut self, text: Option<String>) {
+        if let (Notice::Said(why), Some(text)) = (&mut self.notice, text) {
+            why.push_str(&format!(" (“{}”)", plain(&text)));
+        }
     }
 }
 
@@ -339,7 +360,7 @@ pub(super) fn ask(
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{action, assert_action, four, session, view};
+    use super::super::tests::{action, assert_action, four, send, session, view};
     use super::*;
     use crate::domain::removal::{Pin, Removed, Unpushed};
 
@@ -539,11 +560,16 @@ mod tests {
         view.replies_take(&Input::Key(Key::Esc));
         select(&mut view, "ask");
         assert_eq!(view.ctrl_x(Instant::now(), 5).len(), 1);
+        for short in ["new", "lost"] {
+            send(&mut view, short, &format!("Do {short}."));
+        }
         let unsent = Some("Couldn't reach the session".to_owned());
         for answer in [
             Answer::Replied("idle".into(), None),
             Answer::Replied("done".into(), unsent),
             Answer::Stopped("ask".into(), Some(UNCONFIRMED.into())),
+            Answer::Dispatched("new".into(), None),
+            Answer::Dispatched("lost".into(), Some("Couldn't start".into())),
         ] {
             answers.send(answer).unwrap();
         }
@@ -553,9 +579,11 @@ mod tests {
             [
                 "done: Couldn't reach the session (“For done.”)".to_owned(),
                 format!("ask: Couldn't stop — {UNCONFIRMED}"),
+                "lost: Couldn't start (“Do lost.”)".to_owned(),
             ]
         );
         assert_eq!(view.unanswered, 0);
+        view.draft.clear();
 
         // The threads that ask are gone: nothing more is waited for.
         select(&mut view, "busy");
@@ -565,6 +593,35 @@ mod tests {
             view.finish(&answered),
             ["The background service didn't answer"]
         );
+    }
+
+    /// By static reading of chunk-d49htyb6.js: what was typed for a Session stays while it is being
+    /// removed, and goes with it.
+    #[test]
+    fn a_session_that_was_kept_still_has_the_reply_typed_for_it() {
+        let at = Instant::now();
+        for (removed, typed) in [
+            (daemon::Rm::Unconfirmed("done".into(), None), "Go on."),
+            (daemon::Rm::NoMatch, ""),
+        ] {
+            let mut view = view();
+            view.update(four());
+            select(&mut view, "done");
+            view.replies_take(&Input::Key(Key::Char(' ')));
+            view.replies_take(&Input::Paste("Go on.".into()));
+            view.ctrl_x(at, 5);
+            assert_eq!(view.ctrl_x(at, 6), [remove("done")]);
+            assert!(view.replying().is_none());
+            view.removed("done", &Consent::default(), removed);
+            view.update(four());
+            select(&mut view, "done");
+            view.replies_take(&Input::Key(Key::Char(' ')));
+            let entered = view.enter();
+            match typed {
+                "" => assert_eq!(entered, Entered::Open("done".into())),
+                _ => assert_eq!(entered, Entered::Reply("done".into(), typed.into())),
+            }
+        }
     }
 
     /// By static reading of chunk-d49htyb6.js: what is said of a Session whose end is not known.

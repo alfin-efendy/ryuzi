@@ -9,7 +9,7 @@
 //! Session ([`reply`]) and Ctrl+X removes it ([`removal`]); the keys of the view's other actions
 //! (F02) are not built.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -273,12 +273,20 @@ enum Entered {
     Nothing,
     /// To open the Session of this short id.
     Open(String),
-    /// To dispatch this prompt.
-    Dispatch(String),
+    /// To dispatch the prompt of this draft.
+    Dispatch(Draft),
     /// To give the Session of this short id this reply.
     Reply(String, String),
     /// To ask this of the service.
     Ask(removal::Asked),
+}
+
+/// What a dispatch that fails puts back.
+struct Launched {
+    /// The composer as it was sent.
+    draft: Draft,
+    /// What was selected then.
+    selected: Option<Selected>,
 }
 
 /// The view's state.
@@ -294,6 +302,8 @@ struct AgentView {
     elsewhere: usize,
     /// Sessions dispatched from here that the list does not hold yet.
     pending: Vec<Row>,
+    /// The dispatches the service has not answered, by their Sessions' short ids.
+    launched: BTreeMap<String, Launched>,
     selected: Option<Selected>,
     /// Where the selection stood in [`AgentView::places`].
     at: usize,
@@ -329,6 +339,7 @@ impl AgentView {
             rows: Vec::new(),
             elsewhere: 0,
             pending: Vec::new(),
+            launched: BTreeMap::new(),
             selected: None,
             at: 0,
             collapsed: BTreeSet::new(),
@@ -450,13 +461,11 @@ impl AgentView {
             return entered;
         }
         if !self.draft.is_empty() {
-            let prompt = self.draft.text().trim().to_owned();
-            if prompt.is_empty() {
+            if self.draft.text().trim().is_empty() {
                 return Entered::Nothing;
             }
-            self.draft.clear();
             self.cleared = None;
-            return Entered::Dispatch(prompt);
+            return Entered::Dispatch(std::mem::take(&mut self.draft));
         }
         match self.selection() {
             Some(Selected::Heading(section)) => {
@@ -561,9 +570,11 @@ impl AgentView {
         }
     }
 
-    /// Selects `row`, dispatched from here, which shows until the list holds it.
-    fn dispatched(&mut self, row: Row) {
-        self.selected = Some(Selected::Job(row.short.clone()));
+    /// Selects `row`, dispatched from here with `draft`, which shows until the list holds it.
+    fn dispatched(&mut self, row: Row, draft: Draft) {
+        let selected = (self.selected).replace(Selected::Job(row.short.clone()));
+        let launched = Launched { draft, selected };
+        self.launched.insert(row.short.clone(), launched);
         self.pending.push(row);
         self.settle();
     }
@@ -633,12 +644,21 @@ impl AgentView {
             + self.elsewhere
     }
 
-    /// An acknowledged job is now read from the list, which may filter it out.
+    /// An acknowledged job is now read from the list, which may filter it out. A failed one puts
+    /// its draft back with what was selected, and closes the box of a reply, unless something else
+    /// was typed since or another dispatch is on its way (chunk-d49htyb6.js).
     fn answer(&mut self, short: &str, failure: Option<String>) {
         self.pending.retain(|row| row.short != short);
-        if let Some(reason) = failure {
-            self.say(reason);
+        let launched = self.launched.remove(short);
+        let Some(reason) = failure else { return };
+        let free = self.draft.is_empty() && self.pending.is_empty();
+        if let Some(launched) = launched.filter(|_| free) {
+            self.draft = launched.draft;
+            self.selected = launched.selected;
+            self.replies.close();
+            self.settle();
         }
+        self.say(reason);
     }
 
     /// Wake for the next frame or a hint's expiry without polling an expired hint.
@@ -1240,10 +1260,11 @@ fn run(
             Input::Key(Key::Enter) => match view.enter() {
                 Entered::Nothing => {}
                 Entered::Open(short) => wake(profile, short, sender, console.waker()),
-                Entered::Dispatch(prompt) => {
+                Entered::Dispatch(draft) => {
+                    let prompt = draft.text().trim().to_owned();
                     let options = view.options.words.clone();
                     let row = dispatch(workspace, prompt, options, sender, console.waker());
-                    view.dispatched(row);
+                    view.dispatched(row, draft);
                 }
                 Entered::Reply(short, text) => {
                     reply::send(profile, short, text, sender, console.waker());
@@ -1781,8 +1802,9 @@ mod tests {
         view.notice = Notice::Cleared;
         assert_shows(&view, "draft", "esc-2");
         view.draft.insert(" NEW_PROMPT ");
-        assert_eq!(view.enter(), Entered::Dispatch("NEW_PROMPT".into()));
-        view.dispatched(session("new", Section::Working, 4));
+        let draft = Draft::from(" NEW_PROMPT ");
+        assert_eq!(view.enter(), Entered::Dispatch(draft.clone()));
+        view.dispatched(session("new", Section::Working, 4), draft);
         assert_shows(&view, "draft", "dispatched");
         view.answer("new", None);
         let listed = rows
@@ -1800,11 +1822,68 @@ mod tests {
         view.draft.insert("  ");
         assert_eq!(view.enter(), Entered::Nothing);
         view.draft.clear();
-        view.dispatched(session("new", Section::Working, 5));
+        view.dispatched(session("new", Section::Working, 5), Draft::from("new"));
         assert_eq!(view.enter(), Entered::Nothing);
         view.answer("new", None);
         view.update(vec![session("new", Section::Working, 5)]);
         assert_eq!(view.enter(), Entered::Open("new".into()));
+    }
+
+    /// Types `prompt` and dispatches it as the Session `short`.
+    pub(super) fn send(view: &mut AgentView, short: &str, prompt: &str) {
+        view.draft.insert(prompt);
+        let Entered::Dispatch(draft) = view.enter() else {
+            panic!("{prompt} is not dispatched");
+        };
+        assert!(view.draft.is_empty());
+        view.dispatched(session(short, Section::Working, 5), draft);
+    }
+
+    /// By static reading of chunk-d49htyb6.js: a dispatch that fails puts its draft back as it was
+    /// typed, the cursor behind it, with why and with what was selected; Enter sends it anew once.
+    #[test]
+    fn a_failed_dispatch_puts_its_draft_back() {
+        let mut view = view();
+        view.update(four());
+        view.selected = Some(Selected::Job("done".into()));
+        view.settle();
+        send(&mut view, "new", " Two\nlines ");
+        assert_eq!(view.selected, Some(Selected::Job("new".into())));
+        // The box of a reply would hide it.
+        view.replies_take(&Input::Key(Key::Char(' ')));
+        assert!(view.replying().is_some());
+        view.answer("new", Some("Couldn't start".into()));
+        assert_eq!(view.draft, Draft::from(" Two\nlines "));
+        assert_eq!(view.selected, Some(Selected::Job("done".into())));
+        assert!(view.replying().is_none());
+        let rows = shown(&view, 10, Instant::now());
+        assert_eq!(rows[39], "  Couldn't start");
+        assert!(rows[3].ends_with(&view.counts()) && view.pending.is_empty());
+
+        send(&mut view, "again", "more");
+        assert_eq!(view.enter(), Entered::Nothing);
+        view.answer("again", None);
+        assert!(view.draft.is_empty() && view.launched.is_empty());
+    }
+
+    /// By static reading of chunk-d49htyb6.js: a dispatch that fails writes over nothing typed
+    /// since, and of several only the last one unanswered comes back.
+    #[test]
+    fn a_failed_dispatch_leaves_what_was_typed_since() {
+        let mut view = view();
+        send(&mut view, "a", "first");
+        view.draft.insert("next");
+        view.answer("a", Some("Couldn't start".into()));
+        assert_eq!(view.draft, Draft::from("next"));
+        assert_eq!(view.notice, Notice::Said("Couldn't start".into()));
+
+        view.draft.clear();
+        send(&mut view, "b", "second");
+        send(&mut view, "c", "third");
+        view.answer("b", Some("Couldn't start".into()));
+        assert!(view.draft.is_empty());
+        view.answer("c", Some("Couldn't start".into()));
+        assert_eq!(view.draft, Draft::from("third"));
     }
 
     /// AC3 and AC4, `open`: Enter opens the selected Session, waiting, busy or stopped, and the

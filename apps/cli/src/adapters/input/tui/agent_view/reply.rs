@@ -3,8 +3,6 @@
 //! for, delivered or said last, and takes a reply, which goes to it as its person's next prompt. A
 //! Session that asks a permission question is answered in the Session.
 
-use std::collections::BTreeMap;
-
 use super::*;
 use crate::adapters::input::tui::prompt_cleaning::{self, Outcome};
 use crate::domain::peer::Unsent;
@@ -12,7 +10,7 @@ use crate::domain::peer::Unsent;
 /// The most rows of what the Session said.
 const SAID: usize = 5;
 /// The reply that ends the Session instead.
-const STOP: &str = "/stop";
+pub(super) const STOP: &str = "/stop";
 /// Why a Session has not taken a reply, as one with a question or a panel open does not.
 const UNTAKEN: &str =
     "The session didn't take it — something may be open there. Press Enter to retry";
@@ -28,6 +26,8 @@ pub(super) struct Replies {
     drafts: BTreeMap<String, Draft>,
     /// What is on its way to each Session, since when, which the list shows as taken at once.
     sent: BTreeMap<String, (String, u64)>,
+    /// The Sessions being stopped by a `/stop` typed for them.
+    stops: BTreeSet<String>,
     /// The Session whose last reply did not get there, and why, until one is sent.
     failed: Option<(String, String)>,
 }
@@ -42,10 +42,24 @@ impl Replies {
         }
     }
 
-    /// Forgets the Session `short`, which is being removed, and closes the box.
+    /// Forgets the Session `short`, which is removed.
     pub(super) fn forget(&mut self, short: &str) {
-        self.close();
         self.drafts.remove(short);
+    }
+
+    /// Takes the end of the Session `short` being asked for; whether a `/stop` typed for it did.
+    pub(super) fn stopped(&mut self, short: &str) -> bool {
+        self.stops.remove(short)
+    }
+
+    /// Types `text`, which did not get to the Session `short`, there again with `why`, unless
+    /// something else was typed there since.
+    pub(super) fn give_back(&mut self, short: &str, text: &str, why: String) {
+        let draft = self.drafts.entry(short.to_owned()).or_default();
+        if draft.is_empty() {
+            draft.insert(text);
+        }
+        self.failed = Some((short.to_owned(), why));
     }
 
     pub(super) fn close(&mut self) {
@@ -187,6 +201,7 @@ impl AgentView {
         self.replies.failed = None;
         if stops {
             self.replies.open = false;
+            self.replies.stops.insert(short.clone());
             let asked = self.stop(&short, process::now_ms());
             self.settle();
             return Some(Entered::Ask(asked));
@@ -207,14 +222,10 @@ impl AgentView {
         let Some((why, (text, _))) = failure.zip(sent) else {
             return;
         };
-        let draft = self.replies.drafts.entry(short.to_owned()).or_default();
-        if draft.is_empty() {
-            draft.insert(&text);
-        }
         if self.replying().is_none_or(|row| row.short != short) {
             self.say(why.clone());
         }
-        self.replies.failed = Some((short.to_owned(), why));
+        self.replies.give_back(short, &text, why);
     }
 
     /// What the hint row says while the box is open on `row`.
@@ -527,6 +538,24 @@ mod tests {
             assert_eq!(view.selected, Some(Selected::Job(short.into())));
         }
         assert_eq!(view.unanswered, 2);
+
+        // By static reading of chunk-d49htyb6.js: one that did not stop its Session is typed there
+        // again with why; what stopped it is not.
+        view.stop_answered("idle", None);
+        view.stop_answered("ask", Some("no answer".into()));
+        assert_eq!(
+            view.notice,
+            Notice::Said("Couldn't stop — no answer".into())
+        );
+        assert!(!view.replies.typed("idle"));
+        assert_eq!(view.replies.drafts["ask"], Draft::from("/stop"));
+        // Nor is it typed for a Session that Ctrl+X did not stop.
+        view.replies.drafts.clear();
+        view.update(four());
+        view.selected = Some(Selected::Job("busy".into()));
+        view.ctrl_x(Instant::now(), 6);
+        view.stop_answered("busy", Some("no answer".into()));
+        assert!(!view.replies.typed("busy"));
     }
 
     /// `commands-stopped`: a command for the shell does not wake a stopped Session: the box keeps

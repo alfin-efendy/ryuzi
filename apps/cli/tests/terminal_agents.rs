@@ -1061,12 +1061,21 @@ fn a_cleared_draft_can_be_restored_and_an_untrusted_dispatch_refused() {
         wait_for("restored", "restore this"),
         keys("submit", &["Enter"]),
         wait_for("refused", "Workspace not trusted."),
+        text("more", " too"),
+        wait_for("typed", "restore this too"),
+        quick(keys("clear-1", &["Esc"])),
+        quick(wait_for("clear-again", "esc again to clear")),
+        keys("clear-2", &["Esc"]),
+        wait_for("cleared-again", "Cleared · ctrl+y to restore"),
         keys("leave", &["Esc"]),
         wait_exit("exit"),
     ];
     let capture = case.launch(&[], &steps, |_| {});
     assert_eq!(capture.exit_code(), 0);
     assert_eq!(row(capture.screen("restored"), 37), "❯ restore this");
+    // The refused prompt is in the composer again, the cursor behind it.
+    assert_eq!(row(capture.screen("refused"), 37), "❯ restore this");
+    assert_eq!(row(capture.screen("typed"), 37), "❯ restore this too");
     assert!(row(capture.screen("refused"), 3).ends_with("nothing running"));
     assert!(!case.probe.profile.join("daemon.lock").exists());
     assert!(case.main_requests().is_empty());
