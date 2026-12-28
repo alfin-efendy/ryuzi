@@ -39,13 +39,13 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Record `list-continuation-120x40.json` in `tests/fixtures/terminal/` first, with the cases listed under Edge cases to pin. Verify: the fixture gives the rows of each reply, with build 2.1.337, the evidence id and the inputs.
-- [ ] AC2 Given a list item and directly after it a line without an indent that starts no block of its own, then the line belongs to the item and is drawn as AC1 records it, in both renderers. Verify: a test of `markdown.rs` replays each reply. It fails at this ticket's base for the first case.
-- [ ] AC3 Given the message of the teammate in the screen-reader mode, then its long line stands two cells in as recorded. Verify: replay rows 13 to 16 of the case `teammate`, step `detail`.
-- [ ] AC4 Given a blank line after the item, or a line that starts a heading, a fence, a quote, a rule or a table, then the list ends or goes on as AC1 records it. Verify: replay these cases.
-- [ ] AC5 A copy joins the wrapped rows of such a line without the indent. Verify: a test beside the existing ones for list items.
-- [ ] AC6 This ticket changes no terminal test target. `terminal_reply_links`, `terminal_selection`, `terminal_screen_reader`, `terminal_default_renderer` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
-- [ ] AC7 R13 and R40 in the ledger name the new tests and lose this part of their gaps. Verify: run `make docs-index`, commit the index and run `make docs-check`.
+- [x] AC1 Record `list-continuation-120x40.json` in `tests/fixtures/terminal/` first, with the cases listed under Edge cases to pin. Verify: the fixture gives the rows of each reply, with build 2.1.337, the evidence id and the inputs.
+- [x] AC2 Given a list item and directly after it a line without an indent that starts no block of its own, then the line belongs to the item and is drawn as AC1 records it, in both renderers. Verify: a test of `markdown.rs` replays each reply. It fails at this ticket's base for the first case.
+- [x] AC3 Given the message of the teammate in the screen-reader mode, then its long line stands two cells in as recorded. Verify: replay rows 13 to 16 of the case `teammate`, step `detail`.
+- [x] AC4 Given a blank line after the item, or a line that starts a heading, a fence, a quote, a rule or a table, then the list ends or goes on as AC1 records it. Verify: replay these cases.
+- [x] AC5 A copy joins the wrapped rows of such a line without the indent. Verify: a test beside the existing ones for list items.
+- [x] AC6 This ticket changes no terminal test target. `terminal_reply_links`, `terminal_selection`, `terminal_screen_reader`, `terminal_default_renderer` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
+- [x] AC7 R13 and R40 in the ledger name the new tests and lose this part of their gaps. Verify: run `make docs-index`, commit the index and run `make docs-check`.
 
 ## Test seam
 

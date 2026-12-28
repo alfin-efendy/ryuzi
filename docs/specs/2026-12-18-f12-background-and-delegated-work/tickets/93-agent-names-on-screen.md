@@ -34,11 +34,11 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 With `--agent reviewer` the third header row starts with `@reviewer` and the composer's top border ends with the name, as `agent-options-120x40.json` records them. Verify: a unit test that compares the screen `start`.
-- [ ] AC2 The panel row of a named sub-agent shows its name before its description, as `list-agents-command-120x40.json` records `alpha`. Verify: a unit test in `apps/cli/src/adapters/input/tui/tests/subagent_recordings.rs`.
-- [ ] AC3 A running Monitor counts as `1 monitor` in the footer, as `bg-monitor-tty-120x40.json` records it, beside the shells. Verify: a unit test in `apps/cli/src/adapters/input/tui/tests/background_footer.rs`.
-- [ ] AC4 A definition with the Model `haiku` that runs as the main conversation sends the Provider's Model of that family, as case `main-model` of `agent-options-print.json` records it. Verify: a test in `apps/cli/tests/tool_loop/agent_options.rs` that replays the case.
-- [ ] AC5 The ledger rows of R15, R18 and R30 name the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [x] AC1 With `--agent reviewer` the third header row starts with `@reviewer` and the composer's top border ends with the name, as `agent-options-120x40.json` records them. Verify: a unit test that compares the screen `start`.
+- [x] AC2 The panel row of a named sub-agent shows its name before its description, as `list-agents-command-120x40.json` records `alpha`. Verify: a unit test in `apps/cli/src/adapters/input/tui/tests/subagent_recordings.rs`.
+- [x] AC3 A running Monitor counts as `1 monitor` in the footer, as `bg-monitor-tty-120x40.json` records it, beside the shells. Verify: a unit test in `apps/cli/src/adapters/input/tui/tests/background_footer.rs`.
+- [x] AC4 A definition with the Model `haiku` that runs as the main conversation sends the Provider's Model of that family, as case `main-model` of `agent-options-print.json` records it. Verify: a test in `apps/cli/tests/tool_loop/agent_options.rs` that replays the case.
+- [x] AC5 The ledger rows of R15, R18 and R30 name the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
 

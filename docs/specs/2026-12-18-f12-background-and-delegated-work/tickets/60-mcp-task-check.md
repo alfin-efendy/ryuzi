@@ -35,9 +35,9 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 With Tasks enabled and disabled, capture ToolSearch, the next offer and an unknown id in `bg-mcp-check-print.json`. Match schema, visibility and error flags. Verify: AS3 print replay.
-- [ ] AC2 Given a live id, check status twice within 30 seconds. Reuse the first check with its age and repeat the lookup at expiry. Refuse the fourth check since the last user message. Check that a new message resets the count. Verify: AS3 peer method counts and controlled time against `chunk-gdzqt2f5.js` (A, C, _, byTask and too_many). Include an unreachable peer and ensure an unreachable result is evicted before retry (h.outcome and l.delete).
-- [ ] AC3 Add 60 to R36 proof and retain the other gaps including F01 records. Name the delivering ticket on closure. Keep prior proof, regenerate and commit the index. Verify: run `make docs-index` and `make docs-check` and inspect the ledger diff.
+- [x] AC1 With Tasks enabled and disabled, capture ToolSearch, the next offer and an unknown id in `bg-mcp-check-print.json`. Match schema, visibility and error flags. Verify: AS3 print replay.
+- [x] AC2 Given a live id, check status twice within 30 seconds. Reuse the first check with its age and repeat the lookup at expiry. Refuse the fourth check since the last user message. Check that a new message resets the count. Verify: AS3 peer method counts and controlled time against `chunk-gdzqt2f5.js` (A, C, _, byTask and too_many). Include an unreachable peer and ensure an unreachable result is evicted before retry (h.outcome and l.delete).
+- [x] AC3 Add 60 to R36 proof and retain the other gaps including F01 records. Name the delivering ticket on closure. Keep prior proof, regenerate and commit the index. Verify: run `make docs-index` and `make docs-check` and inspect the ledger diff.
 
 ## Test seam
 

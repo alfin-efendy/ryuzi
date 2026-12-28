@@ -35,9 +35,9 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Record `hidden-characters-120x40.json` through the stock harness. Paste a zero-width space, no-break space and tab between visible letters. Submit and return that text in a reply and a tool result. Capture the draft, cursor, request text and each displayed box with `CLAUDE_CODE_SHOW_HIDDEN_CHARACTERS` unset, 1 and 0. Verify: inspect the fixture for the keys or inputs, resulting rows and evidence id.
-- [ ] AC2 Apply `RYUZI_SHOW_HIDDEN_CHARACTERS` (ADR 0004) to the same spans as AC1. Keep the original text in the submission. With no vendor flag use only the variable (chunk-wt4btwz5.js `CLAUDE_CODE_SHOW_HIDDEN_CHARACTERS`). Verify: compare AS2 rows and cursor and the mock Provider request in each case.
-- [ ] AC3 Update the proof and state of R54 in `ledger.md`. Keep each remaining gap and its ticket until all parts are covered. Regenerate `index.md`. Verify: inspect the tests named in the ledger and run `make docs-check`.
+- [x] AC1 Record `hidden-characters-120x40.json` through the stock harness. Paste a zero-width space, no-break space and tab between visible letters. Submit and return that text in a reply and a tool result. Capture the draft, cursor, request text and each displayed box with `CLAUDE_CODE_SHOW_HIDDEN_CHARACTERS` unset, 1 and 0. Verify: inspect the fixture for the keys or inputs, resulting rows and evidence id.
+- [x] AC2 Apply `RYUZI_SHOW_HIDDEN_CHARACTERS` (ADR 0004) to the same spans as AC1. Keep the original text in the submission. With no vendor flag use only the variable (chunk-wt4btwz5.js `CLAUDE_CODE_SHOW_HIDDEN_CHARACTERS`). Verify: compare AS2 rows and cursor and the mock Provider request in each case.
+- [x] AC3 Update the proof and state of R54 in `ledger.md`. Keep each remaining gap and its ticket until all parts are covered. Regenerate `index.md`. Verify: inspect the tests named in the ledger and run `make docs-check`.
 
 ## Test seam
 

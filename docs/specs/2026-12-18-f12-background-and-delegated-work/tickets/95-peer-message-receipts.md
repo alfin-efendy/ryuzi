@@ -35,11 +35,11 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The source's receipts are listed before the first change: each status, when it is sent, to whom, once or again, and what the sender's Model and person see. Verify: the report names the line of each, and ADR 0089 gets a dated note where the inbox's messages change.
-- [ ] AC2 A held, refused, denied, expired or dropped message sends one receipt to its sender, which reaches the Model in Ryuzi's words (ADR 0079). The denial choice and the result of SendMessage say so. Verify: tests in `apps/cli/tests/background/messaging.rs` with two Sessions, one for each status.
-- [ ] AC3 The receiver drops duplicates, messages over the rate and relay loops by the limits of chunk-cappy2yf.js, counted per sender. Verify: unit tests on a controlled clock for each limit and for one message below it.
-- [ ] AC4 A receipt goes only to an address of an inbox of this user, whose process is the one that sent the message. A receipt never causes a receipt. Verify: a test with a false address and one with a receipt sent as a message.
-- [ ] AC5 The ledger row of R20 names the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [x] AC1 The source's receipts are listed before the first change: each status, when it is sent, to whom, once or again, and what the sender's Model and person see. Verify: the report names the line of each, and ADR 0089 gets a dated note where the inbox's messages change.
+- [x] AC2 A held, refused, denied, expired or dropped message sends one receipt to its sender, which reaches the Model in Ryuzi's words (ADR 0079). The denial choice and the result of SendMessage say so. Verify: tests in `apps/cli/tests/background/messaging.rs` with two Sessions, one for each status.
+- [x] AC3 The receiver drops duplicates, messages over the rate and relay loops by the limits of chunk-cappy2yf.js, counted per sender. Verify: unit tests on a controlled clock for each limit and for one message below it.
+- [x] AC4 A receipt goes only to an address of an inbox of this user, whose process is the one that sent the message. A receipt never causes a receipt. Verify: a test with a false address and one with a receipt sent as a message.
+- [x] AC5 The ledger row of R20 names the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
 

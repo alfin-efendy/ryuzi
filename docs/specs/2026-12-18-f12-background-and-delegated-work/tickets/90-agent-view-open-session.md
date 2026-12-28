@@ -36,12 +36,12 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 What the present recordings leave out is recorded: Up and Down over headings and rows of three sections, Enter on a heading, Enter on a working, a waiting and a stopped Session, and the selection after the opened Session ends or is stopped. Verify: a new recording `agent-view-open-120x40.json` in `tests/fixtures/background/`.
-- [ ] AC2 Up and Down move the selection as recorded, and the selected Session stays selected when the list changes. Verify: a unit test beside `agent_view.rs`.
-- [ ] AC3 Enter with an empty composer opens the selected Session at the size of the view, as the screens `session` and `back-view` of `agent-view-options-120x40.json` record it. A stopped one is woken first. Verify: an AS2 test in `apps/cli/tests/terminal_agents.rs`.
-- [ ] AC4 When the opened Session is left or ends, the view comes back with that Session selected, and `enter to return` stands in its footer where recorded. The terminal modes are those of the view again. Verify: the same AS2 test, with a second opening.
-- [ ] AC5 With a draft in the composer Enter still dispatches it. Verify: a unit test.
-- [ ] AC6 The ledger row of R42 names the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [x] AC1 What the present recordings leave out is recorded: Up and Down over headings and rows of three sections, Enter on a heading, Enter on a working, a waiting and a stopped Session, and the selection after the opened Session ends or is stopped. Verify: a new recording `agent-view-open-120x40.json` in `tests/fixtures/background/`.
+- [x] AC2 Up and Down move the selection as recorded, and the selected Session stays selected when the list changes. Verify: a unit test beside `agent_view.rs`.
+- [x] AC3 Enter with an empty composer opens the selected Session at the size of the view, as the screens `session` and `back-view` of `agent-view-options-120x40.json` record it. A stopped one is woken first. Verify: an AS2 test in `apps/cli/tests/terminal_agents.rs`.
+- [x] AC4 When the opened Session is left or ends, the view comes back with that Session selected, and `enter to return` stands in its footer where recorded. The terminal modes are those of the view again. Verify: the same AS2 test, with a second opening.
+- [x] AC5 With a draft in the composer Enter still dispatches it. Verify: a unit test.
+- [x] AC6 The ledger row of R42 names the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
 

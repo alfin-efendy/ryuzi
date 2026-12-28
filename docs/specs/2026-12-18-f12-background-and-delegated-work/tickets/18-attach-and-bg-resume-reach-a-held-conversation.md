@@ -36,11 +36,11 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Attach during the held Turn, resize to 120×40 and enter the alternate buffer. Release the reply and submit the second prompt. Compare redraw, modes, footer and journal continuity. Verify: AS2 conhost against `attach-120x40.json` launches[0], modeResend and footer with the ADR 0025 mode substitution. Use a seeded name before 21. Check name selection using `logs-piped.json` expected.byName and source `chunk-06334fgv.js` attach lookup.
-- [ ] AC2 Detach with Ctrl+Z and close the console during a later Turn. Restore the terminal and leave the worker running to completion. Wake a stopped job with a new pid, the same history and no request. Verify: AS2 and AS4 against launches[0..2] inclusive and negativePaths for missing arguments and ids.
-- [ ] AC3 Keep an unsubmitted draft across detach and reattachment without a new request. Check missing id in both launch forms. Verify: AS2 replay `attach-failed-and-draft-120x40.json` launches[0].steps and expected.checkpoints.
-- [ ] AC4 When B attaches over A at a pending Write, A shows the recorded handoff and exits. Closing B and joining again preserves the question. Escape rejects it once. Verify: AS5 with two Ryuzi Clients against `attach-two-observers-120x40.json` launches[0].steps and launches[1].steps, expected.requests and expected.files. Check the journal lock never has two writers.
-- [ ] AC5 Retain 18 on R44 and keep it partial for any missing F02 actions. Name the delivering ticket on closure. Keep prior proof, regenerate and commit the index. Verify: run `make docs-index` and `make docs-check` and inspect the ledger diff.
+- [x] AC1 Attach during the held Turn, resize to 120×40 and enter the alternate buffer. Release the reply and submit the second prompt. Compare redraw, modes, footer and journal continuity. Verify: AS2 conhost against `attach-120x40.json` launches[0], modeResend and footer with the ADR 0025 mode substitution. Use a seeded name before 21. Check name selection using `logs-piped.json` expected.byName and source `chunk-06334fgv.js` attach lookup.
+- [x] AC2 Detach with Ctrl+Z and close the console during a later Turn. Restore the terminal and leave the worker running to completion. Wake a stopped job with a new pid, the same history and no request. Verify: AS2 and AS4 against launches[0..2] inclusive and negativePaths for missing arguments and ids.
+- [x] AC3 Keep an unsubmitted draft across detach and reattachment without a new request. Check missing id in both launch forms. Verify: AS2 replay `attach-failed-and-draft-120x40.json` launches[0].steps and expected.checkpoints.
+- [x] AC4 When B attaches over A at a pending Write, A shows the recorded handoff and exits. Closing B and joining again preserves the question. Escape rejects it once. Verify: AS5 with two Ryuzi Clients against `attach-two-observers-120x40.json` launches[0].steps and launches[1].steps, expected.requests and expected.files. Check the journal lock never has two writers.
+- [x] AC5 Retain 18 on R44 and keep it partial for any missing F02 actions. Name the delivering ticket on closure. Keep prior proof, regenerate and commit the index. Verify: run `make docs-index` and `make docs-check` and inspect the ledger diff.
 
 ## Test seam
 

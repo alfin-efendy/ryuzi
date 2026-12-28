@@ -37,11 +37,11 @@ Produces (exact, because other tickets build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Resolve the full inventory in “The grammars”. Lowercase input, prefer canonical names to aliases and follow `kVn` for collisions. Verify: table-test the inventory including `ls` for `livescript`, `ml` for `sml`, `toml` for `ini`, `html` for `xml`, Cedar, excluded and unknown names.
-- [ ] AC2 Register only the requested canonical name and its transitive `VXd` dependencies, once each, including cycles. Verify: trace a first TypeScript call and a repeat through an alias. The measurement record in `results.md`, section 2, lists typescript, css, graphql, xml, handlebars and javascript for that request.
-- [ ] AC3 Every shipped grammar registers. Highlight its canonical stem with a newline as in measurements section 3. Only `lsl` falls back to plain text on “too many captures”. Verify: run the sorted smoke test and check that a later valid call succeeds.
-- [ ] AC4 Regenerate and commit the unmerged `[text, outer-to-inner scope path]` lists from the pinned upstream scripts for the twelve case (f) blocks. Use an independent upstream walk as in the measurement method. Verify: compare those lists with the corresponding 11.11.2 batch entries from section 8 and test the adapter against the committed data, including text reconstruction.
-- [ ] AC5 Update R4 with the tests, remaining gaps and next open ticket. Keep `cedar` explicit. Verify: regenerate the index and run `make docs-check`.
+- [x] AC1 Resolve the full inventory in “The grammars”. Lowercase input, prefer canonical names to aliases and follow `kVn` for collisions. Verify: table-test the inventory including `ls` for `livescript`, `ml` for `sml`, `toml` for `ini`, `html` for `xml`, Cedar, excluded and unknown names.
+- [x] AC2 Register only the requested canonical name and its transitive `VXd` dependencies, once each, including cycles. Verify: trace a first TypeScript call and a repeat through an alias. The measurement record in `results.md`, section 2, lists typescript, css, graphql, xml, handlebars and javascript for that request.
+- [x] AC3 Every shipped grammar registers. Highlight its canonical stem with a newline as in measurements section 3. Only `lsl` falls back to plain text on “too many captures”. Verify: run the sorted smoke test and check that a later valid call succeeds.
+- [x] AC4 Regenerate and commit the unmerged `[text, outer-to-inner scope path]` lists from the pinned upstream scripts for the twelve case (f) blocks. Use an independent upstream walk as in the measurement method. Verify: compare those lists with the corresponding 11.11.2 batch entries from section 8 and test the adapter against the committed data, including text reconstruction.
+- [x] AC5 Update R4 with the tests, remaining gaps and next open ticket. Keep `cedar` explicit. Verify: regenerate the index and run `make docs-check`.
 
 ## Test seam
 

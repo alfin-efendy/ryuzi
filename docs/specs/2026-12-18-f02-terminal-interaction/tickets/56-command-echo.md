@@ -35,9 +35,9 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Record `command-echo-120x40.json` through the stock harness. Capture styled spans for `/rename Alpha`, `/tui`, `/color red` and `/effort low`. Include a normal prompt, wide text, wrapping and a resize. Record the text width and exclusive background end per row. Verify: inspect the fixture for the keys or inputs, resulting rows and evidence id.
-- [ ] AC2 Match `prompt-bar-colour-120x40.json` `colors` step red, row 6, where the text uses 12 cells and the background ends at 13 exclusive. Match each AC1 end, including the full-width effort case where recorded. Verify: compare styled cells at AS2 and test the right edge and wide graphemes without changing prompt bar colours.
-- [ ] AC3 Update the proof and state of R76 in `ledger.md`. Keep each remaining gap and its ticket until all parts are covered. Regenerate `index.md`. Verify: inspect the tests named in the ledger and run `make docs-check`.
+- [x] AC1 Record `command-echo-120x40.json` through the stock harness. Capture styled spans for `/rename Alpha`, `/tui`, `/color red` and `/effort low`. Include a normal prompt, wide text, wrapping and a resize. Record the text width and exclusive background end per row. Verify: inspect the fixture for the keys or inputs, resulting rows and evidence id.
+- [x] AC2 Match `prompt-bar-colour-120x40.json` `colors` step red, row 6, where the text uses 12 cells and the background ends at 13 exclusive. Match each AC1 end, including the full-width effort case where recorded. Verify: compare styled cells at AS2 and test the right edge and wide graphemes without changing prompt bar colours.
+- [x] AC3 Update the proof and state of R76 in `ledger.md`. Keep each remaining gap and its ticket until all parts are covered. Regenerate `index.md`. Verify: inspect the tests named in the ledger and run `make docs-check`.
 
 ## Test seam
 

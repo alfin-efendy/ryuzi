@@ -37,10 +37,10 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Record `vim-registers-and-repeat-120x40.json` through the stock harness. Start from known drafts and Esc. Try `p P` with empty, characterwise and linewise registers, after visual replacement, and with counts. Include `0dwp`. Repeat insertion, deletion, object change, replace, indent, join and paste with `.` and counted `.`. Undo each and try a repeat without a prior change. Keep the draft, mode, selection and cursor after each key. Verify: inspect the fixture for the keys or inputs, resulting rows and evidence id.
-- [ ] AC2 Restore the recorded text on the recorded side and preserve linewise boundaries (`ht`, `Ee` and `Wt`). Respect count overrides, last-change and undo boundaries (`Ht`, `onDotRepeat`, `onUndo`). Verify: compare register contents by subsequent paste and assert the draft after repeat and undo.
-- [ ] AC3 Each sequence reproduces the recorded draft, mode, highlighted cells and cursor, including an incomplete command cancelled by Esc. Verify: replay AC1 at AS2 and compare each step in the Vim state tests.
-- [ ] AC4 Update the proof and state of R50 in `ledger.md`. Keep each remaining gap and its ticket until all parts are covered. Regenerate `index.md`. Verify: inspect the tests named in the ledger and run `make docs-check`.
+- [x] AC1 Record `vim-registers-and-repeat-120x40.json` through the stock harness. Start from known drafts and Esc. Try `p P` with empty, characterwise and linewise registers, after visual replacement, and with counts. Include `0dwp`. Repeat insertion, deletion, object change, replace, indent, join and paste with `.` and counted `.`. Undo each and try a repeat without a prior change. Keep the draft, mode, selection and cursor after each key. Verify: inspect the fixture for the keys or inputs, resulting rows and evidence id.
+- [x] AC2 Restore the recorded text on the recorded side and preserve linewise boundaries (`ht`, `Ee` and `Wt`). Respect count overrides, last-change and undo boundaries (`Ht`, `onDotRepeat`, `onUndo`). Verify: compare register contents by subsequent paste and assert the draft after repeat and undo.
+- [x] AC3 Each sequence reproduces the recorded draft, mode, highlighted cells and cursor, including an incomplete command cancelled by Esc. Verify: replay AC1 at AS2 and compare each step in the Vim state tests.
+- [x] AC4 Update the proof and state of R50 in `ledger.md`. Keep each remaining gap and its ticket until all parts are covered. Regenerate `index.md`. Verify: inspect the tests named in the ledger and run `make docs-check`.
 
 ## Test seam
 

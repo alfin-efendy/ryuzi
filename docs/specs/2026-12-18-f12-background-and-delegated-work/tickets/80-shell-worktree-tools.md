@@ -35,11 +35,11 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The interactive reference is recorded: both tools' calls with their rows and the folder the shell shows, then the exit question for a clean worktree, one with a changed file and one with a commit, each answered with keep, with remove and with Escape, and for a launch with `-w`. Verify: a new recording `worktree-shell-120x40.json` in `tests/fixtures/background/`.
-- [ ] AC2 The shell offers both tools and moves the Session's working directory as print mode does. The header, the footer and the next `!` command use the new folder as recorded. Verify: a unit test in `apps/cli/src/adapters/input/tui/tests/` and an AS2 test on conhost (ADR 0001).
-- [ ] AC3 The exit question appears when the recording shows it and says what would be lost. Remove deletes the worktree and its branch only after that choice. Keep and Escape delete nothing. Verify: AS2 tests in `apps/cli/tests/terminal_exit.rs` that look at the folder and the branch after the exit.
-- [ ] AC4 A worktree that cannot be removed stays, and the shell says where. Verify: a test with a lock another owner holds.
-- [ ] AC5 The ledger row of R58 names the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [x] AC1 The interactive reference is recorded: both tools' calls with their rows and the folder the shell shows, then the exit question for a clean worktree, one with a changed file and one with a commit, each answered with keep, with remove and with Escape, and for a launch with `-w`. Verify: a new recording `worktree-shell-120x40.json` in `tests/fixtures/background/`.
+- [x] AC2 The shell offers both tools and moves the Session's working directory as print mode does. The header, the footer and the next `!` command use the new folder as recorded. Verify: a unit test in `apps/cli/src/adapters/input/tui/tests/` and an AS2 test on conhost (ADR 0001).
+- [x] AC3 The exit question appears when the recording shows it and says what would be lost. Remove deletes the worktree and its branch only after that choice. Keep and Escape delete nothing. Verify: AS2 tests in `apps/cli/tests/terminal_exit.rs` that look at the folder and the branch after the exit.
+- [x] AC4 A worktree that cannot be removed stays, and the shell says where. Verify: a test with a lock another owner holds.
+- [x] AC5 The ledger row of R58 names the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
 

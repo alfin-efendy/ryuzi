@@ -34,10 +34,10 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Supply `args` as a private JSON copy. Bridge `agent(prompt, opts?)` to a promise for text, a structured result or null. Pass `workflow(nameOrRef, args?)` to the child resolver with a name or scriptPath reference. Reject nesting beyond one child level. Verify: unit tests of argument isolation, missing args, both references, results, errors and recursion against `chunk-dy1shxyf.js` (`Zs`, `Zr`, `Mi`, `dn`).
-- [ ] AC2 Start all `parallel(thunks)` slots together, settle before returning ordered results and map failed slots to null. Start `pipeline(items, ...stages)` items together. Each stage takes the previous value, original item and index. Stop a slot on null and advance the others independently. Verify: stub tests for reverse completion, rejection, null, invalid thunks and the 4096-item limit on each helper (`dn`, Promise.allSettled and `chunk-w22kd6jb.js` `Qg`).
-- [ ] AC3 Route log(message), phase(title) and console log, info, debug, error and warn as in `Zs` and `Qr`. Support setTimeout and clearTimeout and release timers on cancellation. Verify: a test per function, including phase changes, cancelled timers and delayed promise resolution.
-- [ ] AC4 Expose budget.total, spent() and remaining() from the host. With no target, total is null and remaining is Infinity. Clamp remaining to zero at exhaustion. Verify: tests with and without a target and a changing spend (`Zs`).
+- [x] AC1 Supply `args` as a private JSON copy. Bridge `agent(prompt, opts?)` to a promise for text, a structured result or null. Pass `workflow(nameOrRef, args?)` to the child resolver with a name or scriptPath reference. Reject nesting beyond one child level. Verify: unit tests of argument isolation, missing args, both references, results, errors and recursion against `chunk-dy1shxyf.js` (`Zs`, `Zr`, `Mi`, `dn`).
+- [x] AC2 Start all `parallel(thunks)` slots together, settle before returning ordered results and map failed slots to null. Start `pipeline(items, ...stages)` items together. Each stage takes the previous value, original item and index. Stop a slot on null and advance the others independently. Verify: stub tests for reverse completion, rejection, null, invalid thunks and the 4096-item limit on each helper (`dn`, Promise.allSettled and `chunk-w22kd6jb.js` `Qg`).
+- [x] AC3 Route log(message), phase(title) and console log, info, debug, error and warn as in `Zs` and `Qr`. Support setTimeout and clearTimeout and release timers on cancellation. Verify: a test per function, including phase changes, cancelled timers and delayed promise resolution.
+- [x] AC4 Expose budget.total, spent() and remaining() from the host. With no target, total is null and remaining is Infinity. Clamp remaining to zero at exhaustion. Verify: tests with and without a target and a changing spend (`Zs`).
 
 ## Test seam
 

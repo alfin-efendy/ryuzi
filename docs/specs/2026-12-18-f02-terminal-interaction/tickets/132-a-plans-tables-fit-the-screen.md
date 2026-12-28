@@ -35,13 +35,13 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Record `plan-table-120x40.json` in `tests/fixtures/terminal/` first, with the cases listed under Edge cases to pin. Verify: the fixture gives the whole rows of each case, with build 2.1.337, the evidence id and the inputs.
-- [ ] AC2 Given a plan with a table wider than the dialog, then the dialog draws the table as AC1 records it. In the trace, the dialog fits it to the terminal's width less four cells. Verify: an adapter test replays the dialog.
-- [ ] AC3 Given that plan approved or rejected, then the transcript draws its table as AC1 records it. Verify: adapter tests replay both.
-- [ ] AC4 A plan without a table, and one whose table fits, look as before in all three places. Verify: the existing tests of the plan dialog and of approved and rejected plans pass unchanged.
-- [ ] AC5 The keys that scroll the plan still reach its last row, and a copy of an approved plan joins its wrapped prose as before. Verify: a test scrolls a plan whose table grew by wrapping, and the existing copy tests pass.
-- [ ] AC6 This ticket changes the terminal test target `terminal_plan`. `terminal_selection`, `terminal_sessions`, `terminal_screen_reader` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
-- [ ] AC7 R13 in the ledger names the new tests and loses this part of its gap. Verify: run `make docs-index`, commit the index and run `make docs-check`.
+- [x] AC1 Record `plan-table-120x40.json` in `tests/fixtures/terminal/` first, with the cases listed under Edge cases to pin. Verify: the fixture gives the whole rows of each case, with build 2.1.337, the evidence id and the inputs.
+- [x] AC2 Given a plan with a table wider than the dialog, then the dialog draws the table as AC1 records it. In the trace, the dialog fits it to the terminal's width less four cells. Verify: an adapter test replays the dialog.
+- [x] AC3 Given that plan approved or rejected, then the transcript draws its table as AC1 records it. Verify: adapter tests replay both.
+- [x] AC4 A plan without a table, and one whose table fits, look as before in all three places. Verify: the existing tests of the plan dialog and of approved and rejected plans pass unchanged.
+- [x] AC5 The keys that scroll the plan still reach its last row, and a copy of an approved plan joins its wrapped prose as before. Verify: a test scrolls a plan whose table grew by wrapping, and the existing copy tests pass.
+- [x] AC6 This ticket changes the terminal test target `terminal_plan`. `terminal_selection`, `terminal_sessions`, `terminal_screen_reader` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
+- [x] AC7 R13 in the ledger names the new tests and loses this part of its gap. Verify: run `make docs-index`, commit the index and run `make docs-check`.
 
 ## Test seam
 

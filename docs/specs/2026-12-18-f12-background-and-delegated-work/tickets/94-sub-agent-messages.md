@@ -34,12 +34,12 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference is recorded in print mode: a sub-agent that sends to `main` while a Turn runs and while none does, to a running sibling, to an ended one, to its own child, to itself and to an unknown name. Verify: a new recording `sub-agent-messages-print.json` in `tests/fixtures/background/`.
-- [ ] AC2 A message to `main` starts or joins a Turn as recorded, once, and names its sender. Verify: a test in `apps/cli/tests/print/messaging.rs` and one in the shell's unit seam.
-- [ ] AC3 A message to a running sibling is in its next request once, framed as from another agent. An ended sibling is resumed or refused as recorded. Verify: a test for each in `messaging.rs`.
-- [ ] AC4 A message carries no consent: the receiver's calls ask for the same permissions as before. Verify: a test where a message asks for a call that a rule asks about.
-- [ ] AC5 Two sub-agents that answer each other without an end are bounded as the source bounds them. Where it has no bound, the report says so, and stopping one of them still ends the exchange. Verify: an engine test with two such sub-agents.
-- [ ] AC6 The ledger row of R19 names the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [x] AC1 The reference is recorded in print mode: a sub-agent that sends to `main` while a Turn runs and while none does, to a running sibling, to an ended one, to its own child, to itself and to an unknown name. Verify: a new recording `sub-agent-messages-print.json` in `tests/fixtures/background/`.
+- [x] AC2 A message to `main` starts or joins a Turn as recorded, once, and names its sender. Verify: a test in `apps/cli/tests/print/messaging.rs` and one in the shell's unit seam.
+- [x] AC3 A message to a running sibling is in its next request once, framed as from another agent. An ended sibling is resumed or refused as recorded. Verify: a test for each in `messaging.rs`.
+- [x] AC4 A message carries no consent: the receiver's calls ask for the same permissions as before. Verify: a test where a message asks for a call that a rule asks about.
+- [x] AC5 Two sub-agents that answer each other without an end are bounded as the source bounds them. Where it has no bound, the report says so, and stopping one of them still ends the exchange. Verify: an engine test with two such sub-agents.
+- [x] AC6 The ledger row of R19 names the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
 

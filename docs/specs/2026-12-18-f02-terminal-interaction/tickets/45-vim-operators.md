@@ -35,10 +35,10 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Record `vim-operators-120x40.json` through the stock harness. Start from known drafts and Esc. Exercise `d c y` doubled and with counts before and after the operator, a word, a find, a line motion, `gg` and `gj`. Try `>> << r ~ x X s S J D C Y`. Apply the operators and `u U o R` to visual selections. Capture insert text after changes and a failed find. Keep the draft, mode, selection and cursor after each key. Verify: inspect the fixture for the keys or inputs, resulting rows and evidence id.
-- [ ] AC2 Match ranges, linewise edits, indentation, replacements, joins and returns to INSERT from `Qe`, `Ht`, `$t`, `Sn` and `qt`. A yank keeps the draft. Verify: table tests compare the changed text, affected range and linewise flag for each operator.
-- [ ] AC3 Each sequence reproduces the recorded draft, mode, highlighted cells and cursor, including an incomplete command cancelled by Esc. Verify: replay AC1 at AS2 and compare each step in the Vim state tests.
-- [ ] AC4 Update the proof and state of R50 in `ledger.md`. Keep each remaining gap and its ticket until all parts are covered. Regenerate `index.md`. Verify: inspect the tests named in the ledger and run `make docs-check`.
+- [x] AC1 Record `vim-operators-120x40.json` through the stock harness. Start from known drafts and Esc. Exercise `d c y` doubled and with counts before and after the operator, a word, a find, a line motion, `gg` and `gj`. Try `>> << r ~ x X s S J D C Y`. Apply the operators and `u U o R` to visual selections. Capture insert text after changes and a failed find. Keep the draft, mode, selection and cursor after each key. Verify: inspect the fixture for the keys or inputs, resulting rows and evidence id.
+- [x] AC2 Match ranges, linewise edits, indentation, replacements, joins and returns to INSERT from `Qe`, `Ht`, `$t`, `Sn` and `qt`. A yank keeps the draft. Verify: table tests compare the changed text, affected range and linewise flag for each operator.
+- [x] AC3 Each sequence reproduces the recorded draft, mode, highlighted cells and cursor, including an incomplete command cancelled by Esc. Verify: replay AC1 at AS2 and compare each step in the Vim state tests.
+- [x] AC4 Update the proof and state of R50 in `ledger.md`. Keep each remaining gap and its ticket until all parts are covered. Regenerate `index.md`. Verify: inspect the tests named in the ledger and run `make docs-check`.
 
 ## Test seam
 

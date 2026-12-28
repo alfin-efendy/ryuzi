@@ -36,12 +36,12 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Record `wrapped-rows-120x40.json` in `tests/fixtures/terminal/` first, for the cases that `copy-soft-wraps-120x40.json` lacks. They are a wrapped call in the detailed transcript and in the classic renderer, a call of three rows, and a wrapped command echo. Record the echo in the classic renderer and after Ctrl+O. Verify: the fixture gives the rows of each case, with build 2.1.337, the evidence id and the inputs.
-- [ ] AC2 Given the cases `bash`, `error`, `read` and `missing` of `copy-soft-wraps-120x40.json`, then each wrapped call breaks at the recorded word and its next row starts with two spaces. Verify: replay the step `call-wrap` of each case with its cells.
-- [ ] AC3 Given the case `command` of that fixture, then the second row of the echo starts in the first column. A wrapped prompt that a person typed keeps its two cells. Verify: replay the step `echo-wrap` with its cells, and the prompt tests pass unchanged.
-- [ ] AC4 The copied text of every case stays as recorded, and the background of an echo covers the recorded cells. Verify: the copy comparisons of `terminal_selection` pass unchanged.
-- [ ] AC5 This ticket changes the terminal test target `terminal_selection`: the five cases leave the lists `drawn_apart` and `indented`. `terminal_tool_rows`, `terminal_screen_reader`, `terminal_sessions`, `terminal_default_renderer`, `terminal_composer` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
-- [ ] AC6 R15 and R22 in the ledger name the new tests, and R22 loses these two drawing differences. Verify: run `make docs-index`, commit the index and run `make docs-check`.
+- [x] AC1 Record `wrapped-rows-120x40.json` in `tests/fixtures/terminal/` first, for the cases that `copy-soft-wraps-120x40.json` lacks. They are a wrapped call in the detailed transcript and in the classic renderer, a call of three rows, and a wrapped command echo. Record the echo in the classic renderer and after Ctrl+O. Verify: the fixture gives the rows of each case, with build 2.1.337, the evidence id and the inputs.
+- [x] AC2 Given the cases `bash`, `error`, `read` and `missing` of `copy-soft-wraps-120x40.json`, then each wrapped call breaks at the recorded word and its next row starts with two spaces. Verify: replay the step `call-wrap` of each case with its cells.
+- [x] AC3 Given the case `command` of that fixture, then the second row of the echo starts in the first column. A wrapped prompt that a person typed keeps its two cells. Verify: replay the step `echo-wrap` with its cells, and the prompt tests pass unchanged.
+- [x] AC4 The copied text of every case stays as recorded, and the background of an echo covers the recorded cells. Verify: the copy comparisons of `terminal_selection` pass unchanged.
+- [x] AC5 This ticket changes the terminal test target `terminal_selection`: the five cases leave the lists `drawn_apart` and `indented`. `terminal_tool_rows`, `terminal_screen_reader`, `terminal_sessions`, `terminal_default_renderer`, `terminal_composer` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
+- [x] AC6 R15 and R22 in the ledger name the new tests, and R22 loses these two drawing differences. Verify: run `make docs-index`, commit the index and run `make docs-check`.
 
 ## Test seam
 

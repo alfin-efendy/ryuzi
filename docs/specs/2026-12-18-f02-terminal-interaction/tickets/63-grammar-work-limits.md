@@ -36,12 +36,12 @@ Produces (exact, because other tickets build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Rebuild Registry `je`, `ce` and `oe` behaviour in Ryuzi code for the grammars and fields listed under “Rust engine with grammars as data”. Keep vendored bytes and the upstream baseline intact. Verify: test each affected grammar with inputs that distinguish the substitutions, including `ini` for TOML, and cite the source symbols.
-- [ ] AC2 Check lengths in UTF-16 units. For lengths up to 8,000 within the work limit, use `Y`. Otherwise apply `J`, `cPa` and `uPa` to reachable grammars. The “Limits” table gives 8,000 for `http` and `nestedtext`, 16,000 for `asciidoc`, 20,000 for `gcode`, `sas` and `wren`, and 50,000 by default. Verify: test each ceiling and the next unit, a supplementary character and a tighter reachable grammar.
-- [ ] AC3 Match `dPa`, `T`, `q` and `X` for runs longer than 256 and the Markdown exception with and without `script` or `style` openers. Above 16,000,000 use the reference fallback. Verify: unit-test the cost and boundary on both paths using the formulas in “Limits”.
-- [ ] AC4 Charge tree work as `I`, `V` and `ee` do for nodes, text, line breaks at depth and grafts. Allow `4096 + length × (24 + 3 × g)` with `g` capped by the loaded language count and 64. Height above 32 exhausts the budget. Verify: compare charges at and across both bounds and check plain fallback for `HighlightBoundError` and `HighlightLimitError`.
-- [ ] AC5 Identify the substitutions and grammar, cost and tree boundaries as source-derived in the case (f) fixture’s `coverage`. The recorded screens cannot show the internal counters. Verify: review the source locations and keep recorded steps unchanged.
-- [ ] AC6 Update R4 with the tests, remaining gaps and next open ticket. Keep `cedar` explicit. Verify: regenerate the index and run `make docs-check`.
+- [x] AC1 Rebuild Registry `je`, `ce` and `oe` behaviour in Ryuzi code for the grammars and fields listed under “Rust engine with grammars as data”. Keep vendored bytes and the upstream baseline intact. Verify: test each affected grammar with inputs that distinguish the substitutions, including `ini` for TOML, and cite the source symbols.
+- [x] AC2 Check lengths in UTF-16 units. For lengths up to 8,000 within the work limit, use `Y`. Otherwise apply `J`, `cPa` and `uPa` to reachable grammars. The “Limits” table gives 8,000 for `http` and `nestedtext`, 16,000 for `asciidoc`, 20,000 for `gcode`, `sas` and `wren`, and 50,000 by default. Verify: test each ceiling and the next unit, a supplementary character and a tighter reachable grammar.
+- [x] AC3 Match `dPa`, `T`, `q` and `X` for runs longer than 256 and the Markdown exception with and without `script` or `style` openers. Above 16,000,000 use the reference fallback. Verify: unit-test the cost and boundary on both paths using the formulas in “Limits”.
+- [x] AC4 Charge tree work as `I`, `V` and `ee` do for nodes, text, line breaks at depth and grafts. Allow `4096 + length × (24 + 3 × g)` with `g` capped by the loaded language count and 64. Height above 32 exhausts the budget. Verify: compare charges at and across both bounds and check plain fallback for `HighlightBoundError` and `HighlightLimitError`.
+- [x] AC5 Identify the substitutions and grammar, cost and tree boundaries as source-derived in the case (f) fixture’s `coverage`. The recorded screens cannot show the internal counters. Verify: review the source locations and keep recorded steps unchanged.
+- [x] AC6 Update R4 with the tests, remaining gaps and next open ticket. Keep `cedar` explicit. Verify: regenerate the index and run `make docs-check`.
 
 ## Test seam
 

@@ -35,11 +35,11 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 What no recording shows is recorded: `loop.md` in the profile folder and in both places at once, a file that changes between two wake-ups, the end of a loop whose age is seeded, and a shell resumed with a wake-up pending and with one already due. Verify: new recordings `loop-lifetime-print.json` and `loop-lifetime-120x40.json` in `tests/fixtures/background/`. A case the harness cannot reach is named in `coverage` with the source line.
-- [ ] AC2 `/loop` with no input puts the tasks of `.ryuzi/loop.md` in place of the autonomous check, as case `bare-loop-md` of `loop-print.json` records it. Verify: a test in `apps/cli/tests/print/wakeup.rs` that replays the case.
-- [ ] AC3 A loop past its longest age schedules nothing more. The call's result says that the loop has ended and how the person starts it again, in Ryuzi's words (ADR 0079). Verify: a unit test of ScheduleWakeup on a controlled clock.
-- [ ] AC4 A resumed shell has the pending wake-up of its Session again and runs it as AC1 recorded. Verify: a test in `apps/cli/tests/terminal_wakeup.rs`.
-- [ ] AC5 The ledger row of R74 names the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [x] AC1 What no recording shows is recorded: `loop.md` in the profile folder and in both places at once, a file that changes between two wake-ups, the end of a loop whose age is seeded, and a shell resumed with a wake-up pending and with one already due. Verify: new recordings `loop-lifetime-print.json` and `loop-lifetime-120x40.json` in `tests/fixtures/background/`. A case the harness cannot reach is named in `coverage` with the source line.
+- [x] AC2 `/loop` with no input puts the tasks of `.ryuzi/loop.md` in place of the autonomous check, as case `bare-loop-md` of `loop-print.json` records it. Verify: a test in `apps/cli/tests/print/wakeup.rs` that replays the case.
+- [x] AC3 A loop past its longest age schedules nothing more. The call's result says that the loop has ended and how the person starts it again, in Ryuzi's words (ADR 0079). Verify: a unit test of ScheduleWakeup on a controlled clock.
+- [x] AC4 A resumed shell has the pending wake-up of its Session again and runs it as AC1 recorded. Verify: a test in `apps/cli/tests/terminal_wakeup.rs`.
+- [x] AC5 The ledger row of R74 names the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
 

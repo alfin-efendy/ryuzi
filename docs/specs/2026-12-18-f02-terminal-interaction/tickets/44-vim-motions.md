@@ -35,10 +35,10 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Record `vim-motions-120x40.json` through the stock harness. Start from known drafts and Esc. In NORMAL and both visual modes try `h l`, Space, Backspace, `j k gj gk w b e W B E 0 ^ $ G gg %` with and without counts. Try `f F t T` with hits, misses and `; ,`. Include brackets, a tab, a combining mark and unequal lines. Keep the draft, mode, selection and cursor after each key. Verify: inspect the fixture for the keys or inputs, resulting rows and evidence id.
-- [ ] AC2 Resolve counts, wrap boundaries, desired column and repeated finds as `mt`, `Ht`, `wn`, `Rn`, `zt` and `qt` do. Visual moves extend from the anchor. Verify: compare offsets, last find and selected range for AC1 and counts at the `gt` cap.
-- [ ] AC3 Each sequence reproduces the recorded draft, mode, highlighted cells and cursor, including an incomplete command cancelled by Esc. Verify: replay AC1 at AS2 and compare each step in the Vim state tests.
-- [ ] AC4 Update the proof and state of R50 in `ledger.md`. Keep each remaining gap and its ticket until all parts are covered. Regenerate `index.md`. Verify: inspect the tests named in the ledger and run `make docs-check`.
+- [x] AC1 Record `vim-motions-120x40.json` through the stock harness. Start from known drafts and Esc. In NORMAL and both visual modes try `h l`, Space, Backspace, `j k gj gk w b e W B E 0 ^ $ G gg %` with and without counts. Try `f F t T` with hits, misses and `; ,`. Include brackets, a tab, a combining mark and unequal lines. Keep the draft, mode, selection and cursor after each key. Verify: inspect the fixture for the keys or inputs, resulting rows and evidence id.
+- [x] AC2 Resolve counts, wrap boundaries, desired column and repeated finds as `mt`, `Ht`, `wn`, `Rn`, `zt` and `qt` do. Visual moves extend from the anchor. Verify: compare offsets, last find and selected range for AC1 and counts at the `gt` cap.
+- [x] AC3 Each sequence reproduces the recorded draft, mode, highlighted cells and cursor, including an incomplete command cancelled by Esc. Verify: replay AC1 at AS2 and compare each step in the Vim state tests.
+- [x] AC4 Update the proof and state of R50 in `ledger.md`. Keep each remaining gap and its ticket until all parts are covered. Regenerate `index.md`. Verify: inspect the tests named in the ledger and run `make docs-check`.
 
 ## Test seam
 

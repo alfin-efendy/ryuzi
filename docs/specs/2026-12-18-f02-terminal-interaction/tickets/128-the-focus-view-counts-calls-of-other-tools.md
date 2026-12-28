@@ -36,14 +36,14 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the focus view and a Turn with failed calls of TaskStop and ExitWorktree, then the summary has the recorded words: `Called 1 tool · 1 failed` for one and `Called 2 tools · 2 failed` for two. Verify: adapter tests replay the first two prompts of the variant `focus`.
-- [ ] AC2 Given a Skill call with an unknown name between two reads, then one summary holds all three: `Read 2 files, called 1 tool · 1 failed`. Verify: replay the third prompt.
-- [ ] AC3 While such calls run, the summary reads `Calling 1 tool…` or `Calling 2 tools…`. Verify: replay the recorded running frames.
-- [ ] AC4 The completion row counts the hidden messages as recorded: 1, 3 and 3 for the three prompts. A Turn with only a TaskCreate call shows neither a summary nor a count. Verify: replay the completion rows and the fourth prompt.
-- [ ] AC5 Ctrl+O still shows each call with its own row and result, and a click on a summary still opens what it stands for. Verify: replay the detailed frames of the variant, and `a_click_opens_what_the_focus_summary_stands_for` passes unchanged.
-- [ ] AC6 The recorded summaries of reads, commands and file changes stay the same. Verify: the tests of R18 in `terminal_shell/focus.rs` pass unchanged.
-- [ ] AC7 This ticket changes the terminal test target `terminal_shell`. `terminal_tool_rows`, `terminal_sessions`, `terminal_selection` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
-- [ ] AC8 R18 in the ledger names the new tests and loses this part of its gap. Verify: run `make docs-index`, commit the index and run `make docs-check`.
+- [x] AC1 Given the focus view and a Turn with failed calls of TaskStop and ExitWorktree, then the summary has the recorded words: `Called 1 tool · 1 failed` for one and `Called 2 tools · 2 failed` for two. Verify: adapter tests replay the first two prompts of the variant `focus`.
+- [x] AC2 Given a Skill call with an unknown name between two reads, then one summary holds all three: `Read 2 files, called 1 tool · 1 failed`. Verify: replay the third prompt.
+- [x] AC3 While such calls run, the summary reads `Calling 1 tool…` or `Calling 2 tools…`. Verify: replay the recorded running frames.
+- [x] AC4 The completion row counts the hidden messages as recorded: 1, 3 and 3 for the three prompts. A Turn with only a TaskCreate call shows neither a summary nor a count. Verify: replay the completion rows and the fourth prompt.
+- [x] AC5 Ctrl+O still shows each call with its own row and result, and a click on a summary still opens what it stands for. Verify: replay the detailed frames of the variant, and `a_click_opens_what_the_focus_summary_stands_for` passes unchanged.
+- [x] AC6 The recorded summaries of reads, commands and file changes stay the same. Verify: the tests of R18 in `terminal_shell/focus.rs` pass unchanged.
+- [x] AC7 This ticket changes the terminal test target `terminal_shell`. `terminal_tool_rows`, `terminal_sessions`, `terminal_selection` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
+- [x] AC8 R18 in the ledger names the new tests and loses this part of its gap. Verify: run `make docs-index`, commit the index and run `make docs-check`.
 
 ## Test seam
 

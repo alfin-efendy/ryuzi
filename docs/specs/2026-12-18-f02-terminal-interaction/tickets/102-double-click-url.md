@@ -36,11 +36,11 @@ Produces (exact, because 106 builds on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Record `double-click-url-120x40.json` in `tests/fixtures/terminal/` first in fullscreen. Use the cases listed under Edge cases to pin. Verify: the fixture gives the inverse cells and the clipboard write per case, with build 2.1.337, the evidence id and the inputs.
-- [ ] AC2 Given each case of AC1, then the inverse cells and the write equal the recorded ones. The trace is `yx` in `chunk-jejvrp4j.js`, which `fx` calls before the word rule. It reads the printable ASCII around the cell except `<`, `>`, `"`, `'`, the backtick and the space. It takes the last `http://`, `https://` or `file://` at or before the cell. It drops trailing `.,;:!?` and closing brackets without a partner. A URL that wraps selects only its part in the clicked row. A text cut with `…` is no URL. Verify: replay AC1 in `terminal_selection`, and unit-test the lookup for each rule.
-- [ ] AC3 A double click elsewhere selects the run it selects today, and a drag after a double click on a URL extends by whole words and keeps the URL (`gx`). Verify: `mouse_selection_clicks_and_clearing` and the double-click steps of `screen-selection-120x40.json` pass unchanged. Replay the drag of AC1.
-- [ ] AC4 This ticket changes the terminal test target `terminal_selection`. `terminal_tool_rows`, `terminal_reply_links` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
-- [ ] AC5 R22 in the ledger names the new tests and loses this part of its gap. The ticket cell names the next open ticket of the row. Verify: run `make docs-index`, commit the index and run `make docs-check`.
+- [x] AC1 Record `double-click-url-120x40.json` in `tests/fixtures/terminal/` first in fullscreen. Use the cases listed under Edge cases to pin. Verify: the fixture gives the inverse cells and the clipboard write per case, with build 2.1.337, the evidence id and the inputs.
+- [x] AC2 Given each case of AC1, then the inverse cells and the write equal the recorded ones. The trace is `yx` in `chunk-jejvrp4j.js`, which `fx` calls before the word rule. It reads the printable ASCII around the cell except `<`, `>`, `"`, `'`, the backtick and the space. It takes the last `http://`, `https://` or `file://` at or before the cell. It drops trailing `.,;:!?` and closing brackets without a partner. A URL that wraps selects only its part in the clicked row. A text cut with `…` is no URL. Verify: replay AC1 in `terminal_selection`, and unit-test the lookup for each rule.
+- [x] AC3 A double click elsewhere selects the run it selects today, and a drag after a double click on a URL extends by whole words and keeps the URL (`gx`). Verify: `mouse_selection_clicks_and_clearing` and the double-click steps of `screen-selection-120x40.json` pass unchanged. Replay the drag of AC1.
+- [x] AC4 This ticket changes the terminal test target `terminal_selection`. `terminal_tool_rows`, `terminal_reply_links` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
+- [x] AC5 R22 in the ledger names the new tests and loses this part of its gap. The ticket cell names the next open ticket of the row. Verify: run `make docs-index`, commit the index and run `make docs-check`.
 
 ## Test seam
 

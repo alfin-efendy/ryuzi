@@ -35,13 +35,13 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Record `question-digit-toggles-120x40.json` in `tests/fixtures/terminal/` first, with the cases listed under Edge cases to pin. `prompt-option-clicks-120x40.json` already records the digit `1` in its case `multi-submit-chosen`. Verify: the fixture gives the screen after each key and the submitted answer, with build 2.1.337, the evidence id and the inputs.
-- [ ] AC2 Given a question that takes several answers, when a digit with an option is pressed, then that option is toggled and the focus stays. The trace is `Ve` in `chunk-w66j2zem.js`. Verify: adapter tests replay AC1 with its cells.
-- [ ] AC3 Given `0` or a digit above the last option, then nothing changes. The numbers of the option for other text and of the row for chatting do what AC1 shows. Verify: replay these cases.
-- [ ] AC4 Given the focus in the text field for another answer, then a digit is text. Verify: replay that case and submit the text.
-- [ ] AC5 A question with one choice and the Permission prompts handle digits as before. Verify: their existing tests pass unchanged.
-- [ ] AC6 This ticket changes the terminal test target `terminal_questions`. `terminal_screen_reader`, `terminal_plan`, `terminal_default_renderer`, `terminal_composer` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
-- [ ] AC7 R65 in the ledger names the new tests and loses this gap. Verify: run `make docs-index`, commit the index and run `make docs-check`.
+- [x] AC1 Record `question-digit-toggles-120x40.json` in `tests/fixtures/terminal/` first, with the cases listed under Edge cases to pin. `prompt-option-clicks-120x40.json` already records the digit `1` in its case `multi-submit-chosen`. Verify: the fixture gives the screen after each key and the submitted answer, with build 2.1.337, the evidence id and the inputs.
+- [x] AC2 Given a question that takes several answers, when a digit with an option is pressed, then that option is toggled and the focus stays. The trace is `Ve` in `chunk-w66j2zem.js`. Verify: adapter tests replay AC1 with its cells.
+- [x] AC3 Given `0` or a digit above the last option, then nothing changes. The numbers of the option for other text and of the row for chatting do what AC1 shows. Verify: replay these cases.
+- [x] AC4 Given the focus in the text field for another answer, then a digit is text. Verify: replay that case and submit the text.
+- [x] AC5 A question with one choice and the Permission prompts handle digits as before. Verify: their existing tests pass unchanged.
+- [x] AC6 This ticket changes the terminal test target `terminal_questions`. `terminal_screen_reader`, `terminal_plan`, `terminal_default_renderer`, `terminal_composer` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
+- [x] AC7 R65 in the ledger names the new tests and loses this gap. Verify: run `make docs-index`, commit the index and run `make docs-check`.
 
 ## Test seam
 

@@ -35,11 +35,11 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The actions are recorded: `r` on a running, an ended and a failed agent, and every step of `f`, with the requests a restart sends. Verify: a new recording `workflow-panel-agents-120x40.json` in `tests/fixtures/background/`.
-- [ ] AC2 The pointer that chooses the agent for `r` moves as `workflow-browser-120x40.json` records. Verify: a unit test beside `workflow_browser.rs` that compares the screens.
-- [ ] AC3 `r` runs the agent again as AC1 recorded, and the script gets one result for the call. Verify: an engine test that counts the requests and the results of a restarted call.
-- [ ] AC4 `f` filters the agents as recorded and leaves the run as it is. Verify: a unit test for each filter.
-- [ ] AC5 The ledger row of R71 names the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [x] AC1 The actions are recorded: `r` on a running, an ended and a failed agent, and every step of `f`, with the requests a restart sends. Verify: a new recording `workflow-panel-agents-120x40.json` in `tests/fixtures/background/`.
+- [x] AC2 The pointer that chooses the agent for `r` moves as `workflow-browser-120x40.json` records. Verify: a unit test beside `workflow_browser.rs` that compares the screens.
+- [x] AC3 `r` runs the agent again as AC1 recorded, and the script gets one result for the call. Verify: an engine test that counts the requests and the results of a restarted call.
+- [x] AC4 `f` filters the agents as recorded and leaves the run as it is. Verify: a unit test for each filter.
+- [x] AC5 The ledger row of R71 names the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
 

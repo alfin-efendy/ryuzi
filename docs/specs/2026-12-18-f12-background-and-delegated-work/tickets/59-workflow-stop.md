@@ -35,9 +35,9 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Use the launch `taskId` to stop the `local_workflow` Task through TaskStop. Return the stopped Task’s id and type using the existing tool result (`chunk-706v46py.js`, `Z$o` call and `task_type`). Verify: an AS3 test loads TaskStop and uses the actual id during a held run. Assert the returned id and type, killed state and absence of a later success notice (`chunk-gwsjqgy4.js`, `o$r`).
-- [ ] AC2 Cancel the script and active agents through the launcher handles. Prevent pending calls and retries from starting. Keep exit pending until the associated workers settle (`o$r`, `lNn`, `onAgentController` and `chunk-dy1shxyf.js`, `workflow-abort`). Verify: hold a worker through cancellation and check both sides of exit. Release a late reply and assert no second outcome. A different run continues.
-- [ ] AC3 Keep R66 partial. Add 59 and its tests, mark stop and exit read from source and unmeasured, and name any missing F01 Task records. Preserve R29 as a guard. Verify: regenerate the index and run `make docs-check`.
+- [x] AC1 Use the launch `taskId` to stop the `local_workflow` Task through TaskStop. Return the stopped Task’s id and type using the existing tool result (`chunk-706v46py.js`, `Z$o` call and `task_type`). Verify: an AS3 test loads TaskStop and uses the actual id during a held run. Assert the returned id and type, killed state and absence of a later success notice (`chunk-gwsjqgy4.js`, `o$r`).
+- [x] AC2 Cancel the script and active agents through the launcher handles. Prevent pending calls and retries from starting. Keep exit pending until the associated workers settle (`o$r`, `lNn`, `onAgentController` and `chunk-dy1shxyf.js`, `workflow-abort`). Verify: hold a worker through cancellation and check both sides of exit. Release a late reply and assert no second outcome. A different run continues.
+- [x] AC3 Keep R66 partial. Add 59 and its tests, mark stop and exit read from source and unmeasured, and name any missing F01 Task records. Preserve R29 as a guard. Verify: regenerate the index and run `make docs-check`.
 
 ## Test seam
 

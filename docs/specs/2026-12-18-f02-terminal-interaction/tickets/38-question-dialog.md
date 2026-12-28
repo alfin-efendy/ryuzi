@@ -35,10 +35,10 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Record `question-paging-120x40.json` through the stock harness. Extend `tests/fixtures/authorization/ask-user-question-three-questions-120x40.json` with a separate run. Move with Left, Right, Tab and Shift+Tab across answered and skipped pages. Edit a single choice, untoggle a multi-select item, enter free text, return from review twice and submit or cancel. Keep focus, markers, cursor and next request. Verify: inspect the fixture for the keys or inputs, resulting rows and evidence id.
-- [ ] AC2 Match focus, preserved choices, free text and review rows on each return. Preserve the page-change input guard. Verify: AS2 compares AC1 with the existing fixture’s `expected.flow` and `expected.rows` for shared steps and the new frames for revisits.
-- [ ] AC3 The submitted result contains the final recorded answers and omissions. Cancellation sends only what the recording shows. Verify: compare the mock Provider results, including joined labels and the unanswered page, against AC1 and `expected.result`.
-- [ ] AC4 Update the proof and state of R65 in `ledger.md`. Keep each remaining gap and its ticket until all parts are covered. Regenerate `index.md`. Verify: inspect the tests named in the ledger and run `make docs-check`.
+- [x] AC1 Record `question-paging-120x40.json` through the stock harness. Extend `tests/fixtures/authorization/ask-user-question-three-questions-120x40.json` with a separate run. Move with Left, Right, Tab and Shift+Tab across answered and skipped pages. Edit a single choice, untoggle a multi-select item, enter free text, return from review twice and submit or cancel. Keep focus, markers, cursor and next request. Verify: inspect the fixture for the keys or inputs, resulting rows and evidence id.
+- [x] AC2 Match focus, preserved choices, free text and review rows on each return. Preserve the page-change input guard. Verify: AS2 compares AC1 with the existing fixture’s `expected.flow` and `expected.rows` for shared steps and the new frames for revisits.
+- [x] AC3 The submitted result contains the final recorded answers and omissions. Cancellation sends only what the recording shows. Verify: compare the mock Provider results, including joined labels and the unanswered page, against AC1 and `expected.result`.
+- [x] AC4 Update the proof and state of R65 in `ledger.md`. Keep each remaining gap and its ticket until all parts are covered. Regenerate `index.md`. Verify: inspect the tests named in the ledger and run `make docs-check`.
 
 ## Test seam
 

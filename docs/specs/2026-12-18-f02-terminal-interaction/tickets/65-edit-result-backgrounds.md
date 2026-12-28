@@ -35,11 +35,11 @@ Produces (exact, because other tickets build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 With highlighting disabled, reproduce the entire `off` Edit result regions without syntax calls. In `edit-rs` rows 27 and 28 the line and word backgrounds are `#7a2936` and `#b3596b` for deletion, `#225c2b` and `#38a660` for addition. Verify: compare the rows and styles of `edit-rs`, `edit-ts` and `edit-py` at AS2.
-- [ ] AC2 With highlighting enabled, draw gutters, markers, padding and line backgrounds from Edit `ae`, `F`, `ue` and the “Line and word backgrounds” table. Keep removals free of syntax styles. Verify: compare these cells and all removal styles at AS2 in `dark`, `light`, `dark-ansi` and `custom`. Include `dark-ansi` Rust row 27’s `fg=9` then `dim,fg=7`.
-- [ ] AC3 Apply `ve`, `re`, `Ne`, `qe`, `We` and `Ke` to pair changes in order and align word backgrounds to graphemes. Follow the 0.4 threshold and the early check at 32 tokens. Skip word bands on dimmed diffs. Verify: compare all recorded word ranges and test the threshold, early rejection, grapheme boundaries and dimmed rows in the adapter.
-- [ ] AC4 Apply the source table’s colour-level and daltonized branches and `De` overrides for `diffAdded`, `diffRemoved`, `diffAddedWord`, `diffRemovedWord` and the dimmed line tokens. Verify: table-test the branches and valid and invalid overrides. Case (f)’s custom theme only overrides `autoAccept`. Distinguish the source tests from that recording.
-- [ ] AC5 Update R4 with the tests, remaining gaps and next open ticket. Keep `cedar` explicit. Verify: regenerate the index and run `make docs-check`.
+- [x] AC1 With highlighting disabled, reproduce the entire `off` Edit result regions without syntax calls. In `edit-rs` rows 27 and 28 the line and word backgrounds are `#7a2936` and `#b3596b` for deletion, `#225c2b` and `#38a660` for addition. Verify: compare the rows and styles of `edit-rs`, `edit-ts` and `edit-py` at AS2.
+- [x] AC2 With highlighting enabled, draw gutters, markers, padding and line backgrounds from Edit `ae`, `F`, `ue` and the “Line and word backgrounds” table. Keep removals free of syntax styles. Verify: compare these cells and all removal styles at AS2 in `dark`, `light`, `dark-ansi` and `custom`. Include `dark-ansi` Rust row 27’s `fg=9` then `dim,fg=7`.
+- [x] AC3 Apply `ve`, `re`, `Ne`, `qe`, `We` and `Ke` to pair changes in order and align word backgrounds to graphemes. Follow the 0.4 threshold and the early check at 32 tokens. Skip word bands on dimmed diffs. Verify: compare all recorded word ranges and test the threshold, early rejection, grapheme boundaries and dimmed rows in the adapter.
+- [x] AC4 Apply the source table’s colour-level and daltonized branches and `De` overrides for `diffAdded`, `diffRemoved`, `diffAddedWord`, `diffRemovedWord` and the dimmed line tokens. Verify: table-test the branches and valid and invalid overrides. Case (f)’s custom theme only overrides `autoAccept`. Distinguish the source tests from that recording.
+- [x] AC5 Update R4 with the tests, remaining gaps and next open ticket. Keep `cedar` explicit. Verify: regenerate the index and run `make docs-check`.
 
 ## Test seam
 

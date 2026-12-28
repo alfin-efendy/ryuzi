@@ -37,11 +37,11 @@ Produces (exact, because other tickets build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 Use Markdown `Pt` and Reply `H`, `b` for the complete label, then its leading language token. Show a failed full label dimly even if the prefix resolves. Use `plaintext` on failure. Verify: adapter tests cover a suffix, an unknown label, unlabelled fences with `permission` styling and unlabelled indented code. Check the disabled and colour level zero branches against `Pt` and `b`.
-- [ ] AC2 Highlight a whole block and apply Reply `S`, `m`, `d`, `r` and map `h` from “The colours”. Use `f` for themes starting with `light`. Verify: table-test the map, dotted fallback, attributes and resets. Compare Rust row 8’s `use` at `fg=12` in dark and `fg=4` in light.
-- [ ] AC3 Read `m`, `r`, `d` and follow the styles through to the cells. State the reset and space rules with file and symbol and reproduce them in Ryuzi code. Verify: test the six default-colour cells after nested spans per theme in JavaScript, Python and Bash from section 8. Compare all listed reply spaces and the matching space after YAML `version:`. Preserve spaces that already match.
-- [ ] AC4 Match every recorded reply block under `dark`, `light`, `dark-ansi` and `custom`. Preserve `off`, including the dim language label, and bypass the engine when disabled. Verify: compare all twelve blocks in each variant at AS2, including Go tabs, and count calls in the disabled adapter test.
-- [ ] AC5 Update R4 with the tests, remaining gaps and next open ticket. Keep `cedar` explicit. Verify: regenerate the index and run `make docs-check`.
+- [x] AC1 Use Markdown `Pt` and Reply `H`, `b` for the complete label, then its leading language token. Show a failed full label dimly even if the prefix resolves. Use `plaintext` on failure. Verify: adapter tests cover a suffix, an unknown label, unlabelled fences with `permission` styling and unlabelled indented code. Check the disabled and colour level zero branches against `Pt` and `b`.
+- [x] AC2 Highlight a whole block and apply Reply `S`, `m`, `d`, `r` and map `h` from “The colours”. Use `f` for themes starting with `light`. Verify: table-test the map, dotted fallback, attributes and resets. Compare Rust row 8’s `use` at `fg=12` in dark and `fg=4` in light.
+- [x] AC3 Read `m`, `r`, `d` and follow the styles through to the cells. State the reset and space rules with file and symbol and reproduce them in Ryuzi code. Verify: test the six default-colour cells after nested spans per theme in JavaScript, Python and Bash from section 8. Compare all listed reply spaces and the matching space after YAML `version:`. Preserve spaces that already match.
+- [x] AC4 Match every recorded reply block under `dark`, `light`, `dark-ansi` and `custom`. Preserve `off`, including the dim language label, and bypass the engine when disabled. Verify: compare all twelve blocks in each variant at AS2, including Go tabs, and count calls in the disabled adapter test.
+- [x] AC5 Update R4 with the tests, remaining gaps and next open ticket. Keep `cedar` explicit. Verify: regenerate the index and run `make docs-check`.
 
 ## Test seam
 

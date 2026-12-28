@@ -36,9 +36,9 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 After a completed Turn terminate only the recorded Ryuzi worker. Retain the job without a live pid, then restart around ten seconds later with a new pid and start time, the same id and no request. Verify: AS4 against `agents-list-piped.json` expected.exitedOnItsOwn and expected.afterRestart. Compare event order and the recorded timing window with scheduling tolerance.
-- [ ] AC2 Repeat the two exits of `worker-second-crash-piped.json` run 3. Preserve the single Turn and re-register the worker each time. An intentional shutdown must cancel a pending restart. Verify: AS4 compare expected.agentsJson, expected.files and expected.providerRequests. Check for no replacement through another restart interval on shutdown.
-- [ ] AC3 Add crash proof to R40. Keep gaps for unbuilt service paths. Name the delivering ticket on closure. Keep prior proof, regenerate and commit the index. Verify: run `make docs-index` and `make docs-check` and inspect the ledger diff.
+- [x] AC1 After a completed Turn terminate only the recorded Ryuzi worker. Retain the job without a live pid, then restart around ten seconds later with a new pid and start time, the same id and no request. Verify: AS4 against `agents-list-piped.json` expected.exitedOnItsOwn and expected.afterRestart. Compare event order and the recorded timing window with scheduling tolerance.
+- [x] AC2 Repeat the two exits of `worker-second-crash-piped.json` run 3. Preserve the single Turn and re-register the worker each time. An intentional shutdown must cancel a pending restart. Verify: AS4 compare expected.agentsJson, expected.files and expected.providerRequests. Check for no replacement through another restart interval on shutdown.
+- [x] AC3 Add crash proof to R40. Keep gaps for unbuilt service paths. Name the delivering ticket on closure. Keep prior proof, regenerate and commit the index. Verify: run `make docs-index` and `make docs-check` and inspect the ledger diff.
 
 ## Test seam
 

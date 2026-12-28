@@ -36,13 +36,13 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Draw `exchange` in `seed-full-*` and `seed-classic-*` and `notes` and `self` in `more-full-*` and `more-classic-*`. Verify: match section 1 including opposite directions, the dotted self return and cross. At 80 compare visible suffixes only for `exchange` and `more-classic-80/self`.
-- [ ] AC2 Split declarations at the first literal ` as ` (`Ot/We/ue`). Apply `_/Y` from section 3 and check hidden cost after each statement. Exact `autonumber` anywhere numbers all messages from 1 on their first line only (`Bt`). Verify: test late numbering, multiline labels, duplicate implicit IDs and invalid hidden names. Test 16 and 17 hidden cells per ID and totals of 128 and 129.
-- [ ] AC3 Follow `Bt/ve/Lt` for the six frame openers, three branches and exact `end`. Count each rule, note and message toward 400 steps (`Ge/Pt`). Verify: test nested frames, branches with any open frame, branches at depth zero, excess or missing ends and 400 versus 401 steps before layout. Any failure leaves the whole fence intact.
-- [ ] AC4 Resolve case-insensitive notes by `_t/ue`. Apply `Dt/X/Be/he` to the side, single and spanning placements. Verify: test reversed endpoints, implicit participants, bad counts and missing colons. Check widening, the shift for a negative left edge, right overflow and omitted lifelines through note borders (`He`).
-- [ ] AC5 Apply `Pe/Ct/Te` step heights, frame rules and note boxes. Reserve the room for a self message and route it four cells right, down one and back (`me/U`). Verify: test each head and stroke, multiline text, lifelines on spare rows, wider frames and refusal when a note no longer fits.
-- [ ] AC6 The new comparisons and shared transcript tests pass. Verify: run `terminal_theme`, `terminal_screen_reader`, `terminal_tool_rows` and `terminal_walkthrough` on Windows, including the ignored conhost tests.
-- [ ] AC7 Add proof to R85 and R83. Retain unproved cases and identify the next open ticket for each row. Verify: run `make docs-index`, commit the index and run `make docs-check`.
+- [x] AC1 Draw `exchange` in `seed-full-*` and `seed-classic-*` and `notes` and `self` in `more-full-*` and `more-classic-*`. Verify: match section 1 including opposite directions, the dotted self return and cross. At 80 compare visible suffixes only for `exchange` and `more-classic-80/self`.
+- [x] AC2 Split declarations at the first literal ` as ` (`Ot/We/ue`). Apply `_/Y` from section 3 and check hidden cost after each statement. Exact `autonumber` anywhere numbers all messages from 1 on their first line only (`Bt`). Verify: test late numbering, multiline labels, duplicate implicit IDs and invalid hidden names. Test 16 and 17 hidden cells per ID and totals of 128 and 129.
+- [x] AC3 Follow `Bt/ve/Lt` for the six frame openers, three branches and exact `end`. Count each rule, note and message toward 400 steps (`Ge/Pt`). Verify: test nested frames, branches with any open frame, branches at depth zero, excess or missing ends and 400 versus 401 steps before layout. Any failure leaves the whole fence intact.
+- [x] AC4 Resolve case-insensitive notes by `_t/ue`. Apply `Dt/X/Be/he` to the side, single and spanning placements. Verify: test reversed endpoints, implicit participants, bad counts and missing colons. Check widening, the shift for a negative left edge, right overflow and omitted lifelines through note borders (`He`).
+- [x] AC5 Apply `Pe/Ct/Te` step heights, frame rules and note boxes. Reserve the room for a self message and route it four cells right, down one and back (`me/U`). Verify: test each head and stroke, multiline text, lifelines on spare rows, wider frames and refusal when a note no longer fits.
+- [x] AC6 The new comparisons and shared transcript tests pass. Verify: run `terminal_theme`, `terminal_screen_reader`, `terminal_tool_rows` and `terminal_walkthrough` on Windows, including the ignored conhost tests.
+- [x] AC7 Add proof to R85 and R83. Retain unproved cases and identify the next open ticket for each row. Verify: run `make docs-index`, commit the index and run `make docs-check`.
 
 ## Test seam
 

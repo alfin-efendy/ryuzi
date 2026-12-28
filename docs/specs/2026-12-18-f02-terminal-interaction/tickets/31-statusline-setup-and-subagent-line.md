@@ -36,11 +36,11 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Record `subagent-status-line-120x40.json` through the stock harness. Configure `subagentStatusLine` with type `command`. Log stdin and execution times for two held Tasks, then one and none. Emit `{"id":<task id>,"content":<text>}` lines out of order, a malformed line and an unknown id. Keep panel snapshots, the reference warning and suppression under D17. Use the stock rules for cases that start a shell. Verify: inspect the fixture for the keys or inputs, resulting rows and evidence id.
-- [ ] AC2 Compare the base fields, `columns` and each `tasks` member by id. In chunk-7efwbsvy.js `Xht` includes `id name type agentType status description label startTime model effort contextWindowSize tokenCount tokenSamples cwd` when applicable. Verify: AS4 compares the captured JSON and AC1.
-- [ ] AC3 Match each row by id and remove stale decorations. Match invalid input handling and refresh timing (`GMe`, `qHo` 300 ms and `Zht` 5000 ms). Skip an untrusted Workspace (`VMe`). Verify: AS2 compares rows, a clock test covers refreshes and a marker file checks skips.
-- [ ] AC4 Show no deprecation notice. Ryuzi has neither the replacement mods nor a planned removal (D17, chunk-de30x3em.js `subagentStatusLine`). Verify: compare startup and panel notices with that one exclusion in `coverage` and R29.
-- [ ] AC5 Update the proof and state of R29 in `ledger.md`. Keep each remaining gap and its ticket until all parts are covered. Regenerate `index.md`. Verify: inspect the tests named in the ledger and run `make docs-check`.
+- [x] AC1 Record `subagent-status-line-120x40.json` through the stock harness. Configure `subagentStatusLine` with type `command`. Log stdin and execution times for two held Tasks, then one and none. Emit `{"id":<task id>,"content":<text>}` lines out of order, a malformed line and an unknown id. Keep panel snapshots, the reference warning and suppression under D17. Use the stock rules for cases that start a shell. Verify: inspect the fixture for the keys or inputs, resulting rows and evidence id.
+- [x] AC2 Compare the base fields, `columns` and each `tasks` member by id. In chunk-7efwbsvy.js `Xht` includes `id name type agentType status description label startTime model effort contextWindowSize tokenCount tokenSamples cwd` when applicable. Verify: AS4 compares the captured JSON and AC1.
+- [x] AC3 Match each row by id and remove stale decorations. Match invalid input handling and refresh timing (`GMe`, `qHo` 300 ms and `Zht` 5000 ms). Skip an untrusted Workspace (`VMe`). Verify: AS2 compares rows, a clock test covers refreshes and a marker file checks skips.
+- [x] AC4 Show no deprecation notice. Ryuzi has neither the replacement mods nor a planned removal (D17, chunk-de30x3em.js `subagentStatusLine`). Verify: compare startup and panel notices with that one exclusion in `coverage` and R29.
+- [x] AC5 Update the proof and state of R29 in `ledger.md`. Keep each remaining gap and its ticket until all parts are covered. Regenerate `index.md`. Verify: inspect the tests named in the ledger and run `make docs-check`.
 
 ## Test seam
 

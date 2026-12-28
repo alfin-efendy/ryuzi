@@ -36,12 +36,12 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Given a list with hidden Models, then a row `↑ N more` stands above the shown ones and a row `↓ N more` below them, each only when it hides at least one. N counts Models, not rows and not Provider headings. Verify: a frame test for the first, a middle and the last part of a long list, with the words and the start column of the fixture.
-- [ ] AC2 Given a click on `↓ N more`, then the list moves on by one page, the focus stands on the first Model of the new page and nothing is saved. Given a click on `↑ N more`, then it moves back by one page, and a focused Model that is still shown keeps the focus. Verify: replay `ml-more` and `ml-up` with Ryuzi's own Models.
-- [ ] AC3 A drag on such a row selects text and does not page the list. The first and the last shown Model still take a click. Verify: replay `ml-moredrag`, `ml-first`, `ml-last` and `ml-d`.
-- [ ] AC4 The keys act as before, and the focused Model is always visible, also at 80x24 and when its description wraps. Verify: the existing tests of the picker pass, and a frame test covers 80x24.
-- [ ] AC5 This ticket changes the terminal test target `terminal_model`. `terminal_selection`, `terminal_theme`, `terminal_screen_reader` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
-- [ ] AC6 R22 in the ledger names the new tests and loses this part of its gap. Verify: run `make docs-index`, commit the index and run `make docs-check`.
+- [x] AC1 Given a list with hidden Models, then a row `↑ N more` stands above the shown ones and a row `↓ N more` below them, each only when it hides at least one. N counts Models, not rows and not Provider headings. Verify: a frame test for the first, a middle and the last part of a long list, with the words and the start column of the fixture.
+- [x] AC2 Given a click on `↓ N more`, then the list moves on by one page, the focus stands on the first Model of the new page and nothing is saved. Given a click on `↑ N more`, then it moves back by one page, and a focused Model that is still shown keeps the focus. Verify: replay `ml-more` and `ml-up` with Ryuzi's own Models.
+- [x] AC3 A drag on such a row selects text and does not page the list. The first and the last shown Model still take a click. Verify: replay `ml-moredrag`, `ml-first`, `ml-last` and `ml-d`.
+- [x] AC4 The keys act as before, and the focused Model is always visible, also at 80x24 and when its description wraps. Verify: the existing tests of the picker pass, and a frame test covers 80x24.
+- [x] AC5 This ticket changes the terminal test target `terminal_model`. `terminal_selection`, `terminal_theme`, `terminal_screen_reader` and `terminal_walkthrough` still pass. Verify: run them on conhost and report the results.
+- [x] AC6 R22 in the ledger names the new tests and loses this part of its gap. Verify: run `make docs-index`, commit the index and run `make docs-check`.
 
 ## Test seam
 

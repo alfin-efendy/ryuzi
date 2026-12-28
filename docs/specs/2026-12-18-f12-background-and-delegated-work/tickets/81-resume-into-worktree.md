@@ -34,11 +34,11 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference is recorded in print mode and in the shell: a Session that entered a worktree is resumed with the worktree kept, with the worktree deleted, and after ExitWorktree. Verify: new recordings `worktree-resume-print.json` and `worktree-resume-120x40.json` in `tests/fixtures/background/`.
-- [ ] AC2 A resumed Session starts in the kept worktree and may leave it with ExitWorktree as recorded. Verify: tests in `apps/cli/tests/print/worktree_tools.rs` and `apps/cli/tests/terminal_sessions.rs`.
-- [ ] AC3 With the worktree gone or already left, the Session starts where the recording starts it and says what the recording says. Verify: a test for each case.
-- [ ] AC4 A folder that is no registered worktree of the repository, or that is reached through a link, is not entered. Verify: a unit test with a changed journal.
-- [ ] AC5 The ledger rows of R56 and R58 name the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [x] AC1 The reference is recorded in print mode and in the shell: a Session that entered a worktree is resumed with the worktree kept, with the worktree deleted, and after ExitWorktree. Verify: new recordings `worktree-resume-print.json` and `worktree-resume-120x40.json` in `tests/fixtures/background/`.
+- [x] AC2 A resumed Session starts in the kept worktree and may leave it with ExitWorktree as recorded. Verify: tests in `apps/cli/tests/print/worktree_tools.rs` and `apps/cli/tests/terminal_sessions.rs`.
+- [x] AC3 With the worktree gone or already left, the Session starts where the recording starts it and says what the recording says. Verify: a test for each case.
+- [x] AC4 A folder that is no registered worktree of the repository, or that is reached through a link, is not entered. Verify: a unit test with a changed journal.
+- [x] AC5 The ledger rows of R56 and R58 name the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
 

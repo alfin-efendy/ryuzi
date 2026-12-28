@@ -36,13 +36,13 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Compare `flow`, `list` and `fit` in `seed-full-*` and `seed-classic-*` and `twice`, `edge` and `over` in `more-full-*` and `more-classic-*`. Verify: match section 1 at AS2. The `list` drawing starts at column 2. The label of 80 Zs draws at 120 only. At both sizes `edge` draws at columns minus two and `over` stays source.
-- [ ] AC2 Accept `graph` and `flowchart` with default TD, TB as TD, BT, LR and RL (`Ie/bt`). Read IDs, chains and sets in insertion order (`Mt/Le/kt/J`). Verify: unit-test both headers, every direction, missing nodes, invalid or trailing syntax, left-major fan-out expansion, duplicate IDs in a set and duplicate pairs. Test 200 nodes and 400 pairs and one past each before placement.
-- [ ] AC3 Apply `kt/yt` longest opener first and `_/Y` to final labels. Verify: test all eight shapes, quoted closers, missing delimiters, forbidden leading slashes, `:::`, bare reuse, repeated and conflicting labels, rounding changes and hidden-cost overflow.
-- [ ] AC4 Follow `St/ie` for solid, thick and dotted runs with and without heads. Verify: test every form in section 4, inline and pipe labels, longer runs, excluded ends, missing pipes, dangling arrows and incomplete chains. Replay `malformed` and `wide` to confirm whole-fence fallback.
-- [ ] AC5 Place simple paths by `Re/ht` and section 4’s normal rank and gap rules. Map upright labels with `O` and paint straight links, labels and heads with `Ft/U/Ce`. Verify: test reflected directions, centred multiline boxes, removal of the link back to each arrowhead and the `_e` width and area bounds. Keep unsupported placements intact until 94–95.
-- [ ] AC6 The new comparisons and shared transcript tests pass. Verify: run `terminal_theme`, `terminal_screen_reader`, `terminal_tool_rows` and `terminal_walkthrough` on Windows, including the ignored conhost tests.
-- [ ] AC7 Update R84, R83 and R86 with tests, remaining gaps and next open tickets. Keep routing work open for 94–95. Verify: run `make docs-index`, commit the index and run `make docs-check`.
+- [x] AC1 Compare `flow`, `list` and `fit` in `seed-full-*` and `seed-classic-*` and `twice`, `edge` and `over` in `more-full-*` and `more-classic-*`. Verify: match section 1 at AS2. The `list` drawing starts at column 2. The label of 80 Zs draws at 120 only. At both sizes `edge` draws at columns minus two and `over` stays source.
+- [x] AC2 Accept `graph` and `flowchart` with default TD, TB as TD, BT, LR and RL (`Ie/bt`). Read IDs, chains and sets in insertion order (`Mt/Le/kt/J`). Verify: unit-test both headers, every direction, missing nodes, invalid or trailing syntax, left-major fan-out expansion, duplicate IDs in a set and duplicate pairs. Test 200 nodes and 400 pairs and one past each before placement.
+- [x] AC3 Apply `kt/yt` longest opener first and `_/Y` to final labels. Verify: test all eight shapes, quoted closers, missing delimiters, forbidden leading slashes, `:::`, bare reuse, repeated and conflicting labels, rounding changes and hidden-cost overflow.
+- [x] AC4 Follow `St/ie` for solid, thick and dotted runs with and without heads. Verify: test every form in section 4, inline and pipe labels, longer runs, excluded ends, missing pipes, dangling arrows and incomplete chains. Replay `malformed` and `wide` to confirm whole-fence fallback.
+- [x] AC5 Place simple paths by `Re/ht` and section 4’s normal rank and gap rules. Map upright labels with `O` and paint straight links, labels and heads with `Ft/U/Ce`. Verify: test reflected directions, centred multiline boxes, removal of the link back to each arrowhead and the `_e` width and area bounds. Keep unsupported placements intact until 94–95.
+- [x] AC6 The new comparisons and shared transcript tests pass. Verify: run `terminal_theme`, `terminal_screen_reader`, `terminal_tool_rows` and `terminal_walkthrough` on Windows, including the ignored conhost tests.
+- [x] AC7 Update R84, R83 and R86 with tests, remaining gaps and next open tickets. Keep routing work open for 94–95. Verify: run `make docs-index`, commit the index and run `make docs-check`.
 
 ## Test seam
 

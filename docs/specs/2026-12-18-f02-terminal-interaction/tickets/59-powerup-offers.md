@@ -37,10 +37,10 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Replay `powerup-120x40.json` `launches` and `onboarding` with `RYUZI_POWERUP_ONBOARDING` (ADR 0004). For `banner` and `step` repeat the picker and security notes on each launch, including after skip. Other and unset values open the recorded composer. Verify: compare each first frame, interrupt and relaunch at AS2.
-- [ ] AC2 For `banner`, show `1 more notice hidden (ctrl+o to expand)` on the composer and the offer on row 10 of the detailed transcript (`observed`). Verify: compare the banner launch before, between and after the two Ctrl+O presses.
-- [ ] AC3 For `step`, match `Learn the moves 0/10`, `1. Take the tour` and `2. Skip for now` from `observed` with counts adjusted under D18. Take opens the lesson list. Skip and Esc from the list lead to the composer. Verify: compare both step branches, buffer changes and saved progress at AS2 and AS4.
-- [ ] AC4 Update the proof and state of R73 in `ledger.md`. Keep each remaining gap and its ticket until all parts are covered. Regenerate `index.md`. Verify: inspect the tests named in the ledger and run `make docs-check`.
+- [x] AC1 Replay `powerup-120x40.json` `launches` and `onboarding` with `RYUZI_POWERUP_ONBOARDING` (ADR 0004). For `banner` and `step` repeat the picker and security notes on each launch, including after skip. Other and unset values open the recorded composer. Verify: compare each first frame, interrupt and relaunch at AS2.
+- [x] AC2 For `banner`, show `1 more notice hidden (ctrl+o to expand)` on the composer and the offer on row 10 of the detailed transcript (`observed`). Verify: compare the banner launch before, between and after the two Ctrl+O presses.
+- [x] AC3 For `step`, match `Learn the moves 0/10`, `1. Take the tour` and `2. Skip for now` from `observed` with counts adjusted under D18. Take opens the lesson list. Skip and Esc from the list lead to the composer. Verify: compare both step branches, buffer changes and saved progress at AS2 and AS4.
+- [x] AC4 Update the proof and state of R73 in `ledger.md`. Keep each remaining gap and its ticket until all parts are covered. Regenerate `index.md`. Verify: inspect the tests named in the ledger and run `make docs-check`.
 
 ## Test seam
 

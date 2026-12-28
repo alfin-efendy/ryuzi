@@ -35,13 +35,13 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 What the present recordings leave out is recorded: ← in the shell before any prompt, with a draft, while a Turn runs, and in an attached Session; Space on a waiting, a working and a stopped Session; Ctrl+X on each and on one whose worktree has changes, with every question. Verify: a new recording `agent-view-actions-120x40.json` in `tests/fixtures/background/`.
-- [ ] AC2 ← in the shell with an empty composer opens the view with the Session in it, as step `bg-panel` of `subagent-background-120x40.json` records it, and Enter returns to it. With a draft the key moves the cursor. Verify: an AS2 test in `apps/cli/tests/terminal_agents.rs`, and a unit test for the draft.
-- [ ] AC3 ← in an attached Session gives the terminal to the view while the Session runs on. Verify: a test in `apps/cli/tests/background/attach.rs`.
-- [ ] AC4 Space takes a reply and sends it to the selected Session as recorded, once. Verify: a test that finds one prompt in that Session's next request.
-- [ ] AC5 Ctrl+X removes a Session as `rm` does: work that would be lost is kept and named. Verify: a test in `apps/cli/tests/background/remove.rs` with a changed worktree.
-- [ ] AC6 With the agent view switched off, the footer does not offer the key and the key does nothing. Verify: a test in `apps/cli/tests/background/disabled.rs`.
-- [ ] AC7 The ledger rows of R42, R44 and R46 name the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [x] AC1 What the present recordings leave out is recorded: ← in the shell before any prompt, with a draft, while a Turn runs, and in an attached Session; Space on a waiting, a working and a stopped Session; Ctrl+X on each and on one whose worktree has changes, with every question. Verify: a new recording `agent-view-actions-120x40.json` in `tests/fixtures/background/`.
+- [x] AC2 ← in the shell with an empty composer opens the view with the Session in it, as step `bg-panel` of `subagent-background-120x40.json` records it, and Enter returns to it. With a draft the key moves the cursor. Verify: an AS2 test in `apps/cli/tests/terminal_agents.rs`, and a unit test for the draft.
+- [x] AC3 ← in an attached Session gives the terminal to the view while the Session runs on. Verify: a test in `apps/cli/tests/background/attach.rs`.
+- [x] AC4 Space takes a reply and sends it to the selected Session as recorded, once. Verify: a test that finds one prompt in that Session's next request.
+- [x] AC5 Ctrl+X removes a Session as `rm` does: work that would be lost is kept and named. Verify: a test in `apps/cli/tests/background/remove.rs` with a changed worktree.
+- [x] AC6 With the agent view switched off, the footer does not offer the key and the key does nothing. Verify: a test in `apps/cli/tests/background/disabled.rs`.
+- [x] AC7 The ledger rows of R42, R44 and R46 name the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
 

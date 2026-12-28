@@ -35,10 +35,10 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference is recorded with each switch: the interactive shell's Bash and Agent offers and one sub-agent under `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`, and a foreground sub-agent that runs past the source's delay under `CLAUDE_AUTO_BACKGROUND_TASKS` in both Clients. Verify: new recordings `agent-switches-120x40.json` and `agent-switches-print.json` in `tests/fixtures/background/`.
-- [ ] AC2 With the first switch the shell's offers and the sub-agent's run are as recorded. Verify: a test in `apps/cli/src/adapters/input/tui/tests/subagent_recordings.rs`.
-- [ ] AC3 With the second switch a foreground sub-agent does what AC1 recorded, and its end is told once. Verify: tests in `apps/cli/tests/print/switches.rs` and `subagent_recordings.rs`, on a controlled clock.
-- [ ] AC4 The ledger row of R34 names the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [x] AC1 The reference is recorded with each switch: the interactive shell's Bash and Agent offers and one sub-agent under `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`, and a foreground sub-agent that runs past the source's delay under `CLAUDE_AUTO_BACKGROUND_TASKS` in both Clients. Verify: new recordings `agent-switches-120x40.json` and `agent-switches-print.json` in `tests/fixtures/background/`.
+- [x] AC2 With the first switch the shell's offers and the sub-agent's run are as recorded. Verify: a test in `apps/cli/src/adapters/input/tui/tests/subagent_recordings.rs`.
+- [x] AC3 With the second switch a foreground sub-agent does what AC1 recorded, and its end is told once. Verify: tests in `apps/cli/tests/print/switches.rs` and `subagent_recordings.rs`, on a controlled clock.
+- [x] AC4 The ledger row of R34 names the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
 
