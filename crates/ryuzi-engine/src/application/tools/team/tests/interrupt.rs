@@ -360,8 +360,11 @@ fn summarized<'a>(
     let end = worker.run_agent(
         &cancel,
         &mut |request, _, _| {
-            requests.push(request);
             let reply = replies.pop_front().expect("no more requests");
+            // Otherwise it would rest at the summary for good.
+            let condensing = reply.text.contains("<summary>");
+            assert_eq!(request.context.compacting, condensing, "{request:?}");
+            requests.push(request);
             if reply.text == "ALPHA-ONE" {
                 assert!(team.type_to(&id(&team), "TYPED".into()));
             }
