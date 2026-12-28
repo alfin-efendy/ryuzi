@@ -275,6 +275,12 @@ impl Progress {
         }
     }
 
+    /// Whether another program takes the input of the one that read last, which says so: what it
+    /// has read and handled is not known then.
+    fn lent(&self) -> bool {
+        self.done == Some(u64::MAX)
+    }
+
     /// Whether the program has read input that it has not handled yet.
     fn busy(&self) -> bool {
         self.count > 0 && self.done.is_none_or(|done| done < self.read)
@@ -397,7 +403,7 @@ impl Runner {
     /// Whether a program that reports its input has read none since the last one was written.
     fn unread(&self) -> bool {
         (self.progress.as_ref())
-            .is_some_and(|read| read.count > 0 && read.count == self.read_before)
+            .is_some_and(|read| read.count > 0 && read.count == self.read_before && !read.lent())
     }
 
     fn settle(&mut self, quiet: u64, max: u64) -> Result<&'static str> {
@@ -1549,6 +1555,12 @@ mod tests {
             assert_eq!(progress.busy(), busy, "{line}");
         }
         assert_eq!(progress.count, 3);
+        progress.take("2 read 5");
+        progress.take(&format!("2 done {} 0 0", u64::MAX));
+        assert!(progress.lent() && !progress.busy());
+        progress.take("2 done 5 12 80");
+        progress.take("2 read 9");
+        assert!(!progress.lent() && progress.busy());
     }
 
     /// Runs a program that exits at once, then two keys 300 ms apart after its exit, with

@@ -19,6 +19,7 @@ use windows_sys::Win32::System::Console::{
 };
 use windows_sys::Win32::System::Threading::WaitForSingleObject;
 
+use super::super::process;
 use super::modes::Modes;
 use super::pipe::Connection;
 use super::terminal::{dimensions, frame, Frames, ENDED, INPUT, LEFT, OUTPUT, REPLACED, RESIZE};
@@ -214,6 +215,7 @@ pub fn attach(profile: &Profile, short: &str, colours: bool) -> Attached {
     if let Err(error) = write_screen(enter.as_bytes()) {
         return Attached::Failed(error.to_string());
     }
+    process::report_input_lent();
     let mut typing = Typing {
         size: (columns, rows),
         last: started,

@@ -101,6 +101,14 @@ pub fn report_input_done(taken: std::time::Instant) {
     let _ = taken;
 }
 
+/// Another process takes this one's console input from here on, as a Session that is attached does,
+/// so that what is read says nothing of this one: `<pid> done <u64::MAX> 0 0`, until the shell
+/// waits for input itself again ([`report_input_read`]).
+pub fn report_input_lent() {
+    #[cfg(feature = "testing")]
+    progress::lend();
+}
+
 /// The test build takes each text the console sent `INPUT_TAKEN_LATE_MS` milliseconds late, when
 /// that is set, as a shell on a busy machine does. Any other build does nothing.
 pub fn take_input_late() {
@@ -126,6 +134,33 @@ mod progress {
         done: Option<Instant>,
         /// The first read not handled yet, and the processors' times at it.
         waiting: Option<(Instant, [u64; 2])>,
+        /// Whether another process takes the input.
+        lent: bool,
+    }
+
+    static LOG: OnceLock<Option<Mutex<Log>>> = OnceLock::new();
+
+    fn log() -> Option<std::sync::MutexGuard<'static, Log>> {
+        let log = LOG.get_or_init(|| {
+            let path = std::env::var_os("INPUT_PROGRESS_LOG")?;
+            let mut options = std::fs::OpenOptions::new();
+            let file = options.create(true).append(true).open(path).ok()?;
+            Some(Mutex::new(Log {
+                file,
+                first: None,
+                done: None,
+                waiting: None,
+                lent: false,
+            }))
+        });
+        Some(log.as_ref()?.lock().unwrap())
+    }
+
+    pub(super) fn lend() {
+        let Some(mut log) = log() else { return };
+        (log.lent, log.done, log.waiting) = (true, None, None);
+        let line = format!("{} done {} 0 0\n", std::process::id(), u64::MAX);
+        let _ = log.file.write_all(line.as_bytes());
     }
 
     /// For how long the machine's processors were idle, and for how long they ran in all.
@@ -152,21 +187,11 @@ mod progress {
     }
 
     pub(super) fn report(what: &str, at: Instant, units: Option<usize>) {
-        static LOG: OnceLock<Option<Mutex<Log>>> = OnceLock::new();
-        let log = LOG.get_or_init(|| {
-            let path = std::env::var_os("INPUT_PROGRESS_LOG")?;
-            let mut options = std::fs::OpenOptions::new();
-            let file = options.create(true).append(true).open(path).ok()?;
-            Some(Mutex::new(Log {
-                file,
-                first: None,
-                done: None,
-                waiting: None,
-            }))
-        });
-        let Some(log) = log else { return };
-        let mut log = log.lock().unwrap();
+        let Some(mut log) = log() else { return };
         if what == "read" {
+            if log.lent {
+                return;
+            }
             log.first.get_or_insert(at);
             log.waiting.get_or_insert_with(|| (at, processors()));
         } else if log.first.is_none_or(|first| at < first) || log.done == Some(at) {
@@ -174,6 +199,7 @@ mod progress {
             return;
         } else {
             log.done = Some(at);
+            log.lent = false;
         }
         let first = log.first.unwrap_or(at);
         let nanos = at.saturating_duration_since(first).as_nanos();
