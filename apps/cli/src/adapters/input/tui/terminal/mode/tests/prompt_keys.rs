@@ -42,12 +42,15 @@ impl Keyboard {
 
 /// A text to wait for, the key pressed as soon as it stands on the screen, and when it is read.
 type Typed = Rc<RefCell<VecDeque<(&'static str, &'static str, Instant)>>>;
+/// The size that the screen gets right after its next frame, before the shell is told.
+type Resized = Rc<RefCell<Option<(u16, u16)>>>;
 
 /// A terminal at which keys are pressed once it shows a frame, before the shell published it.
 struct Pressed {
     shown: TestBackend,
     keyboard: Keyboard,
     keys: Typed,
+    resized: Resized,
 }
 
 impl Backend for Pressed {
@@ -89,6 +92,9 @@ impl Backend for Pressed {
             let (_, key, at) = keys.pop_front().unwrap();
             self.keyboard.read(key, at);
         }
+        if let Some((width, height)) = self.resized.take() {
+            self.shown.resize(width, height);
+        }
         self.shown.flush()
     }
 }
@@ -100,6 +106,7 @@ struct Scene<'a> {
     screen: Drawing<Pressed>,
     keyboard: Keyboard,
     pressed: Typed,
+    resized: Resized,
     start: Instant,
 }
 
@@ -111,10 +118,12 @@ impl<'a> Scene<'a> {
             wake: console.wake.clone(),
         };
         let pressed = Typed::default();
+        let resized = Resized::default();
         let backend = Pressed {
             shown: TestBackend::new(120, 40),
             keyboard: keyboard.clone(),
             keys: Rc::clone(&pressed),
+            resized: Rc::clone(&resized),
         };
         Scene {
             shell,
@@ -127,6 +136,7 @@ impl<'a> Scene<'a> {
             },
             keyboard,
             pressed,
+            resized,
             start: Instant::now(),
         }
     }
@@ -798,7 +808,10 @@ fn the_question_about_another_provider_sends_nothing_in_one_go_with_a_lost_key()
         }),
         ("on another size of screen", |scene| {
             scene.settle();
-            scene.set_size(100, 40);
+            scene.press(LATER - 200, DOWN);
+            // The frame that this arrow draws is the last one of its size.
+            scene.resized.replace(Some((100, 40)));
+            scene.read(LATER - 100, DOWN);
             scene.press(LATER, "\x1b[A");
         }),
     ];
