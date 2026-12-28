@@ -57,7 +57,7 @@ fn ctrl_c_cancels_after_the_offer_hint_expires() {
 fn send_held(wake: &Sender<Received>, frame: u64, text: &str, arrived: Instant, held: u64) {
     let mut read = Read::new(false, text == "\x03");
     read.at = arrived + Duration::from_millis(held);
-    let text = Received::Text(frame, text.into(), read.since(arrived));
+    let text = Received::Text(frame, text.into(), read.since(Arrival::at(arrived)));
     wake.send(text).unwrap();
 }
 
@@ -100,7 +100,13 @@ fn a_read_counts_from_the_wake() {
     let mut console = console();
     let woke = Instant::now() - Duration::from_millis(600);
     let mut units = vec![3];
-    assert!(reader::send_since(&mut units, &console.wake, 0, 0, woke));
+    assert!(reader::send_since(
+        &mut units,
+        &console.wake,
+        0,
+        0,
+        Arrival::at(woke)
+    ));
     assert_eq!(
         console.next(None).unwrap(),
         Some(Event::Input(Input::Key(Key::CtrlC)))

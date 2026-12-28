@@ -26,6 +26,11 @@ struct Keyboard {
 
 impl Keyboard {
     fn read(&self, text: &str, at: Instant) {
+        self.read_between(text, at, at);
+    }
+
+    /// `text` arrives at `from` or up to `by`, when the reader finds it.
+    fn read_between(&self, text: &str, from: Instant, by: Instant) {
         let mut units: Vec<u16> = text.encode_utf16().collect();
         while !units.is_empty() {
             let mut reader = self.reader.lock().unwrap();
@@ -34,7 +39,8 @@ impl Keyboard {
             let batch: Vec<u16> = units.drain(..count).collect();
             let text = String::from_utf16(&batch).unwrap();
             let mut read = Read::new(false, text == "\x03");
-            read.at = at;
+            read.at = by;
+            let read = read.since(Arrival::found(Some(from), by));
             self.wake.send(Received::Text(frame, text, read)).unwrap();
         }
     }
@@ -939,5 +945,27 @@ fn the_export_dialog_has_its_keys_over_a_prompt() {
         scene.press(ms + 5000, &format!("{ESCAPE}{ESCAPE}\r"));
         shows(scene, "Export cancelled");
         assert_eq!(asked.end(), End::Asks, "{ms}");
+    }
+}
+
+/// The reader finds a key when it is done with the batch before it, and cannot tell when in that
+/// time it was typed. The pause after a lost Down is counted from the latest moment, and an Enter
+/// from the earliest.
+#[test]
+fn a_pause_that_the_reader_cannot_vouch_for_approves_nothing() {
+    for (down, enter, end) in [
+        ((0, 1000), (PAUSED + 500, PAUSED + 500), End::Asks),
+        ((0, 0), (PAUSED - 500, PAUSED + 500), End::Asks),
+        ((0, 1000), (PAUSED + 1000, PAUSED + 1000), End::Approved),
+    ] {
+        let mut boot = Boot::default();
+        let mut asked = ask(Prompt::Permission, &mut boot);
+        let scene = &mut asked.scene;
+        for ((from, by), key) in [(down, "x"), (enter, "\r")] {
+            let (from, by) = (scene.at(from), scene.at(by));
+            scene.keyboard.read_between(key, from, by);
+            scene.settle();
+        }
+        assert_eq!(asked.end(), end, "{down:?} {enter:?}");
     }
 }

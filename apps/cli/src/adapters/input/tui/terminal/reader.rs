@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex};
 
 use super::super::keys::is_interrupt;
-use super::reading::{Read, Reader, Received};
+use super::reading::{Arrival, Read, Reader, Received};
 
 #[cfg(not(windows))]
 pub(super) use other::{available, spawn};
@@ -21,7 +21,7 @@ mod windows {
     use std::thread;
     use std::time::Instant;
 
-    use super::{Arc, Mutex, Reader, Received};
+    use super::{Arc, Arrival, Mutex, Reader, Received};
 
     const KEY_EVENT: u16 = 0x0001;
     const MOUSE_EVENT: u16 = 0x0002;
@@ -60,9 +60,9 @@ mod windows {
             sender: &Sender<Received>,
             frame: u64,
             prefix: usize,
-            woke: Instant,
+            came: Arrival,
         ) -> bool {
-            send_since(units, sender, frame, prefix, woke)
+            send_since(units, sender, frame, prefix, came)
                 && sender
                     .send(Received::Focus(self.key_down != 0, Instant::now()))
                     .is_ok()
@@ -121,7 +121,7 @@ mod windows {
                 key_down: i32::from(gained),
                 ..Default::default()
             };
-            assert!(record.focus(&mut units, &sender, 3, 0, Instant::now()));
+            assert!(record.focus(&mut units, &sender, 3, 0, Arrival::at(Instant::now())));
             assert!(units.is_empty());
             let text = received.try_recv();
             assert!(
@@ -135,8 +135,72 @@ mod windows {
         }
     }
 
+    /// A console that holds `keys`. While it hands over the first of them, for as long as a busy
+    /// machine takes, `next` is typed.
+    #[cfg(test)]
+    struct Busy {
+        keys: std::cell::RefCell<Vec<u16>>,
+        next: std::cell::Cell<Option<u16>>,
+        typed: std::cell::Cell<Instant>,
+    }
+
+    #[cfg(test)]
+    impl Records for Busy {
+        fn wait(&self, milliseconds: u32) -> io::Result<bool> {
+            match (self.keys.borrow().is_empty(), milliseconds) {
+                (true, INFINITE) => Err(io::ErrorKind::UnexpectedEof.into()),
+                (empty, _) => Ok(!empty),
+            }
+        }
+
+        fn count(&self) -> io::Result<usize> {
+            Ok(self.keys.borrow().len())
+        }
+
+        fn take(&self, records: &mut [InputRecord]) -> io::Result<usize> {
+            for (record, unit) in records.iter_mut().zip(self.keys.borrow_mut().drain(..)) {
+                *record = InputRecord {
+                    kind: KEY_EVENT,
+                    key_down: 1,
+                    unit,
+                    ..Default::default()
+                };
+            }
+            if let Some(unit) = self.next.take() {
+                self.typed.set(Instant::now());
+                self.keys.borrow_mut().push(unit);
+                thread::sleep(std::time::Duration::from_millis(60));
+            }
+            Ok(records.len())
+        }
+    }
+
+    /// A key typed while the batch before it is handled is dated no later than it was typed, and
+    /// not before that batch.
+    #[test]
+    fn a_key_typed_while_the_batch_before_it_is_read_is_not_dated_late() {
+        use crate::adapters::input::tui::keys::{Input, Key};
+        use crate::adapters::input::tui::terminal::{reading, Event};
+        let mut console = reading::console();
+        let started = Instant::now();
+        let busy = Busy {
+            keys: vec![u16::from(b'a')].into(),
+            next: Some(u16::from(b'b')).into(),
+            typed: started.into(),
+        };
+        read(&busy, &console.wake, &console.reader);
+        for key in ['a', 'b'] {
+            let read = console.next(None).unwrap();
+            assert_eq!(read, Some(Event::Input(Input::Key(Key::Char(key)))));
+            assert!(console.last_read >= started, "{key}");
+        }
+        let late = console.last_read.checked_duration_since(busy.typed.get());
+        assert_eq!(late.unwrap_or_default(), std::time::Duration::ZERO);
+    }
+
     const INFINITE: u32 = 0xFFFF_FFFF;
     const WAIT_OBJECT_0: u32 = 0;
+    const WAIT_TIMEOUT: u32 = 258;
 
     #[link(name = "kernel32")]
     extern "system" {
@@ -148,6 +212,44 @@ mod windows {
         ) -> i32;
         fn GetNumberOfConsoleInputEvents(console: *mut c_void, count: *mut u32) -> i32;
         fn WaitForSingleObject(handle: *mut c_void, milliseconds: u32) -> u32;
+    }
+
+    /// What the reader's loop asks of the console input.
+    trait Records {
+        /// Whether records stand unread, waiting for them for `milliseconds` at most.
+        fn wait(&self, milliseconds: u32) -> io::Result<bool>;
+        fn count(&self) -> io::Result<usize>;
+        /// Reads into `records`, and how many.
+        fn take(&self, records: &mut [InputRecord]) -> io::Result<usize>;
+    }
+
+    /// The process's console input handle.
+    struct Handle(*mut c_void);
+
+    impl Records for Handle {
+        fn wait(&self, milliseconds: u32) -> io::Result<bool> {
+            // SAFETY: the handle is the process's console input.
+            match unsafe { WaitForSingleObject(self.0, milliseconds) } {
+                WAIT_OBJECT_0 => Ok(true),
+                WAIT_TIMEOUT => Ok(false),
+                _ => Err(io::Error::last_os_error()),
+            }
+        }
+
+        fn count(&self) -> io::Result<usize> {
+            available()
+        }
+
+        fn take(&self, records: &mut [InputRecord]) -> io::Result<usize> {
+            let mut read = 0;
+            let length = records.len() as u32;
+            // SAFETY: the buffer holds `length` records and `read` is valid for writes.
+            let ok = unsafe { ReadConsoleInputW(self.0, records.as_mut_ptr(), length, &mut read) };
+            if ok == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(read as usize)
+        }
     }
 
     pub fn available() -> io::Result<usize> {
@@ -165,7 +267,7 @@ mod windows {
     pub fn spawn(sender: Sender<Received>, reader: Arc<Mutex<Reader>>) {
         let console = io::stdin().as_raw_handle() as usize;
         thread::spawn(move || {
-            read(console as *mut c_void, &sender, &reader);
+            read(&Handle(console as *mut c_void), &sender, &reader);
             let _ = sender.send(Received::Closed);
         });
     }
@@ -175,39 +277,39 @@ mod windows {
     /// made after the wait finds every key of the write, so text typed in one write is read, and
     /// drawn, at once, as on the comparator (fixtures/terminal/exit-paths.json: no command menu
     /// for '/tui fullscreen' typed in one write).
-    fn read(console: *mut c_void, sender: &Sender<Received>, reader: &Mutex<Reader>) {
+    fn read(console: &impl Records, sender: &Sender<Received>, reader: &Mutex<Reader>) {
         let mut records = [InputRecord::default(); 128];
         let mut wheel_delta = 0;
         // A high surrogate whose low half has not arrived yet.
         let mut units: Vec<u16> = Vec::new();
+        // What stands unread when the reader comes back to its wait came in since then.
+        let mut since = Instant::now();
         loop {
-            // SAFETY: `console` is the process's console input handle.
-            if unsafe { WaitForSingleObject(console, INFINITE) } != WAIT_OBJECT_0 {
+            let Ok(stood) = console.wait(0) else { return };
+            if !stood && !console.wait(INFINITE).unwrap_or(false) {
                 return;
             }
-            let woke = Instant::now();
+            let came = Arrival::found(stood.then_some(since), Instant::now());
             let mut state = reader.lock().unwrap();
-            let Ok(count) = available() else { return };
+            let counted = Instant::now();
+            let Ok(count) = console.count() else { return };
             let Some((frame, mut remaining)) = state.next_batch(count) else {
                 return;
             };
             if frame == state.frame && std::mem::take(&mut state.reset_decoder) {
                 units.clear();
             }
+            since = state.rest_since(remaining, remaining < count, came, counted);
             let mut prefix = units.len();
             while remaining > 0 {
-                let mut read = 0;
-                let length = remaining.min(records.len()) as u32;
-                // SAFETY: the buffer holds at least `length` records and `read` is valid for
-                // writes.
-                let ok =
-                    unsafe { ReadConsoleInputW(console, records.as_mut_ptr(), length, &mut read) };
-                if ok == 0 || read == 0 {
-                    return;
-                }
-                remaining -= read as usize;
-                state.consumed(read as usize);
-                for record in &records[..read as usize] {
+                let length = remaining.min(records.len());
+                let read = match console.take(&mut records[..length]) {
+                    Ok(read) if read > 0 => read,
+                    _ => return,
+                };
+                remaining -= read;
+                state.consumed(read);
+                for record in &records[..read] {
                     match record.kind {
                         KEY_EVENT
                             if record.unit != 0 && (record.key_down != 0 || record.alt_up()) =>
@@ -217,14 +319,14 @@ mod windows {
                         }
                         MOUSE_EVENT => record.wheel(&mut wheel_delta, &mut units),
                         FOCUS_EVENT => {
-                            let sent = record.focus(&mut units, sender, frame, prefix, woke);
+                            let sent = record.focus(&mut units, sender, frame, prefix, came);
                             prefix = units.len();
                             if !sent {
                                 return;
                             }
                         }
                         WINDOW_BUFFER_SIZE_EVENT => {
-                            let sent = send_since(&mut units, sender, frame, prefix, woke)
+                            let sent = send_since(&mut units, sender, frame, prefix, came)
                                 && sender.send(Received::Resize).is_ok();
                             prefix = units.len();
                             if !sent {
@@ -235,7 +337,7 @@ mod windows {
                     }
                 }
             }
-            if !send_since(&mut units, sender, frame, prefix, woke) {
+            if !send_since(&mut units, sender, frame, prefix, came) {
                 return;
             }
         }
@@ -249,17 +351,17 @@ mod windows {
         frame: u64,
         prefix: usize,
     ) -> bool {
-        send_since(units, sender, frame, prefix, Instant::now())
+        send_since(units, sender, frame, prefix, Arrival::at(Instant::now()))
     }
 
-    /// Sends the complete characters of `units`, which woke the reader at `woke`, and keeps a
+    /// Sends the complete characters of `units`, which `came` to the console then, and keeps a
     /// trailing high surrogate. `false` once nobody receives.
     pub(in super::super) fn send_since(
         units: &mut Vec<u16>,
         sender: &Sender<Received>,
         frame: u64,
         prefix: usize,
-        woke: Instant,
+        came: Arrival,
     ) -> bool {
         let keep = match units.last() {
             Some(unit) if (0xD800..0xDC00).contains(unit) => units.len() - 1,
@@ -275,7 +377,7 @@ mod windows {
             .send(Received::Text(
                 frame,
                 text,
-                super::Read::new(!units.is_empty(), lone_interrupt).since(woke),
+                super::Read::new(!units.is_empty(), lone_interrupt).since(came),
             ))
             .is_ok()
     }
@@ -319,7 +421,7 @@ mod other {
     use std::thread;
     use std::time::Instant;
 
-    use super::{Arc, Mutex, Reader, Received};
+    use super::{Arc, Arrival, Mutex, Reader, Received};
 
     pub fn available() -> io::Result<usize> {
         let mut count: libc::c_int = 0;
@@ -350,15 +452,19 @@ mod other {
             events: libc::POLLIN,
             revents: 0,
         };
+        // What stands unread when the reader comes back to its wait came in since then.
+        let mut since = Instant::now();
         loop {
             // SAFETY: stdin is one valid pollfd. Wait outside the reader lock.
-            if unsafe { libc::poll(&mut stdin, 1, -1) } < 0 {
+            let stood = unsafe { libc::poll(&mut stdin, 1, 0) } > 0;
+            // SAFETY: as above.
+            if !stood && unsafe { libc::poll(&mut stdin, 1, -1) } < 0 {
                 if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
                     continue;
                 }
                 return;
             }
-            let woke = Instant::now();
+            let came = Arrival::found(stood.then_some(since), Instant::now());
             let mut state = reader.lock().unwrap();
             // The editor may have consumed the input that woke poll while
             // this thread was waiting for the reader lock.
@@ -369,6 +475,7 @@ mod other {
             let Some((frame, count)) = state.next_batch(buffer.len()) else {
                 return;
             };
+            let counted = Instant::now();
             // SAFETY: count is bounded by the buffer. Avoid stdin's read-ahead,
             // which would hide unread bytes from FIONREAD.
             let read = unsafe { libc::read(stdin.fd, buffer.as_mut_ptr().cast(), count) };
@@ -378,6 +485,8 @@ mod other {
             if read <= 0 {
                 return;
             }
+            // A read that got all it asked for can have left more.
+            since = state.rest_since(count, read as usize == count, came, counted);
             state.consumed(read as usize);
             if frame == state.frame && std::mem::take(&mut state.reset_decoder) {
                 pending.clear();
@@ -393,7 +502,7 @@ mod other {
                         std::str::from_utf8(&buffer[..read as usize])
                             .is_ok_and(super::is_interrupt),
                     )
-                    .since(woke),
+                    .since(came),
                 ))
                 .is_err()
             {

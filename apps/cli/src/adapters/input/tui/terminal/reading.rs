@@ -41,6 +41,8 @@ pub(super) struct Read {
     /// How long before `at` the console said that it holds input. On a busy machine the console
     /// answers the reader's calls late, and a frame's publication keeps the reader out meanwhile.
     pub(super) waited: Duration,
+    /// How much later than that the text can have arrived.
+    late: Duration,
     partial: bool,
     /// Check for a lone new unit before decoding. A retained prefix can
     /// produce a replacement character ahead of an interrupt.
@@ -52,20 +54,50 @@ impl Read {
         Self {
             at: Instant::now(),
             waited: Duration::ZERO,
+            late: Duration::ZERO,
             partial,
             lone_interrupt,
         }
     }
 
-    /// The read of input that woke the reader at `woke`.
-    pub(super) fn since(mut self, woke: Instant) -> Self {
-        self.waited = self.at.saturating_duration_since(woke);
+    /// The read of input that `came` to the console then.
+    pub(super) fn since(mut self, came: Arrival) -> Self {
+        self.waited = self.at.saturating_duration_since(came.from);
+        self.late = came.by.saturating_duration_since(came.from);
         self
     }
 
-    /// When the text arrived at the console, as near as the reader can tell.
+    /// When the text arrived at the console, as near as the reader can tell, and never later than
+    /// it did where the reader was at work meanwhile.
     fn arrived(&self) -> Instant {
         self.at - self.waited
+    }
+}
+
+/// When input came to the console: between two moments, which are one where it woke the reader.
+#[derive(Clone, Copy)]
+pub(super) struct Arrival {
+    from: Instant,
+    by: Instant,
+}
+
+impl Arrival {
+    /// Input that woke the reader at `woke`.
+    #[cfg(test)]
+    pub(super) fn at(woke: Instant) -> Self {
+        Self {
+            from: woke,
+            by: woke,
+        }
+    }
+
+    /// Input found at `found`, which stood there when the reader came to wait for it if that was
+    /// at work `since` the moment given.
+    pub(super) fn found(since: Option<Instant>, found: Instant) -> Self {
+        Self {
+            from: since.unwrap_or(found),
+            by: found,
+        }
     }
 }
 
@@ -75,8 +107,9 @@ impl Read {
 pub(super) struct Reader {
     pub(super) frame: u64,
     /// The records that stood unread as a frame was published, oldest first: the frame they came
-    /// under, and how many. Several frames can follow each other before a busy reader reads.
-    unread: VecDeque<(u64, usize)>,
+    /// under, how many, and since when they were counted: what follows them came in after that.
+    /// Several frames can follow each other before a busy reader reads.
+    unread: VecDeque<(u64, usize, Instant)>,
     pub(super) reset_decoder: bool,
     /// The Console is gone: its reader thread takes no more records.
     closed: bool,
@@ -90,13 +123,29 @@ impl Reader {
 
     pub(super) fn batch(&self, available: usize) -> (u64, usize) {
         match self.unread.front() {
-            Some(&(frame, count)) => (frame, available.min(count)),
+            Some(&(frame, count, _)) => (frame, available.min(count)),
             None => (self.frame, available),
         }
     }
 
+    /// Since when the input can have arrived that stands unread after a batch of `taken` records.
+    /// The batch `came` then and was counted at `counted`, and `more` than it can have stood.
+    pub(super) fn rest_since(
+        &self,
+        taken: usize,
+        more: bool,
+        came: Arrival,
+        counted: Instant,
+    ) -> Instant {
+        match self.unread.front() {
+            _ if !more => counted,
+            Some(&(_, count, published)) if taken >= count => published.max(came.from),
+            _ => came.from,
+        }
+    }
+
     pub(super) fn consumed(&mut self, mut count: usize) {
-        while let Some((_, left)) = self.unread.front_mut() {
+        while let Some((_, left, _)) = self.unread.front_mut() {
             let taken = count.min(*left);
             *left -= taken;
             count -= taken;
@@ -107,13 +156,15 @@ impl Reader {
         }
     }
 
-    /// The next frame stands from now on, with `available` records still unread.
-    fn publish(&mut self, available: usize) {
-        let known: usize = self.unread.iter().map(|(_, count)| count).sum();
+    /// The next frame stands from now on, with `available` records still unread, counted since
+    /// `counted`.
+    fn publish(&mut self, available: usize, counted: Instant) {
+        let known: usize = self.unread.iter().map(|(_, count, _)| count).sum();
         // The editor reads the same input.
         self.consumed(known.saturating_sub(available));
         if available > known {
-            self.unread.push_back((self.frame, available - known));
+            let more = available - known;
+            self.unread.push_back((self.frame, more, counted));
         }
         self.frame += 1;
     }
@@ -157,8 +208,10 @@ pub struct Console {
     pub(in super::super) input_frame: u64,
     pub(in super::super) frame: u64,
     /// When the last text arrived at the console: the time of its keys, by which two presses are
-    /// paired.
+    /// paired. Where the reader cannot tell, this is the earliest it can have been.
     pub(in super::super) last_read: Instant,
+    /// How much later it can have been. A pause after a key is counted from there.
+    pub(in super::super) read_late: Duration,
     /// When the last text was taken from the console. Input that came in while the read was held
     /// back is in it, so silence starts here.
     pub(super) taken: Instant,
@@ -213,6 +266,7 @@ impl Console {
             input_frame: 0,
             frame: 0,
             last_read: Instant::now(),
+            read_late: Duration::ZERO,
             taken: Instant::now(),
             dialog_interrupt: None,
         };
@@ -293,6 +347,7 @@ impl Console {
                         self.expire_history();
                     }
                     self.last_read = arrived;
+                    self.read_late = read.late;
                     self.taken = at;
                     if Parser::interrupts(&text) {
                         process::report_interrupt_read(arrived, read.waited);
@@ -362,7 +417,7 @@ impl Console {
                             self.history_ready = Some(ready.max(at + HISTORY_QUIET));
                             // A moving mouse types nothing.
                             if !text.starts_with("\x1b[<") {
-                                self.lost = Some(arrived);
+                                self.lost = Some(self.read_by());
                             }
                         }
                         continue;
@@ -386,7 +441,7 @@ impl Console {
                         && (frame < self.discard_before
                             || self.input_frame < screen && screen <= frame)
                     {
-                        self.lost = Some(arrived);
+                        self.lost = Some(self.read_by());
                         if self.held.is_some_and(|until| at >= until) {
                             self.parser.reset();
                         } else {
@@ -414,7 +469,7 @@ impl Console {
                             if input.cancels() || shown && input.moves() {
                                 self.inputs.push_back(input);
                             } else if input.types() {
-                                self.lost = Some(arrived);
+                                self.lost = Some(self.read_by());
                             }
                         }
                         self.parser.discard();
@@ -488,7 +543,7 @@ impl Console {
                         {
                             self.parser.reset();
                             self.held = None;
-                            self.lost = Some(self.last_read);
+                            self.lost = Some(self.read_by());
                             continue;
                         }
                         self.inputs.extend(self.parser.flush());
@@ -565,7 +620,7 @@ impl Console {
         self.discard_before = self.frame;
         let dropped = |input: &Input| input.types() && !input.cancels();
         if self.inputs.iter().any(dropped) {
-            self.lost = Some(self.last_read);
+            self.lost = Some(self.read_by());
         }
         self.inputs.retain(Input::cancels);
         self.parser.discard();
@@ -582,7 +637,8 @@ impl Console {
         reset_decoder: bool,
     ) -> io::Result<()> {
         let mut reader = self.reader.lock().unwrap();
-        reader.publish(available()?);
+        let counted = Instant::now();
+        reader.publish(available()?, counted);
         reader.reset_decoder |= reset_decoder;
         self.frame = reader.frame;
         Ok(())
@@ -597,6 +653,11 @@ impl Console {
         Ok(())
     }
 
+    /// The latest that the last key can have been typed.
+    pub fn read_by(&self) -> Instant {
+        self.last_read + self.read_late
+    }
+
     /// Whether a key typed in one go with the last one reached no screen.
     pub fn lost_in_one_go(&self) -> bool {
         self.lost.is_some_and(|at| self.last_read < at + ONE_GO)
@@ -604,7 +665,7 @@ impl Console {
 
     /// The last key was an answer that was not taken so: held down, it makes no pause.
     pub fn held_back(&mut self) {
-        let lost = (self.last_read + REPEAT).checked_sub(ONE_GO);
+        let lost = (self.read_by() + REPEAT).checked_sub(ONE_GO);
         self.lost = self.lost.max(lost);
     }
 
@@ -860,6 +921,7 @@ pub(super) fn console() -> Console {
         input_frame: 0,
         frame: 0,
         last_read: Instant::now(),
+        read_late: Duration::ZERO,
         taken: Instant::now(),
         dialog_interrupt: None,
     }
@@ -875,6 +937,24 @@ fn a_dropped_consoles_reader_takes_no_input() {
     assert_eq!(reader.lock().unwrap().next_batch(5), Some((0, 5)));
     drop(console);
     assert_eq!(reader.lock().unwrap().next_batch(5), None);
+}
+
+/// What a batch leaves unread came in after the frame that parts the two was counted, and what
+/// comes after a batch that took all came in after that was counted.
+#[cfg(test)]
+#[test]
+fn the_rest_of_a_batch_arrived_after_what_parts_them() {
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    let mut reader = Reader::default();
+    reader.publish(2, at(100));
+    let came = Arrival::at(at(50));
+    assert_eq!(reader.next_batch(3), Some((0, 2)));
+    assert_eq!(reader.rest_since(2, true, came, at(300)), at(100));
+    reader.consumed(2);
+    let came = Arrival::found(Some(at(100)), at(400));
+    assert_eq!(reader.next_batch(1), Some((1, 1)));
+    assert_eq!(reader.rest_since(1, false, came, at(500)), at(500));
 }
 
 #[cfg(test)]

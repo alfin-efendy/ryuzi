@@ -34,6 +34,8 @@ pub(super) struct Question {
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Press {
     pub read: Instant,
+    /// How much later than that it can have been typed.
+    pub late: Duration,
     pub more: bool,
 }
 
@@ -83,11 +85,11 @@ impl Prompt {
         self.drawn.is_some_and(|drawn| read < drawn)
     }
 
-    /// Whether something read at `read` came too soon, which makes the question wait anew.
-    fn refuses(&mut self, read: Instant) -> bool {
+    /// Whether something read at `read`, or up to `late` after, came too soon, which makes the question wait anew.
+    fn refuses(&mut self, read: Instant, late: Duration) -> bool {
         let refused = self.refuses_until.is_some_and(|until| read < until);
         if refused {
-            self.refuses_until = self.refuses_until.max(Some(read + self.window));
+            self.refuses_until = self.refuses_until.max(Some(read + late + self.window));
         }
         refused
     }
@@ -100,13 +102,13 @@ impl Prompt {
     /// Takes `key`; the answer once it is given: yes or no.
     pub fn key(&mut self, key: Key, press: Press) -> Option<bool> {
         match key {
-            Key::Esc if self.refuses(press.read) => self.spoil(),
+            Key::Esc if self.refuses(press.read, press.late) => self.spoil(),
             Key::Esc => return Some(false),
             Key::Enter => {
-                let refused = self.refuses(press.read);
+                let refused = self.refuses(press.read, press.late);
                 let typed = std::mem::take(&mut self.typed);
                 if std::mem::take(&mut self.spoiled) || refused {
-                    let rested = Some(press.read + AFTER_SPOILED);
+                    let rested = Some(press.read + press.late + AFTER_SPOILED);
                     self.refuses_until = self.refuses_until.max(rested);
                 } else {
                     match typed.trim().to_lowercase().as_str() {
@@ -121,7 +123,7 @@ impl Prompt {
                 self.typed.pop();
             }
             Key::Char(c) => {
-                let refused = self.refuses(press.read);
+                let refused = self.refuses(press.read, press.late);
                 if self.spoiled {
                     return None;
                 }
@@ -140,8 +142,8 @@ impl Prompt {
 
     /// Takes a paste read at `read`: it answers nothing, clears what was typed and then spoils the
     /// line.
-    pub fn paste(&mut self, read: Instant) {
-        if self.refuses(read) || !self.typed.is_empty() {
+    pub fn paste(&mut self, read: Instant, late: Duration) {
+        if self.refuses(read, late) || !self.typed.is_empty() {
             self.typed.clear();
             self.spoil();
         }
@@ -206,7 +208,11 @@ mod tests {
     }
 
     fn press(read: Instant) -> Press {
-        Press { read, more: false }
+        Press {
+            read,
+            late: Duration::ZERO,
+            more: false,
+        }
     }
 
     /// The lines below the two answers.
@@ -282,7 +288,7 @@ mod tests {
     fn a_paste_clears_the_typed_answer_and_answers_nothing() {
         let (mut prompt, at) = asked();
         prompt.key(Key::Char('y'), press(at));
-        prompt.paste(at);
+        prompt.paste(at, Duration::ZERO);
         assert_eq!(below(&prompt), ["Enter y/n:"]);
         for key in [Key::Char('n'), Key::Char('o')] {
             prompt.key(key, press(at));
@@ -296,14 +302,14 @@ mod tests {
 
         // On an empty line it leaves nothing behind.
         let (mut prompt, at) = asked();
-        prompt.paste(at);
+        prompt.paste(at, Duration::ZERO);
         assert_eq!(below(&prompt), ["Enter y/n:"]);
         prompt.key(Key::Char('n'), press(at));
         assert_eq!(prompt.key(Key::Enter, press(at)), Some(false));
         // Esc declines after a paste.
         let (mut prompt, at) = asked();
         prompt.key(Key::Char('y'), press(at));
-        prompt.paste(at);
+        prompt.paste(at, Duration::ZERO);
         assert_eq!(prompt.key(Key::Esc, press(at)), Some(false));
     }
 
@@ -315,7 +321,13 @@ mod tests {
             let count = text.chars().count();
             for (index, c) in text.chars().enumerate() {
                 let more = index + 1 < count;
-                prompt.key(Key::Char(c), Press { read, more });
+                prompt.key(
+                    Key::Char(c),
+                    Press {
+                        more,
+                        ..press(read)
+                    },
+                );
             }
         };
         let (mut prompt, at) = asked();
@@ -372,7 +384,7 @@ mod tests {
 
             // A paste that comes too soon spoils an empty line too.
             let mut prompt = Prompt::drawn(drawn, window);
-            prompt.paste(before(1).read);
+            prompt.paste(before(1).read, Duration::ZERO);
             prompt.key(Key::Char('y'), at);
             assert_eq!(prompt.key(Key::Enter, at), None);
         }
