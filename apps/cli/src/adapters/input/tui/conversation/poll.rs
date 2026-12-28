@@ -24,7 +24,7 @@ impl Conversation {
                     let (_, records) = self.mcp_startup.take().unwrap();
                     self.started_servers = client.started_servers();
                     let notices = servers_started(&mut shared, client, notices, &records);
-                    self.mcp = McpTool::inventory(shared.servers(), &shared.places());
+                    self.mcp = McpTool::inventory(&shared.servers(), &shared.places());
                     transcript.extend(notices.into_iter().map(|notice| {
                         Entry::Notice(web_permission_text(&notice, false).into_owned())
                     }));

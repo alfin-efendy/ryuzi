@@ -3,6 +3,7 @@
 //! permission settings; and the tool servers it starts.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde_json::{Map, Value};
 
@@ -14,6 +15,7 @@ use crate::application::assembly::{
 };
 use crate::application::hooks::PromptHooks;
 use crate::application::tools::mcp::Mcp;
+use crate::application::tools::mcp_clients::StartServer;
 use crate::application::tools::{web_search, Attachments};
 use crate::domain::agent::Agent;
 use crate::domain::context::{Context, Instruction, SystemOptions};
@@ -126,6 +128,14 @@ impl ToolServers for Servers<'_> {
             &mut notices,
         );
         Some((Box::new(client), notices))
+    }
+
+    fn own(&self, entrypoint: Entrypoint, workspace: &Path) -> StartServer {
+        let workspace = workspace.to_owned();
+        Arc::new(move |name, entry| {
+            let client = mcp::Client::own(name, entry, &workspace, entrypoint.name())?;
+            Some(Box::new(client))
+        })
     }
 }
 

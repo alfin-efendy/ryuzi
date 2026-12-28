@@ -2222,7 +2222,7 @@ impl Chat {
             judgement,
             shell: actions.has_shell(),
             mcp_needs_auth: if print {
-                actions.mcp_needs_auth().to_vec()
+                actions.mcp_needs_auth()
             } else {
                 Vec::new()
             },
