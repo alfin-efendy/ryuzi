@@ -159,7 +159,9 @@ fn plan_questions() {
         } else {
             "DONE"
         };
-        steps.push(wait_for("done", done));
+        // The footer is back, or the reply is drawn, before the Turn ends: until then the call's
+        // row is that of a running one.
+        steps.extend([wait_for("answered", done), wait_gone("done", TURN_RUNS)]);
         steps.extend(exit_by_ctrl_c_twice());
         let argv = entry["argv"].strings();
         let cap = probe.launch_with(
@@ -916,7 +918,10 @@ fn plan_dialog_no_auto() {
             text("prompt", "Plan the marker."),
             keys("submit", &["Enter"]),
             wait_for("dialog", "Would you like to proceed?"),
-            keys("arrows", &["Down", "Down", "Down", "Up", "Up", "Up"]),
+            acting(keys("focus3", &["Down", "Down", "Down"])),
+            wait_for("focus3", "❯ 3. Tell Ryuzi what to change"),
+            acting(keys("arrows", &["Up", "Up", "Up"])),
+            wait_for("arrows", "❯ 1. Yes, auto-accept edits"),
             keys("approve", &["Enter"]),
             wait_for("reply", "Coding done."),
             wait_gone("done", TURN_RUNS),
@@ -1017,7 +1022,8 @@ fn plan_dialog_no_auto() {
             wait_for("dialog", "Would you like to proceed?"),
         ];
         if !nav.is_empty() {
-            steps.push(keys("nav", nav));
+            steps.push(acting(keys("nav", nav)));
+            steps.push(wait_for("nav", "❯ 2. Yes, manually approve edits"));
         }
         steps.push(keys("shifttab", &["Shift+Tab"]));
         steps.push(wait_for("reply", "Coding done."));
@@ -1083,7 +1089,8 @@ fn plan_dialog_no_auto() {
             keys("submit", &["Enter"]),
             wait_for("dialog", "Would you like to proceed?"),
             keys("down", &["Down", "Down"]),
-            text("typed", "Add a test step."),
+            acting(text("typed", "Add a test step.")),
+            wait_for("typed", "❯ 3. Add a test step."),
             keys("shifttab", &["Shift+Tab"]),
             wait_for("reply", "Coding done."),
             wait_gone("done", TURN_RUNS),
@@ -1157,10 +1164,15 @@ fn plan_dialog_no_auto() {
             text("prompt", "Plan the marker."),
             keys("submit", &["Enter"]),
             wait_for("dialog", "Would you like to proceed?"),
-            keys("pd1", &["PageDown"]),
-            keys("pd2", &["PageDown"]),
-            keys("pu1", &["PageUp"]),
-            keys("down", &["Down"]),
+            // Each row is one that the screen before it does not show.
+            acting(keys("pd1", &["PageDown"])),
+            wait_for("pd1", " 34. Step 34 of"),
+            acting(keys("pd2", &["PageDown"])),
+            wait_for("pd2", " 48. Step 48 of"),
+            acting(keys("pu1", &["PageUp"])),
+            wait_for("pu1", " 7. Step 7 of"),
+            acting(keys("down", &["Down"])),
+            wait_for("down", "❯ 2. Yes, manually approve edits"),
             keys("approve", &["Enter"]),
             wait_for("reply", "Coding done."),
             wait_gone("done", TURN_RUNS),
