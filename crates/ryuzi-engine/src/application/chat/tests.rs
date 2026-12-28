@@ -507,6 +507,7 @@ fn the_scenario_routes_three_prompts_and_transfers_history_once_confirmed() {
         Choice::Confirm(crate::domain::session::Consent {
             target: target.clone(),
             messages,
+            reports: false,
         })
     };
     assert_eq!(f.chat.choose("openai::openai-default"), Ok(consent(4)));
@@ -599,6 +600,7 @@ fn a_switch_during_the_first_turn_waits_for_its_end_and_then_asks_for_consent() 
         Ok(Choice::Confirm(crate::domain::session::Consent {
             target: target.clone(),
             messages: 2,
+            reports: false,
         }))
     );
     assert_eq!(f.chat.confirm(), Some(target));

@@ -215,6 +215,27 @@ fn a_yes_for_sub_agents_is_none_for_the_conversation() {
     ));
 }
 
+/// A Combo is asked about for the Providers alone that an emptied conversation is not on, and
+/// only while agents have something to report.
+#[test]
+fn a_combo_names_the_providers_that_reports_would_go_to() {
+    let mut two = two(true);
+    two.chat.finish("An answer.");
+    two.chat.restore(Vec::new());
+    let combo = |providers: &[&str]| {
+        let target = |provider: &&str| json!({"provider": provider, "account": "a", "model": "m"});
+        let targets: Vec<_> = providers.iter().map(target).collect();
+        let settings = json!({"combos": {"team": {"strategy": "priority", "targets": targets}}});
+        let mut combos = crate::application::combo::parse_combos(&settings).unwrap();
+        combos.remove("team").unwrap()
+    };
+    let team = combo(&["home", "away", "other"]);
+    assert_eq!(two.chat.combo_reports_to(&team), [""; 0]);
+    two.chat.expect_reports(true);
+    assert_eq!(two.chat.combo_reports_to(&team), ["Away", "Other"]);
+    assert_eq!(two.chat.combo_reports_to(&combo(&["home"])), [""; 0]);
+}
+
 /// Several sub-agents that wait for one Provider share a question. A no refuses them all, with a
 /// reason that names the Provider; a yes holds from then on.
 #[test]

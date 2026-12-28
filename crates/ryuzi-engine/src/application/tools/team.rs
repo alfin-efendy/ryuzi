@@ -799,6 +799,14 @@ impl Team {
         !roster.lead.is_empty() || !roster.due.is_empty() && !roster.members.is_empty()
     }
 
+    /// Whether a teammate is at work or has something to begin on, or mail waits for the lead.
+    pub(super) fn works(&self) -> bool {
+        let at_work = |member: &Member| {
+            !(member.shown.idle && member.inbox.is_empty() && member.typed.is_empty())
+        };
+        self.has_mail() || self.lock().members.iter().any(at_work)
+    }
+
     /// The prompt that carries what the lead can be told now, each message once and in the order
     /// it comes in the comparator, where taking an approval adds the notice that the teammate has
     /// shut down (chunk-7efwbsvy.js `uBn`): that notice before the mail that came since.

@@ -2193,6 +2193,8 @@ pub struct Chat {
     /// The Session's sub-agents on other Providers; another Session starts with none.
     elsewhere: Elsewhere,
     accounts: Accounts,
+    /// [`Chat::expect_reports`].
+    reports: bool,
 }
 
 impl Chat {
@@ -2217,7 +2219,23 @@ impl Chat {
             context: Arc::default(),
             removed_images: RemovedImages::default(),
             elsewhere: Elsewhere::default(),
+            reports: false,
         }
+    }
+
+    /// Whether agents that work for the Session have something to report yet. It goes where the
+    /// conversation goes, so with `reports` an empty Session changes its Provider by consent
+    /// alone, as one with history does (ADR 0100). A Client that can ask says so before each
+    /// [`Chat::choose`], [`Chat::select_combo`] and login.
+    pub fn expect_reports(&mut self, reports: bool) {
+        self.reports = reports;
+    }
+
+    /// [`Chat::expect_reports`], or the stop of a workflow run waits to be told with the next
+    /// prompt.
+    fn has_reports(&self) -> bool {
+        let stops = |note| tools::workflow::tells_of_stop(note);
+        self.reports || self.session.notes().iter().any(stops)
     }
 
     /// A Provider-owned helper override already resolved by the launch adapter (ADR 0042).
@@ -2574,11 +2592,11 @@ impl Chat {
                 name: name.clone(),
                 reason,
             })?;
-        let login = self.session.login(
-            provider,
-            catalog.models.as_deref(),
-            catalog.default.as_deref(),
-        );
+        // What agents still report needs consent before a Provider gets it: no Default Model then.
+        let default = catalog.default.as_deref().filter(|_| !self.has_reports());
+        let login = self
+            .session
+            .login(provider, catalog.models.as_deref(), default);
         self.subscriptions.retain(|(id, _)| id != provider);
         if credential.authorization.is_some() {
             self.subscriptions
@@ -2996,7 +3014,8 @@ impl Chat {
     /// An explicit selection from the shell, which can ask for consent.
     pub fn choose(&mut self, selected: &str) -> Result<Choice, Unresolved> {
         let model = self.resolve(selected)?;
-        let choice = self.session.choose_recipient(model, self.combo.is_some());
+        let reports = self.has_reports();
+        let choice = (self.session).choose_recipient(model, self.combo.is_some(), reports);
         if matches!(choice, Choice::Selected(_)) {
             self.combo = None;
         }

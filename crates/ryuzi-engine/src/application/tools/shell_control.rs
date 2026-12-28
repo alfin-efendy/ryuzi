@@ -337,6 +337,24 @@ impl<E: Effects> Actions<E> {
             || (self.agents.observing.as_ref()).is_some_and(|observing| observing.has_main_report())
     }
 
+    /// Whether an agent that works for the conversation, a workflow's included, is still at work or
+    /// left something the conversation is still to be told. All of that goes where the
+    /// conversation goes (ADR 0100). A background command is no agent.
+    pub fn awaits_agents(&mut self) -> bool {
+        self.take_arrivals();
+        let agents = &self.agents;
+        let runs = |agent: &messaging::Listed| agent.status == messaging::Status::Running;
+        let told = |told| matches!(told, Told::Report | Told::Message);
+        self.awaits_agent_turn()
+            || self.taken.iter().any(|taken| told(taken.told))
+            || self.workflows.running()
+            || !(agents.active.is_empty() && agents.queued.is_empty() && agents.resumed.is_empty())
+            || agents.has_lent()
+            || agents.known.sub_agents().iter().any(runs)
+            || agents.team.works()
+            || (agents.observing.as_ref()).is_some_and(|observing| observing.watches_main())
+    }
+
     /// Whether a workflow runs, or ended with the Turn its notification starts still to run: a
     /// Turn that ends meanwhile holds its result until that Turn's, as a sub-agent still running
     /// does (workflow-inline-print.json, wf-quick and wf-args: the first result comes after the
