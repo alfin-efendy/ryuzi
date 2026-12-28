@@ -87,6 +87,9 @@ pub struct Judgement {
     /// The mode an observer goes beyond nowhere, however much the Session's allows
     /// ([`Judgement::hold_mode`]).
     pub(super) held_to: Option<Mode>,
+    /// Whether this observer's type names dontAsk: no mode of its own, but nobody is asked for it
+    /// while the Session plans and what it is held to allows more.
+    pub(super) silent_observer: bool,
     /// Whether nobody is asked about this sub-agent's calls, though its mode asks: it plans with
     /// the Session, and one of those definitions, or what it is held to, names dontAsk.
     pub(super) asks_nobody: bool,
@@ -834,6 +837,7 @@ impl<E: Effects> Actions<E> {
                 clamp: None,
                 declared_modes: Vec::new(),
                 held_to: None,
+                silent_observer: false,
                 asks_nobody: false,
                 foreground_child: false,
                 teammate: None,
