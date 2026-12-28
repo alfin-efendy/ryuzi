@@ -633,12 +633,8 @@ impl Runner {
                 return Ok(false);
             }
             // The last press can still be answered: another would come on top of its answer.
-            let pending = Duration::from_millis(UNREAD_MS);
-            if self.unread()
-                && self
-                    .last_input
-                    .is_some_and(|input| input.elapsed() < pending)
-            {
+            let pressed = self.last_input.unwrap_or(begin);
+            if self.unread() && pressed.elapsed() < Duration::from_millis(UNREAD_MS) {
                 continue;
             }
             if let Some(keys) = again.get("keys").and_then(Value::as_array) {
@@ -1509,7 +1505,7 @@ mod tests {
         let line = |line: &str| format!("[IO.File]::AppendAllText('{path}', \"{line}`n\");");
         // The first key is read 1.5 s late, then the ones that came until then are counted.
         let answer = format!(
-            "{}{}Start-Sleep -Milliseconds 1500;$n=0;\
+            "{}{}[Console]::Write(' go');Start-Sleep -Milliseconds 1500;$n=0;\
              while([Console]::KeyAvailable){{$null=[Console]::ReadKey($true);$n++}};\
              {}{}[Console]::Write(\" taken $n\")",
             line("1 read 1 1"),
@@ -1518,6 +1514,7 @@ mod tests {
             line("1 done 2")
         );
         let steps = [
+            serde_json::json!({ "label": "go", "waitFor": "go", "timeoutMs": 5000 }),
             serde_json::json!({ "label": "key", "keys": ["a"], "settle": false }),
             serde_json::json!({
                 "label": "wait", "waitFor": "taken", "timeoutMs": 5000,
@@ -1530,7 +1527,7 @@ mod tests {
         let _ = std::fs::remove_file(&log);
         assert_eq!(
             screen_after("late", &answer, settle, &steps),
-            "ready taken 1"
+            "ready go taken 1"
         );
         let _ = std::fs::remove_file(&log);
     }
