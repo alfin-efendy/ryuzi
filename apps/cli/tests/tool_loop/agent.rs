@@ -2061,8 +2061,8 @@ fn parent_ask() {
 }
 
 /// An agent without a list has the tools of the Session's servers as its other tools
-/// (fixtures/background/agent-mcp-servers-print.json, session-all). An entry of a list that names
-/// one gives nothing (ADR 0066), where the comparator's agent has the tool (session-listed).
+/// (fixtures/background/agent-mcp-servers-print.json, session-all), and an entry of a list that
+/// names one gives it (session-listed).
 #[test]
 fn parent_server() {
     for fields in ["tools: Read, mcp__peer__echo", ""] {
@@ -2087,7 +2087,7 @@ fn parent_server() {
         assert!(offered[0].iter().any(|name| name == "mcp__peer__echo"));
         match fields {
             "" => assert!(offered[1].iter().any(|name| name == "mcp__peer__echo")),
-            _ => assert_eq!(offered[1], ["Read"]),
+            _ => assert_eq!(offered[1], ["Read", "mcp__peer__echo"]),
         }
     }
 }

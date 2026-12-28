@@ -312,6 +312,13 @@ impl Judgement {
             .map(|tool| tool.server)
     }
 
+    /// The name of the server that has the tool `name`.
+    pub(super) fn server_of(&self, name: &str) -> Option<&'static str> {
+        self.mcp_server(name).map(|server| match server {
+            McpServer::Unique(owner) | McpServer::Ambiguous(owner) => owner,
+        })
+    }
+
     /// Whether the server of the tool `name` says that it only reads. A tool without the hint
     /// counts as one that writes.
     pub(super) fn mcp_only_reads(&self, name: &str) -> bool {

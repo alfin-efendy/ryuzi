@@ -2310,15 +2310,22 @@ fn find_under<'a>(
     }
 }
 
-/// The tools a declared list gives a sub-agent, in declared order and each once: the entries
-/// whose tool name, rule content aside, is one of `inventory`, the tools a sub-agent of this
-/// Session can have.
-fn resolve(declared: &[String], inventory: &[&'static str]) -> Vec<&'static str> {
+/// The tools a declared list gives the conversation `child`, in declared order and each once: of
+/// `inventory`, the tools it can have, those that an entry names, rule content aside, or whose
+/// server it names as a whole (agent-mcp-servers-print.json, session-listed, session-listed-server
+/// and session-listed-star).
+fn resolve(
+    child: &super::Judgement,
+    declared: &[String],
+    inventory: &[&'static str],
+) -> Vec<&'static str> {
     let mut tools = Vec::new();
     for entry in declared {
         let name = tool_name(entry);
-        if let Some(tool) = inventory.iter().find(|tool| **tool == name) {
-            if !tools.contains(tool) {
+        let server = whole_server(name);
+        for tool in inventory {
+            let given = *tool == name || server.is_some() && child.server_of(tool) == server;
+            if given && !tools.contains(tool) {
                 tools.push(*tool);
             }
         }
@@ -2326,17 +2333,51 @@ fn resolve(declared: &[String], inventory: &[&'static str]) -> Vec<&'static str>
     tools
 }
 
+/// The server that the list entry `name` names as a whole, by its name or by its star. A name
+/// that holds `__` is one tool's, so that a server whose name holds it takes the star.
+fn whole_server(name: &str) -> Option<&str> {
+    let rest = name.strip_prefix("mcp__")?;
+    let server = match rest.strip_suffix("__*") {
+        Some(server) => server,
+        None if rest.contains("__") => return None,
+        None => rest,
+    };
+    (!server.is_empty() && !server.contains('*')).then_some(server)
+}
+
+/// Whether the `disallowedTools` entry `denial`, one without rule content, names `tool` of a
+/// `tools` list: by the same name, or by the whole of the server it is of or names (ADR 0094).
+fn denial_names(child: &super::Judgement, denial: &str, tool: &str) -> bool {
+    let server = || {
+        let written = || tool.strip_prefix("mcp__")?.split_once("__");
+        (child.server_of(tool))
+            .or_else(|| whole_server(tool))
+            .or_else(|| written().map(|(server, _)| server))
+    };
+    denial == tool
+        || match whole_server(denial) {
+            Some(denied) => server() == Some(denied),
+            None => ["mcp__*", "mcp__*__*"].contains(&denial) && server().is_some(),
+        }
+}
+
 /// The refusal of `agent`, whose tools list came to nothing for `entries`. One whose tool is in
-/// `pool`, the tools before its denials, was taken by a rule with content.
+/// `pool`, the tools before its denials, was taken by a rule with content, or by a pattern over a
+/// server's tools. One that names a whole server is understood, though the server gives nothing.
 fn zero_tools(agent: &Agent, entries: &[String], pool: &[&str]) -> String {
-    let (unavailable, unrecognized): (Vec<_>, Vec<_>) =
-        entries.iter().map(String::as_str).partition(|entry| {
-            let name = tool_name(entry);
-            name == SPEC.name || agent.disallows(name) && pool.contains(&name)
-        });
+    let entries = entries.iter().map(String::as_str);
+    let (unavailable, left): (Vec<_>, Vec<_>) = entries.partition(|entry| {
+        let name = tool_name(entry);
+        let denied = agent.disallows(name) || name.starts_with("mcp__");
+        name == SPEC.name || denied && pool.contains(&name)
+    });
+    let (empty, unrecognized): (Vec<_>, Vec<_>) = left
+        .into_iter()
+        .partition(|entry| whole_server(tool_name(entry)).is_some());
     let reasons = [
         ("unrecognized", unrecognized),
         ("not available to subagents", unavailable),
+        ("tool servers without a tool here", empty),
     ]
     .into_iter()
     .filter(|(_, entries)| !entries.is_empty())
@@ -2374,10 +2415,8 @@ fn restrict(child: &mut super::Judgement, file: &Agent, shell: bool) -> Result<(
             let child_agent =
                 |name: &&str| *name == SPEC.name && matches!(child.agents, Scope::Child(_));
             let mut inventory = tools(child);
-            // Neither does an entry for a server's tool (ADR 0066), which gives it in the
-            // comparator (agent-mcp-servers-print.json, session-listed).
-            inventory.retain(|name| !child_agent(name) && !name.starts_with("mcp__"));
-            child.agent_tools = Some(resolve(declared, &inventory));
+            inventory.retain(|name| !child_agent(name));
+            child.agent_tools = Some(resolve(child, declared, &inventory));
             declared
         }
     };
@@ -2387,7 +2426,7 @@ fn restrict(child: &mut super::Judgement, file: &Agent, shell: bool) -> Result<(
             let tool = parsed_entry(entry).0.trim();
             (file.disallowed_tools.iter()).any(|denial| {
                 let (name, content) = parsed_entry(denial);
-                content.is_none() && name.trim() == tool
+                content.is_none() && denial_names(child, name.trim(), tool)
             })
         };
         let kept = declared.iter().filter(|entry| !named(entry));
@@ -2805,6 +2844,12 @@ fn prepare<E: Effects>(
     }
     let mut child = actions.judged().clone();
     child.agents = Scope::Child(Vec::new());
+    // What a definition leaves the conversation that starts it is that conversation's alone
+    // (agent-mcp-servers-print.json, session-main-listed and session-nested-disallowed). The
+    // person's rules and `--disallowedTools` are in the policy, which it keeps.
+    child.agent_tools = None;
+    child.agent_exclusions.clear();
+    child.server_exclusions.clear();
     // A sub-agent loads for itself what the conversation that starts it has loaded
     // (agent-mcp-servers-print.json, session-loaded), SendMessage too
     // (list-agents-and-send-message-120x40.json, expected.requests.tools).

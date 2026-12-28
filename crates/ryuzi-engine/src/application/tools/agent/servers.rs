@@ -194,7 +194,7 @@ mod tests {
     use super::super::{Answer, Content, Tools};
     use super::*;
     use crate::domain::agent::agent;
-    use crate::domain::permission::{DeclaredMode, Mode, Policy, Rule, Source};
+    use crate::domain::permission::{DeclaredMode, Kind, Mode, Policy, Rule, Source};
     use crate::domain::session::Entrypoint;
     use serde_json::json;
     use std::slice;
@@ -262,6 +262,29 @@ mod tests {
 
         fn take_added(&mut self) -> Vec<String> {
             std::mem::take(&mut self.added)
+        }
+    }
+
+    /// Two servers, `a` with the tools `x` and `y` and `a__b` with `z`.
+    struct Two([Server; 2]);
+
+    fn two() -> Two {
+        Two(
+            [("a", &["x", "y"][..]), ("a__b", &["z"])].map(|(name, tools)| {
+                let mut server = fake(name, "dynamic", &Log::default()).server.clone();
+                server.tools = tools.iter().map(|name| tool(name)).collect();
+                server
+            }),
+        )
+    }
+
+    impl Mcp for Two {
+        fn servers(&self) -> &[Server] {
+            &self.0
+        }
+
+        fn call(&mut self, _: &str, _: &str, _: &ToolUse) -> Result<CallResult, String> {
+            Err("No call.".into())
         }
     }
 
@@ -476,6 +499,132 @@ mod tests {
             let log = log.lock().unwrap();
             let called = log.iter().any(|line| line == "call probe echo");
             assert_eq!(called, reads, "{what}: {log:?}");
+        }
+    }
+
+    /// Of a server's tools a list gives what its entries name: one of them, or all by the server's
+    /// name or its star (session-listed, session-listed-server and session-listed-star). A server
+    /// whose name goes on after another's keeps its own; so does one whose name holds `__`, which
+    /// only its star names (read from chunk-4zpg8dzx.js, `sW`).
+    #[test]
+    fn an_entry_of_a_list_gives_the_tools_of_the_server_it_names() {
+        for client in [Entrypoint::Print, Entrypoint::Shell] {
+            for (list, given) in [
+                (&["mcp__a__x", "Read"][..], &["mcp__a__x", "Read"][..]),
+                (&["mcp__a"], &["mcp__a__x", "mcp__a__y"]),
+                (&["mcp__a__*"], &["mcp__a__x", "mcp__a__y"]),
+                (
+                    &["mcp__a__y", "Read", "mcp__a"],
+                    &["mcp__a__y", "Read", "mcp__a__x"],
+                ),
+                (&["Read", "mcp__a__b"], &["Read"]),
+                (&["mcp__a__b__*"], &["mcp__a__b__z"]),
+                (&["mcp__a__b__z"], &["mcp__a__b__z"]),
+                (
+                    &["Read", "mcp__*", "mcp__", "mcp__a__x*", "mcp__c"],
+                    &["Read"],
+                ),
+            ] {
+                let mut memory = Memory::default();
+                let mut agent = agent("keeper", "Described");
+                agent.tools = Tools::Only(list.iter().map(|tool| (*tool).to_owned()).collect());
+                let mut actions = session(client, &mut memory, agent, &Log::default());
+                actions.set_mcp(two());
+                let (requests, _) = turn(&mut actions, vec![vec![launch()], done(), done()]);
+                assert_eq!(requests[0].0[..], given[..], "{client:?} {list:?}");
+            }
+        }
+    }
+
+    /// A type runs without tools when its denials name each entry of its list, a server's by the
+    /// tool or by the whole server; an entry left over refuses the launch, and the refusal names it
+    /// (ADR 0094; read from chunk-4zpg8dzx.js, `WBt` and `sW`).
+    #[test]
+    fn an_entry_of_a_list_gives_the_tools_or_the_reason_that_none_is_left() {
+        for client in [Entrypoint::Print, Entrypoint::Shell] {
+            for (listed, disallowed, reason) in [
+                ("mcp__a__x", "mcp__a__x", None),
+                ("mcp__a__x", "mcp__a", None),
+                ("mcp__a", "mcp__a__*", None),
+                ("mcp__a__x", "mcp__*", None),
+                ("mcp__a__b__z", "mcp__a__b__*", None),
+                ("mcp__gone__x", "mcp__gone", None),
+                (
+                    "mcp__a__x",
+                    "mcp__a__x*",
+                    Some("not available to subagents [mcp__a__x]"),
+                ),
+                (
+                    "mcp__gone",
+                    "Read",
+                    Some("tool servers without a tool here [mcp__gone]"),
+                ),
+                ("mcp__gone__x", "Read", Some("unrecognized [mcp__gone__x]")),
+            ] {
+                let what = format!("{client:?} {listed} {disallowed}");
+                let mut memory = Memory::default();
+                let mut agent = agent("keeper", "Described");
+                agent.tools = Tools::Only(vec![listed.into()]);
+                agent.disallowed_tools = vec![disallowed.into()];
+                let mut actions = session(client, &mut memory, agent, &Log::default());
+                actions.set_mcp(two());
+                let mut replies = vec![vec![launch()], done()];
+                replies.extend(reason.is_none().then(done));
+                let (requests, messages) = turn(&mut actions, replies);
+                match reason {
+                    None => assert_eq!(requests[0].0, [""; 0], "{what}"),
+                    Some(reason) => {
+                        assert!(requests.is_empty(), "{what}");
+                        let refusal = results(&messages)[0];
+                        assert!(refusal.contains(reason), "{what}: {refusal}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// What a definition leaves a conversation, by its list or by what it disallows, is not
+    /// handed on: a sub-agent has the Session's tools, those of the servers included
+    /// (session-main-listed and session-nested-disallowed). A deny rule of the person holds.
+    #[test]
+    fn a_definitions_limits_are_not_handed_to_the_sub_agents_it_starts() {
+        for client in [Entrypoint::Print, Entrypoint::Shell] {
+            for listed in [true, false] {
+                for denied in [false, true] {
+                    let what = format!("{client:?} {listed} {denied}");
+                    let log = Log::default();
+                    let mut memory = Memory::default();
+                    let mut lead = agent("lead", "Described");
+                    match listed {
+                        true => lead.tools = Tools::Only(vec!["Agent".into(), "Read".into()]),
+                        false => lead.disallowed_tools = vec!["Write".into(), "mcp__probe".into()],
+                    }
+                    let mut actions = session(client, &mut memory, lead, &log)
+                        .with_tool_search(|_| Some("false".to_owned()));
+                    actions.set_mcp(fake("probe", "dynamic", &log));
+                    if denied {
+                        for rule in ["Write", "mcp__probe"] {
+                            let rule = Rule::parse(rule).unwrap();
+                            let mut judged = actions.judged();
+                            judged.policy.add(Kind::Deny, rule, Source::Project);
+                        }
+                    }
+                    actions.run_as(&mut Default::default(), "lead").unwrap();
+                    let main: Vec<_> = actions.offered().iter().map(|tool| tool.name).collect();
+                    assert!(!main.contains(&"Write"), "{what}");
+                    let input = json!({"description": "Work", "prompt": "Look.",
+                        "subagent_type": "general-purpose", "run_in_background": false});
+                    let launch = uses(call("a", "Agent", &input.to_string()));
+                    let (requests, _) = turn(&mut actions, vec![launch, done(), done()]);
+                    let tools = &requests[0].0;
+                    for tool in ["Write", "mcp__probe__echo"] {
+                        assert_eq!(tools.contains(&tool), !denied, "{what} {tool}: {tools:?}");
+                    }
+                    assert!(tools.contains(&"Edit"), "{what}: {tools:?}");
+                    let after: Vec<_> = actions.offered().iter().map(|tool| tool.name).collect();
+                    assert_eq!(after, main, "{what}: the main conversation keeps its own");
+                }
+            }
         }
     }
 
