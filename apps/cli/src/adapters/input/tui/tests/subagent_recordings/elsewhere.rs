@@ -111,6 +111,14 @@ fn types_of<'a>(
     (shell, record, second)
 }
 
+/// A shell whose question no frame has shown yet, and the Provider that it asks about.
+pub(in super::super) fn undrawn(boot: &mut Boot) -> (Shell<'_>, Arc<Recording>) {
+    let (mut shell, _record, second) = two_providers(boot);
+    shell.enter("Start it.");
+    shell.take_until(|shell| shell.conversation.asking());
+    (shell, second)
+}
+
 /// Waits for the question, and until it has stood for the moment after which it takes a key.
 pub(super) fn asked(shell: &mut Shell<'_>) {
     shell.wait(|shell| shell.conversation.asking());
@@ -279,6 +287,26 @@ fn a_key_read_as_the_question_opens_is_dropped() {
     let told = result(follow_up(&requests, "toolu_away"), "toolu_away");
     assert!(told.contains("The user chose not to send"), "{told}");
     assert!(second.requests().is_empty());
+}
+
+/// An arrow that came too early turned nothing: the focus is not where the person put it, and an
+/// Enter in one go with that arrow sends nothing. One after a pause does.
+#[test]
+fn an_enter_in_one_go_with_a_dropped_arrow_sends_nothing() {
+    let mut boot = Boot::default();
+    let (mut shell, second) = undrawn(&mut boot);
+    let shown = Instant::now();
+    shell.conversation.drawn_at(1, shown);
+    let mut press = |ms: u64, key: Key| {
+        let at = shown + Duration::from_millis(ms);
+        shell.input(Input::Key(key), at, WIDTH, HEIGHT);
+        shell.conversation.asking()
+    };
+    for (ms, key) in [(299, Key::Up), (700, Key::Down), (900, Key::Enter)] {
+        assert!(press(ms, key), "{key:?} answered");
+    }
+    assert!(!press(2500, Key::Enter));
+    shell.wait(|_| second.requests().len() == 1);
 }
 
 /// The question counts its wait from the last key read anywhere: it does not open as the key that

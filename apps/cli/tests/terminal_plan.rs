@@ -25,11 +25,13 @@ fn footer(text: &str) -> &str {
     text.trim_end_matches("{agentsSuffix}")
 }
 
-// The dialog stays open until we answer. Let it settle first, then capture the
-// marked tool row immediately, before another settle can hide the mark again.
-fn wait_for_decision(label: &str, dialog: &str, marked_tool: &str) -> [Step; 2] {
+// The dialog stays open until we answer. A key is for it only once its first frame is published,
+// which can take a loaded machine longer than a settle. The tool's mark blinks: gone and back, it
+// is on a later frame. Capture that frame immediately, before another settle can hide the mark.
+fn wait_for_decision(label: &str, dialog: &str, marked_tool: &str) -> [Step; 3] {
     [
         wait_for(&format!("{label}-dialog"), dialog),
+        quick(wait_gone(&format!("{label}-blink"), marked_tool)),
         quick(wait_for(label, marked_tool)),
     ]
 }
@@ -126,7 +128,10 @@ fn plan_questions() {
             MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
         let mut steps = vec![wait_for("composer", &format!("{PRODUCT} v{VERSION}"))];
         for (i, key) in entry["keys"].array().iter().enumerate() {
-            steps.push(keys(&format!("cycle-{i}"), &[key.str()]));
+            let label = format!("cycle-{i}");
+            let shown = footer(entry["footers"].array()[i + 1].str());
+            steps.push(acting(keys(&label, &[key.str()])));
+            steps.push(wait_for(&label, shown));
         }
         steps.extend([
             wait_for("plan", "plan mode on"),
@@ -159,7 +164,9 @@ fn plan_questions() {
         } else {
             "DONE"
         };
-        steps.push(wait_for("done", done));
+        // The footer is back, or the reply is drawn, before the Turn ends: until then the call's
+        // row is that of a running one.
+        steps.extend([wait_for("answered", done), wait_gone("done", TURN_RUNS)]);
         steps.extend(exit_by_ctrl_c_twice());
         let argv = entry["argv"].strings();
         let cap = probe.launch_with(
@@ -916,7 +923,10 @@ fn plan_dialog_no_auto() {
             text("prompt", "Plan the marker."),
             keys("submit", &["Enter"]),
             wait_for("dialog", "Would you like to proceed?"),
-            keys("arrows", &["Down", "Down", "Down", "Up", "Up", "Up"]),
+            acting(keys("focus3", &["Down", "Down", "Down"])),
+            wait_for("focus3", "❯ 3. Tell Ryuzi what to change"),
+            acting(keys("arrows", &["Up", "Up", "Up"])),
+            wait_for("arrows", "❯ 1. Yes, auto-accept edits"),
             keys("approve", &["Enter"]),
             wait_for("reply", "Coding done."),
             wait_gone("done", TURN_RUNS),
@@ -1017,7 +1027,8 @@ fn plan_dialog_no_auto() {
             wait_for("dialog", "Would you like to proceed?"),
         ];
         if !nav.is_empty() {
-            steps.push(keys("nav", nav));
+            steps.push(acting(keys("nav", nav)));
+            steps.push(wait_for("nav", "❯ 2. Yes, manually approve edits"));
         }
         steps.push(keys("shifttab", &["Shift+Tab"]));
         steps.push(wait_for("reply", "Coding done."));
@@ -1083,7 +1094,8 @@ fn plan_dialog_no_auto() {
             keys("submit", &["Enter"]),
             wait_for("dialog", "Would you like to proceed?"),
             keys("down", &["Down", "Down"]),
-            text("typed", "Add a test step."),
+            acting(text("typed", "Add a test step.")),
+            wait_for("typed", "❯ 3. Add a test step."),
             keys("shifttab", &["Shift+Tab"]),
             wait_for("reply", "Coding done."),
             wait_gone("done", TURN_RUNS),
@@ -1157,10 +1169,15 @@ fn plan_dialog_no_auto() {
             text("prompt", "Plan the marker."),
             keys("submit", &["Enter"]),
             wait_for("dialog", "Would you like to proceed?"),
-            keys("pd1", &["PageDown"]),
-            keys("pd2", &["PageDown"]),
-            keys("pu1", &["PageUp"]),
-            keys("down", &["Down"]),
+            // Each row is one that the screen before it does not show.
+            acting(keys("pd1", &["PageDown"])),
+            wait_for("pd1", " 34. Step 34 of"),
+            acting(keys("pd2", &["PageDown"])),
+            wait_for("pd2", " 48. Step 48 of"),
+            acting(keys("pu1", &["PageUp"])),
+            wait_for("pu1", " 7. Step 7 of"),
+            acting(keys("down", &["Down"])),
+            wait_for("down", "❯ 2. Yes, manually approve edits"),
             keys("approve", &["Enter"]),
             wait_for("reply", "Coding done."),
             wait_gone("done", TURN_RUNS),
@@ -1794,7 +1811,7 @@ fn plan_dialog_without_plan_file() {
 
 // Exercise the console reader, publication and both renderers through Shell::run.
 fn run_plan_keys(classic: bool, clipped: bool) {
-    use common::shell::{raw, resize};
+    use common::shell::{pause, raw, resize};
     let (probe, ws) = plan_probe();
     if classic {
         probe.write_settings(r#"{"theme":"auto","tui":"default"}"#);
@@ -1825,6 +1842,7 @@ fn run_plan_keys(classic: bool, clipped: bool) {
             resize("restore", 120, 40),
             // The question stands on the short screen too, the plan does not.
             wait_for("again", "marker directory"),
+            pause("pause"),
             keys("approve", &["Enter"]),
             wait_for("reply", "Coding done."),
             wait_gone("done", TURN_RUNS),
@@ -1905,7 +1923,7 @@ fn plan_run_escape_during_redraw() {
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn plan_dialog_ignores_digit_sent_before_frame() {
-    use common::shell::{raw, sleep};
+    use common::shell::{pause, raw, sleep};
     let (probe, ws) = plan_probe();
     let mock = PlanMock::start(vec![
         Script::WritePlan {
@@ -1933,6 +1951,7 @@ fn plan_dialog_ignores_digit_sent_before_frame() {
         quick(sleep("drain", 15)),
         quick(raw("early", "\x1b[201~1")),
         wait_for("dialog", "Would you like to proceed?"),
+        pause("pause"),
         keys("approve", &["Enter"]),
         wait_for("reply", "Coding done."),
         wait_gone("done", TURN_RUNS),
