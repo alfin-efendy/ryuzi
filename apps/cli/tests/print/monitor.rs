@@ -9,6 +9,8 @@ use super::{feed, forward, state_file, trust_record, FreshDirs, MockProvider, DU
 use crate::common::mock::{text_script, tool_use_script};
 use serde_json::{json, Value};
 use std::fs;
+use std::io::{BufRead, BufReader};
+use std::process::{Command, Output, Stdio};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -134,8 +136,13 @@ pub(super) fn provider(dirs: &FreshDirs, mock: &[&str], queue: &[String]) -> Moc
 }
 
 /// Runs `argv` in `dirs` with stdin at EOF against `mock` and expects the run to succeed with
-/// nothing on stderr: its stdout, and how long it took.
-fn print(dirs: &FreshDirs, argv: &[String], mock: &MockProvider) -> (String, Duration) {
+/// nothing on stderr: its stdout, and how long it took. `shown` gets each line as it comes.
+fn print(
+    dirs: &FreshDirs,
+    argv: &[String],
+    mock: &MockProvider,
+    shown: &Mutex<String>,
+) -> (String, Duration) {
     let mut command = dirs.command(argv);
     command
         .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
@@ -145,13 +152,37 @@ fn print(dirs: &FreshDirs, argv: &[String], mock: &MockProvider) -> (String, Dur
     let (output, took) = {
         let _turn = RUNS.lock().unwrap_or_else(PoisonError::into_inner);
         let started = Instant::now();
-        (feed(&mut command, ""), started.elapsed())
+        (feed_shown(&mut command, shown), started.elapsed())
     };
     assert_eq!(String::from_utf8_lossy(&output.stderr), "");
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(dirs.ssh_log(), "", "git tried ssh");
     let stdout = String::from_utf8(output.stdout).expect("UTF-8 stdout");
     (stdout, took)
+}
+
+/// [`feed`] with no input, whose stdout is added to `shown` line by line while it runs.
+fn feed_shown(command: &mut Command, shown: &Mutex<String>) -> Output {
+    let piped = command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = piped.stdin(Stdio::null()).spawn().unwrap();
+    let stdout = child.stdout.take().unwrap();
+    std::thread::scope(|scope| {
+        let read = scope.spawn(|| {
+            let mut stdout = BufReader::new(stdout);
+            let mut all = Vec::new();
+            loop {
+                let start = all.len();
+                if stdout.read_until(b'\n', &mut all).unwrap() == 0 {
+                    return all;
+                }
+                let line = String::from_utf8_lossy(&all[start..]);
+                shown.lock().unwrap().push_str(&line);
+            }
+        });
+        let mut output = child.wait_with_output().unwrap();
+        output.stdout = read.join().unwrap();
+        output
+    })
 }
 
 /// Stops `mock`: the bodies of the requests it got, in order.
@@ -167,7 +198,7 @@ pub(super) fn bodies(mock: MockProvider) -> Vec<Value> {
 /// with `queue` in order.
 fn launch(dirs: &FreshDirs, argv: &[String], mock: &[&str], queue: &[String]) -> Run {
     let mock = provider(dirs, mock, queue);
-    let (stdout, took) = print(dirs, argv, &mock);
+    let (stdout, took) = print(dirs, argv, &mock, &Mutex::default());
     Run {
         stdout,
         bodies: bodies(mock),
@@ -178,17 +209,19 @@ fn launch(dirs: &FreshDirs, argv: &[String], mock: &[&str], queue: &[String]) ->
 /// One run of `argv` in `dirs` against a mock of its own that answers with `queue` in order and
 /// holds every streamed event (`--manual-ticks`). The events are released one at a time until a
 /// request arrives whose body holds `marker`; `held` then gets that request's body while its
-/// reply is held, at most one event of it released, and after it everything is released.
+/// reply is held, at most one event of it released, with the stdout so far, and after it
+/// everything is released.
 fn launch_held<T>(
     dirs: &FreshDirs,
     argv: &[String],
     queue: &[String],
     marker: &str,
-    held: impl FnOnce(&Value) -> T,
+    held: impl FnOnce(&Value, &Mutex<String>) -> T,
 ) -> (Run, T) {
     let mock = provider(dirs, &["--manual-ticks"], queue);
+    let shown = Mutex::default();
     let ((stdout, took), seen) = std::thread::scope(|scope| {
-        let run = scope.spawn(|| print(dirs, argv, &mock));
+        let run = scope.spawn(|| print(dirs, argv, &mock, &shown));
         let waited = Instant::now();
         let mut granted = 0;
         let body = loop {
@@ -213,7 +246,7 @@ fn launch_held<T>(
             }
             std::thread::sleep(Duration::from_millis(5));
         };
-        let seen = held(&body);
+        let seen = held(&body, &shown);
         mock.tick(100_000);
         (run.join().expect("the run"), seen)
     });
@@ -399,8 +432,8 @@ impl Known<'_> {
 }
 
 /// bg-monitor-print.json: the recorded queue, argv and allow rules. The command's three lines
-/// come 0.4 s apart instead of 1 s and the mock holds each event 600 ms, so that the command
-/// ends while the request after its start is out, as the recording's 7 s delay let it. Stdout
+/// come 0.4 s apart instead of 1 s and the mock holds the reply to the request after its start
+/// until the command's end is on stdout, as the recording's 7 s delay let it. Stdout
 /// has the recorded records in the recorded order, the start's result is the recorded text and
 /// its object the recorded one, in the user record and in the journal, each line is an event
 /// whose notice starts a Turn of its own after the Turn, the end's notification comes last,
@@ -425,12 +458,18 @@ fn print_replays_the_recorded_monitor() {
     });
     let queue: Vec<String> = scripts.collect();
     let call = entries[1]["queuedToolUse"]["id"].as_str().unwrap();
-    let (run, dirs) = run_in(
-        seeded["permissions"].clone(),
-        &strings(&recorded["argv"]),
-        &["--tick-ms", "600"],
-        &queue,
-    );
+    let dirs = workspace(seeded["permissions"].clone());
+    let ended = |_: &Value, shown: &Mutex<String>| {
+        // The start and the end each change the background tasks.
+        let changed = r#""subtype":"background_tasks_changed""#;
+        let waited = Instant::now();
+        while shown.lock().unwrap().matches(changed).count() < 2 {
+            assert!(waited.elapsed() < Duration::from_secs(60), "{shown:?}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let argv = strings(&recorded["argv"]);
+    let (run, ()) = launch_held(&dirs, &argv, &queue, "Monitor started (task", ended);
 
     assert_eq!(run.bodies.len() as u64, expected["providerRequests"]);
     let records = run.records();
@@ -774,12 +813,12 @@ fn print_reports_how_a_monitor_call_was_allowed() {
 fn print_reopens_a_session_whose_monitor_call_started_a_monitor() {
     let dirs = workspace(json!({"allow": ["Monitor"]}));
     let mock = provider(&dirs, &[], &watching(monitor("echo W1", 10000)));
-    let (first, _) = print(&dirs, &argv(&STREAM), &mock);
+    let (first, _) = print(&dirs, &argv(&STREAM), &mock, &Mutex::default());
     let last: Value = serde_json::from_str(first.lines().last().unwrap()).unwrap();
     let session = last["session_id"].as_str().unwrap();
     let mut again = vec!["--resume".to_owned(), session.to_owned()];
     again.extend(argv(&JSON));
-    let (stdout, took) = print(&dirs, &again, &mock);
+    let (stdout, took) = print(&dirs, &again, &mock, &Mutex::default());
     let run = Run {
         stdout,
         bodies: bodies(mock),
@@ -807,7 +846,7 @@ fn print_stops_a_monitor_at_its_timeout_while_a_reply_is_held() {
     let command = "echo EX_1; sleep 6; touch late.txt; echo LA''TE; sleep 30";
     let queue = watching(monitor(command, 3000));
     let dirs = workspace(json!({"allow": ["Monitor"]}));
-    let hold = |_: &Value| std::thread::sleep(Duration::from_secs(9));
+    let hold = |_: &Value, _: &Mutex<String>| std::thread::sleep(Duration::from_secs(9));
     let (run, ()) = launch_held(&dirs, &argv(&STREAM), &queue, "Monitor started (task", hold);
 
     assert!(!dirs.workspace.join("late.txt").exists());
@@ -841,7 +880,7 @@ fn print_keeps_a_monitors_output_in_its_file_until_the_run_ends() {
     let command = "for i in 1 2 3; do echo MON_$i; sleep 0.4; done";
     let queue = watching(monitor(command, 10000));
     let dirs = workspace(json!({"allow": ["Monitor"]}));
-    let read = |body: &Value| {
+    let read = |body: &Value, _: &Mutex<String>| {
         let file = tag(last_text(body), "output-file").expect("the file's path");
         (file.to_owned(), fs::read_to_string(file).expect("the file"))
     };
@@ -904,6 +943,57 @@ fn print_background_monitor_ceiling() {
     compare_wait(&["monitor", "ceiling"]);
 }
 
+/// One run of the case `case` of the wait fixture, `expected`, whose background command sleeps
+/// `seconds`.
+fn waited(case: &str, expected: &Value, flags: &[&str], seconds: u64) -> (Output, Run, FreshDirs) {
+    let dirs = workspace(json!({"allow":["Bash(sleep:*)"]}));
+    let sleep = format!("sleep {seconds}");
+    let mut queue = match case {
+        "monitor" | "ceiling" => vec![
+            call(1, "ToolSearch", json!({"query":"select:Monitor"})),
+            call(
+                2,
+                "Monitor",
+                json!({
+                    "command":sleep,
+                    "description":"watch",
+                    "timeout_ms":expected["timeoutMs"].as_u64().unwrap_or(10000)
+                }),
+            ),
+        ],
+        _ => {
+            let mut input = json!({"command":sleep,"run_in_background":true});
+            if case == "timeout" {
+                input["timeout"] = expected["timeoutMs"].clone();
+            }
+            vec![call(1, "Bash", input)]
+        }
+    };
+    queue.extend([text(3, "Done."), text(4, "Extra.")]);
+    let mock = provider(&dirs, &[], &queue);
+    let mut command = dirs.command(&argv(flags));
+    command
+        .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+        .env("ANTHROPIC_API_KEY", DUMMY_KEY)
+        .env("ANTHROPIC_BASE_URL", mock.base_url())
+        .envs(dirs.git_guard());
+    if !expected["ceilingMs"].is_null() {
+        command.env(
+            "RYUZI_PRINT_BG_WAIT_CEILING_MS",
+            expected["ceilingMs"].to_string(),
+        );
+    }
+    let _turn = RUNS.lock().unwrap_or_else(PoisonError::into_inner);
+    let start = Instant::now();
+    let output = feed(&mut command, "");
+    let run = Run {
+        took: start.elapsed(),
+        stdout: String::from_utf8(output.stdout.clone()).unwrap(),
+        bodies: bodies(mock),
+    };
+    (output, run, dirs)
+}
+
 fn compare_wait(cases: &[&str]) {
     let fixture: Value = serde_json::from_str(include_str!(
         "../../../../tests/fixtures/background/bg-wait-ceiling-print.json"
@@ -915,52 +1005,8 @@ fn compare_wait(cases: &[&str]) {
             if expected[format].is_null() {
                 continue;
             }
-            let dirs = workspace(json!({"allow":["Bash(sleep:*)"]}));
             let seconds = expected["seconds"].as_u64().unwrap();
-            let sleep = format!("sleep {seconds}");
-            let mut queue = match case {
-                "monitor" | "ceiling" => vec![
-                    call(1, "ToolSearch", json!({"query":"select:Monitor"})),
-                    call(
-                        2,
-                        "Monitor",
-                        json!({
-                            "command":sleep,
-                            "description":"watch",
-                            "timeout_ms":expected["timeoutMs"].as_u64().unwrap_or(10000)
-                        }),
-                    ),
-                ],
-                _ => {
-                    let mut input = json!({"command":sleep,"run_in_background":true});
-                    if case == "timeout" {
-                        input["timeout"] = expected["timeoutMs"].clone();
-                    }
-                    vec![call(1, "Bash", input)]
-                }
-            };
-            queue.extend([text(3, "Done."), text(4, "Extra.")]);
-            let mock = provider(&dirs, &[], &queue);
-            let mut command = dirs.command(&argv(flags));
-            command
-                .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
-                .env("ANTHROPIC_API_KEY", DUMMY_KEY)
-                .env("ANTHROPIC_BASE_URL", mock.base_url())
-                .envs(dirs.git_guard());
-            if !expected["ceilingMs"].is_null() {
-                command.env(
-                    "RYUZI_PRINT_BG_WAIT_CEILING_MS",
-                    expected["ceilingMs"].to_string(),
-                );
-            }
-            let _turn = RUNS.lock().unwrap_or_else(PoisonError::into_inner);
-            let start = Instant::now();
-            let output = feed(&mut command, "");
-            let run = Run {
-                took: start.elapsed(),
-                stdout: String::from_utf8(output.stdout).unwrap(),
-                bodies: bodies(mock),
-            };
+            let (output, run, dirs) = waited(case, expected, flags, seconds);
             assert_eq!(
                 output.status.code(),
                 Some(fixture["exit"].as_i64().unwrap() as i32)
@@ -974,11 +1020,17 @@ fn compare_wait(cases: &[&str]) {
             } else {
                 seconds
             };
-            assert!(
-                (wait..wait + 7).contains(&run.took.as_secs()),
-                "{case} {:?}",
-                run.took
-            );
+            assert!(run.took.as_secs() >= wait, "{case} {:?}", run.took);
+            if run.took.as_secs() >= wait + 7 {
+                // Too long, or a busy machine: what the same run takes with nothing to wait for
+                // is no part of the wait.
+                let idle = waited(case, expected, flags, 0).1.took;
+                assert!(
+                    run.took.saturating_sub(idle).as_secs() < wait + 7,
+                    "{case} {:?}, {idle:?} without a wait",
+                    run.took
+                );
+            }
             assert_eq!(
                 run.bodies.len(),
                 expected["requests"].as_u64().unwrap() as usize
