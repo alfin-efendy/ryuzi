@@ -205,6 +205,8 @@ struct No {
 struct Readied {
     /// The conversation's own Provider.
     own: Route,
+    /// The same and a Combo's other targets ([`Chat::own_providers`]).
+    providers: Arc<[String]>,
     offers: Offers,
     wording: Wording,
     /// Whether a person sits at the client.
@@ -277,11 +279,13 @@ impl Elsewhere {
 
     /// Where the sub-agent `agent`, which ended, has to be let go again before a message resumes
     /// it: its conversation goes back to the Provider it ran on and to no other. None on the
-    /// conversation's own Provider, and in a Combo, whose targets the user chose for all of it.
+    /// conversation's own Provider, a Combo's targets among them, and in the Combo it started in,
+    /// whose targets the user chose for all of the conversation.
     pub(in crate::application) fn returning(&self, agent: &AgentTurn) -> Option<Arc<Destination>> {
         let turn = self.state().turn.clone()?;
         let ran = agent.ran()?.model;
-        let own = ran.provider == turn.own.provider.id() || turn.own.credential.combo;
+        let along = turn.own.credential.combo && agent.had(&turn.providers);
+        let own = along || turn.providers.contains(&ran.provider);
         let apart = agent.route.get().is_some();
         (apart || !own).then(|| turn.offers.destination(ran, turn.wording))
     }
@@ -464,6 +468,27 @@ fn declined(to: &Destination) -> String {
     )
 }
 
+impl Outgoing {
+    /// What the observers of a sub-agent go out on while `now` answers the conversation, which was
+    /// on this as that one started: `now` on a Provider the conversation had then, a Combo's target
+    /// too, else this. They tell what the sub-agent did, which goes to no Provider the conversation
+    /// goes to later, as the sub-agent's own conversation does not ([`Elsewhere::returning`]).
+    pub(in crate::application) fn watching(self: &Arc<Self>, now: Arc<Outgoing>) -> Arc<Outgoing> {
+        match self.own.iter().any(|own| own == now.answering()) {
+            true => now,
+            false => self.clone(),
+        }
+    }
+
+    /// Whether the conversation begins again with this Turn, on a Provider that it did not have in
+    /// its last one: nobody was asked about what was said there. `had` holds the Providers of the
+    /// last Turn, and from now on those of this one.
+    pub(in crate::application) fn begins_elsewhere(&self, had: &mut Option<Arc<[String]>>) -> bool {
+        let had = had.replace(self.own.clone());
+        self.begins && had.is_some_and(|had| self.own.iter().any(|own| !had.contains(own)))
+    }
+}
+
 impl Chat {
     /// The answers about the Providers this Session's sub-agents may go to.
     pub fn elsewhere(&self) -> &Elsewhere {
@@ -478,6 +503,7 @@ impl Chat {
         let offers = Offers::of(self);
         self.elsewhere.ready(Readied {
             own: Route::new(provider, credential),
+            providers: outgoing.own.clone(),
             offers: offers.clone(),
             wording,
             person,

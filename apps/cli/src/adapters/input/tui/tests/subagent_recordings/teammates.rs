@@ -361,10 +361,10 @@ fn a_teammates_job_runs_in_its_view() {
     let shown: Vec<&str> = rows.iter().map(|row| row.trim_end()).collect();
     let turns = ["● ALPHA-ONE", "", "❯ JOB_ALPHA", "", "● DONE", ""];
     assert_eq!(shown[12..18], turns, "{rows:#?}");
-    for _ in 0..3 {
-        shell.key(Key::Esc);
-    }
+    shell.key(Key::Up);
+    shell.key(Key::Enter);
     let rows = shell.screen();
+    assert!(!rows[1].starts_with("Viewing"), "{rows:#?}");
     let ran = |row: &String| row.contains("Running scheduled task") || row.contains("JOB_ALPHA");
     assert!(!rows.iter().any(ran), "{rows:#?}");
 }
@@ -418,9 +418,10 @@ fn the_pointer_stays_on_its_teammate_when_a_row_is_hidden() {
 }
 
 /// Escape in a teammate's view first drops the pointer and leaves the view open
-/// (teammate-view-tools-120x40.json, mate-escape-run-1); the next one closes it, Ryuzi's choice:
-/// the recorded one interrupts the teammate's Turn. `x` there is a letter for the composer
-/// (mate-view-x-run-1).
+/// (teammate-view-tools-120x40.json, mate-escape-run-1); the next one, with a draft too, interrupts
+/// the teammate's Turn alone. The view stays, and a further Escape does nothing. The line typed then
+/// starts a Turn with the history (team-interrupt-120x40.json, t-escape). `x` there is a letter for
+/// the composer (mate-view-x-run-1).
 #[test]
 fn escape_in_a_teammates_view_drops_the_pointer_first() {
     for (label, key, step) in [
@@ -430,7 +431,7 @@ fn escape_in_a_teammates_view_drops_the_pointer_first() {
         let run = RowEnds::mate(label);
         let alpha = task("alpha");
         let mut boot = Boot::default();
-        let (mut shell, _record, replies) = team_shell(&mut boot, &["Go.", &alpha]);
+        let (mut shell, record, replies) = team_shell(&mut boot, &["Go.", &alpha]);
         replies[0].send(vec![spawn("alpha")]).unwrap();
         shell.enter("Go.");
         shell.wait(|s| !s.conversation.busy() && agents(s).len() == 1);
@@ -447,11 +448,63 @@ fn escape_in_a_teammates_view_drops_the_pointer_first() {
             shell.screen()
         );
         assert!(shell.conversation.agents_running(), "{label}");
-        shell.key(Key::Esc);
-        let screen = shell.screen();
-        assert!(screen[38].starts_with("  ● main"), "{screen:#?}");
-        assert!(shell.conversation.agents_running(), "{label}");
+        for _ in 0..2 {
+            shell.key(Key::Esc);
+            shell.wait(|s| {
+                let screen = s.screen();
+                screen[12].trim_end() == INTERRUPTED_ROW && screen[39].trim_end().ends_with("idle")
+            });
+            let screen = shell.screen();
+            assert!(screen[1].starts_with("Viewing @alpha"), "{screen:#?}");
+            assert!(screen[39].starts_with("  ● alpha"), "{screen:#?}");
+        }
+        let draft = if step == "typed" { "x" } else { "" };
+        shell.enter("TYPED");
+        let typed = [
+            user(&alpha),
+            user("[Request interrupted by user]\n"),
+            user(&format!("{draft}TYPED")),
+        ];
+        shell.wait(|_| {
+            let requests = record.provider.requests();
+            requests.iter().any(|request| request.messages == typed)
+        });
     }
+}
+
+/// The row of an interrupted Turn (t-escape, step interrupt).
+const INTERRUPTED_ROW: &str = "∷ Interrupted · What should Ryuzi do instead?";
+
+/// team-interrupt-120x40.json, t-compact: the view of a teammate whose history was summarized
+/// starts at the summary, which Ctrl+O shows, and goes on with the prompt it was made for.
+#[test]
+fn a_teammates_view_starts_at_its_summary() {
+    let reply = |words: &str| Message::AssistantBlocks(text(words));
+    let summary = "Summary:\nSUMMED_UP";
+    let messages = [
+        user(MATE_TASK),
+        reply("ALPHA-ONE"),
+        user(MATE_MORE),
+        Message::Summary(summary.into()),
+        user(MATE_MORE),
+        reply("ALPHA-TWO"),
+    ];
+    let mut boot = Boot::default();
+    let (mut shell, _, _) = team_shell(&mut boot, &[]);
+    let start = Instant::now();
+    let conversation = &mut shell.conversation;
+    let mut rows = |count: usize| {
+        conversation.view_messages(&messages[..count], true, start);
+        thinking_with_calls::viewed(conversation, start, true).join("\n")
+    };
+    assert!(rows(3).contains("ALPHA-ONE"));
+    let shown = rows(6);
+    let compacted = "∷ Conversation compacted (ctrl+o for the summary)";
+    assert!(shown.starts_with(compacted), "{shown}");
+    for part in ["SUMMED_UP", "SECOND_TASK: look again.", "ALPHA-TWO"] {
+        assert_eq!(shown.matches(part).count(), 1, "{shown}");
+    }
+    assert!(!shown.contains("ALPHA-ONE"), "{shown}");
 }
 
 /// The first prompt of the recorded teammate alpha, and the lead's later message to it.

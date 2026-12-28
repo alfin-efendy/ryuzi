@@ -11,6 +11,7 @@ use crate::application::driver::launcher::{
     Transcript,
 };
 use crate::application::tools::messaging::{Inbox, Status};
+use crate::application::tools::team::Team;
 use crate::application::tools::RecordDetail;
 use crate::domain::permission::{Kind, Source};
 use crate::domain::turn::{self, Timeline};
@@ -1698,6 +1699,9 @@ fn a_parked_sub_agents_next_turn_starts_without_a_refusal() {
 /// A Provider whose reply breaks off once its text came, when the text says so.
 struct Breaking(Arc<Loopback>);
 
+/// The words of the instruction that asks for a summary.
+const CONDENSE: &str = "Condense the conversation";
+
 impl Provider for Breaking {
     fn id(&self) -> &str {
         self.0.id()
@@ -1720,6 +1724,13 @@ impl Provider for Breaking {
         interrupt: &Interrupt,
     ) -> Result<Reply, TurnError> {
         let reply = self.0.stream(request, key, delta, event, interrupt)?;
+        if reply.text.contains("REFUSED") {
+            return Err(TurnError::Answered(Box::new(turn::Answer {
+                status: 400,
+                message: "REFUSED".into(),
+                ..turn::Answer::default()
+            })));
+        }
         if !reply.text.contains("BREAKS_OFF") {
             return Ok(reply);
         }
@@ -1751,6 +1762,263 @@ impl Transcript for Unkept {
     }
 
     fn ended(&mut self, _: bool) {}
+}
+
+/// A teammate `alpha` with a context window of 1000 tokens, whose conversation is that of
+/// "Report ready." until a message starts another.
+struct Compacting {
+    provider: Arc<Loopback>,
+    team: Team,
+    mate: Replies,
+    summary: Replies,
+    asked: Receiver<Asked>,
+    handle: Handle<Ran>,
+    chat: Chat,
+    actions: SharedActions<Ran>,
+}
+
+impl Compacting {
+    fn new(auto_compact: fn(Option<&Path>) -> AutoCompact) -> Self {
+        let provider = Arc::new(Loopback::default());
+        let main = provider.conversation("Launch.");
+        let mate = provider.conversation("Report ready.");
+        let summary = provider.conversation(CONDENSE);
+        let mut chat = signed_in_to(Arc::new(Breaking(provider.clone())));
+        let mut handle = Handle::new(Environment {
+            auto_compact,
+            ..environment()
+        });
+        let ran = Ran::default();
+        let actions = shell_actions(&ran);
+        let switches = Switches {
+            teams: true,
+            ..Switches::default()
+        };
+        (actions.lock().unwrap()).enable_agents_with(
+            &Default::default(),
+            Vec::new(),
+            None,
+            switches,
+        );
+        let team = actions.lock().unwrap().agents.team.clone();
+        let spawn = serde_json::json!({
+            "description": "Worker Alpha", "prompt": "Report ready.", "name": "alpha"
+        });
+        for reply in [call("toolu_a", "Agent", spawn), text("Spawned.")] {
+            main.send((vec![reply], Usage::default())).unwrap();
+        }
+        let journal = Arc::new(Mutex::new(Recorder::new(Box::new(Kept::default()))));
+        let (ask, asked) = mpsc::channel();
+        let turn = turn_of(
+            &mut chat,
+            "Launch.",
+            Some((actions.clone(), None)),
+            Some(journal),
+        );
+        handle.actions = Some(actions.clone());
+        let keep = |_: &_, _: &_| -> (Box<dyn Transcript>, Follows) {
+            (Box::new(Unkept), Box::new(|_| {}))
+        };
+        handle.start_teammates_at_launch(move || ran.clone(), Box::new(keep), ask);
+        let submitted = handle.submit(turn);
+        let (_, result) = until_end(&submitted.events, &mut |_| Some(Answer::Yes));
+        result.unwrap();
+        chat.fail();
+        Self {
+            provider,
+            team,
+            mate,
+            summary,
+            asked,
+            handle,
+            chat,
+            actions,
+        }
+    }
+
+    /// The notice to the lead that the teammate's Turn has ended.
+    fn told(&self) -> String {
+        let mut mail = None;
+        until(|| {
+            while let Ok((_, Event::Ask(_, _, reply))) = self.asked.try_recv() {
+                reply.send(Answer::Yes).unwrap();
+            }
+            mail = mail.take().or_else(|| self.team.take_mail());
+            mail.is_some()
+        });
+        mail.unwrap()
+    }
+
+    /// The person's line `prompt`, and where the replies of the Turn it starts come from.
+    fn types(&self, prompt: &str) -> Replies {
+        let replies = self.provider.conversation(prompt);
+        let id = self.team.members()[0].id.clone();
+        assert!(self.team.type_to(&id, prompt.into()));
+        replies
+    }
+
+    /// The lead's Turn that sends the teammate, which left the team, `message`, and where the
+    /// replies of the Turn it starts come from.
+    fn starts_again(&mut self, message: &str) -> Replies {
+        let replies = self.provider.conversation(message);
+        let main = self.provider.conversation("Send.");
+        let search = serde_json::json!({"query": "select:SendMessage"});
+        let send = serde_json::json!({"to": "alpha", "message": message});
+        for reply in [
+            call("find", "ToolSearch", search),
+            call("send", "SendMessage", send),
+            text("Sent."),
+        ] {
+            main.send((vec![reply], Usage::default())).unwrap();
+        }
+        let actions = self.actions.clone();
+        let options = Options::default();
+        let turn = limited(&mut self.handle, &mut self.chat, "Send.", actions, options);
+        turn.1.unwrap();
+        self.chat.fail();
+        replies
+    }
+
+    /// The messages of the last request of the conversation of `prompt`.
+    fn sent(&self, prompt: &str) -> Vec<Message> {
+        self.provider.last.lock().unwrap()[prompt].clone()
+    }
+}
+
+/// `answer` with `tokens` of input before it.
+fn sized(answer: &str, tokens: u64) -> (Vec<Content>, Usage) {
+    let usage = Usage {
+        input_tokens: tokens,
+        ..Usage::default()
+    };
+    (vec![text(answer)], usage)
+}
+
+/// team-interrupt-120x40.json, t-compact, t-compact-escape and t-compact-off: before a Turn that
+/// finds a teammate's history at the limit, that history is summarized; the Turn's request holds
+/// the summary and its prompt alone. The size is what the last reply reported, and what turns the
+/// main conversation's automatic compaction off does not count. Until the summary has come the
+/// teammate rests, with nothing to interrupt.
+#[test]
+fn a_teammates_long_history_is_summarized_before_its_next_turn() {
+    let run = Compacting::new(|_| AutoCompact {
+        disabled: true,
+        window: Some(1000),
+        ..AutoCompact::default()
+    });
+    let says = |sender: &Replies, reply| sender.send(reply).unwrap();
+    let usage = Usage::default;
+    says(&run.mate, (vec![bash("toolu_b", "echo")], usage()));
+    says(&run.mate, sized("ALPHA-ONE", 900));
+    run.told();
+    // Below the limit the history goes on.
+    let short = run.types("GO_ON_SHORT");
+    says(&short, sized("ALPHA-TWO", 1000));
+    run.told();
+    assert_eq!(run.provider.sent(CONDENSE), 0);
+    let mut history = run.sent("GO_ON_SHORT");
+    assert!(history.len() > 4, "{history:?}");
+    history.push(Message::AssistantBlocks(vec![text("ALPHA-TWO")]));
+
+    let long = run.types("GO_ON_LONG");
+    until(|| run.provider.sent(CONDENSE) == 1);
+    until(|| run.team.members()[0].idle);
+    assert!(!run.team.interrupt(&run.team.members()[0].id));
+    let mut asked = run.sent(CONDENSE);
+    asked.pop();
+    assert_eq!(format!("{asked:?}"), format!("{history:?}"));
+    says(&run.summary, sized("<summary>SUMMED_UP</summary>", 1000));
+    until(|| run.provider.sent("GO_ON_LONG") == 1);
+    assert!(!run.team.members()[0].idle);
+    let sent = run.sent("GO_ON_LONG");
+    let [Message::Summary(summary), prompt] = &sent[..] else {
+        panic!("{sent:?}");
+    };
+    assert!(summary.contains("SUMMED_UP"), "{summary}");
+    assert!(!summary.contains("verbatim"), "{summary}");
+    assert_eq!(*prompt, Message::User("GO_ON_LONG".into()));
+    says(&long, sized("ALPHA-THREE", 100));
+    let told = run.told();
+    assert!(told.contains(r#""result":"ALPHA-THREE""#), "{told}");
+
+    // Its history starts at the summary, with the size of the reply since.
+    let last = run.types("GO_ON_LAST");
+    says(&last, sized("ALPHA-FOUR", 100));
+    run.told();
+    assert_eq!(run.provider.sent(CONDENSE), 1);
+    assert_eq!(run.sent("GO_ON_LAST")[..2], sent[..]);
+    run.team.stop("alpha");
+}
+
+/// t-compact-disabled: what turns every compaction off leaves the history as it is, and so does a
+/// reply without a summary in it.
+#[test]
+fn a_teammates_long_history_stays_without_a_summary() {
+    let never = Compacting::new(|_| AutoCompact {
+        never: true,
+        window: Some(1000),
+        ..AutoCompact::default()
+    });
+    let unusable = Compacting::new(|_| AutoCompact {
+        window: Some(1000),
+        ..AutoCompact::default()
+    });
+    unusable.summary.send(sized("NO_SUMMARY", 1000)).unwrap();
+    for (run, summaries) in [(never, 0), (unusable, 1)] {
+        run.mate.send(sized("ALPHA-ONE", 1000)).unwrap();
+        run.told();
+        let next = run.types("GO_ON");
+        next.send(sized("ALPHA-TWO", 1000)).unwrap();
+        let told = run.told();
+        assert!(told.contains(r#""result":"ALPHA-TWO""#), "{told}");
+        assert_eq!(run.provider.sent(CONDENSE), summaries);
+        let sent = run.sent("GO_ON");
+        assert!(format!("{sent:?}").contains("ALPHA-ONE"), "{sent:?}");
+        run.team.stop("alpha");
+    }
+}
+
+/// t-compact-fail: a teammate whose history cannot be summarized leaves the team, and the lead is
+/// told why. A message starts it again, unlike the comparator (t-compact-fail-again), from its
+/// history, the line it did not answer included, which is summarized before that Turn too
+/// (t-compact-again).
+#[test]
+fn a_teammate_without_its_summary_leaves_the_team() {
+    let mut run = Compacting::new(|_| AutoCompact {
+        window: Some(1000),
+        ..AutoCompact::default()
+    });
+    run.mate.send(sized("ALPHA-ONE", 1000)).unwrap();
+    run.told();
+    run.summary.send(sized("REFUSED", 0)).unwrap();
+    let _never = run.types("GO_ON");
+    let told = run.told();
+    assert!(told.contains(r#""idleReason":"failed""#), "{told}");
+    assert!(told.contains(r#""completedStatus":"failed""#), "{told}");
+    let reason = r#""failureReason":"API Error: 400 REFUSED""#;
+    assert!(told.contains(reason), "{told}");
+    assert!(run.team.members().is_empty());
+    assert_eq!(run.provider.sent("GO_ON"), 0);
+
+    run.summary
+        .send(sized("<summary>SUMMED_UP</summary>", 1000))
+        .unwrap();
+    let again = run.starts_again("START_AGAIN");
+    again.send(sized("ALPHA-TWO", 100)).unwrap();
+    let told = run.told();
+    assert!(told.contains(r#""result":"ALPHA-TWO""#), "{told}");
+    assert_eq!(run.provider.sent(CONDENSE), 2);
+    let asked = format!("{:?}", run.sent(CONDENSE));
+    assert!(asked.contains("ALPHA-ONE"), "{asked}");
+    assert!(asked.contains("GO_ON"), "{asked}");
+    assert!(!asked.contains("START_AGAIN"), "{asked}");
+    let sent = run.sent("START_AGAIN");
+    let [Message::Summary(summary), Message::User(prompt)] = &sent[..] else {
+        panic!("{sent:?}");
+    };
+    assert!(summary.contains("SUMMED_UP"), "{summary}");
+    assert!(prompt.contains("START_AGAIN"), "{prompt}");
+    run.team.stop("alpha");
 }
 
 /// The notice of a teammate's Turn whose last reply breaks off carries the text of the finished

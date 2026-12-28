@@ -45,15 +45,15 @@ fn a_received_message_is_dim_and_markdown_in_the_detailed_transcript() {
     row(&shell, "  More");
 }
 
-/// The review has no row of hints: Ctrl-C's stands at the end of the title, not on an answer.
 #[cfg(windows)]
-#[test]
-fn the_interrupt_hint_leaves_the_answers_of_a_review_on_the_screen() {
-    let scratch = Scratch::new("peer-review-hint");
+const REVIEW: &str = " Held message from another session";
+
+/// A shell that shows the review of a held message, and the inbox the message came to.
+#[cfg(windows)]
+fn reviewing<'a>(boot: &'a mut Boot, scratch: &Scratch) -> (Shell<'a>, Inbox) {
     let sessions = scratch.0.join("sessions");
     let inbox = Inbox::bind_in(&sessions, None).unwrap().unwrap();
-    let mut boot = Boot::default();
-    let mut shell = answering(&mut boot, &[]);
+    let mut shell = answering(boot, &[]);
     let handle = InboxHandle::clone(&inbox);
     shell
         .conversation
@@ -61,12 +61,38 @@ fn the_interrupt_hint_leaves_the_answers_of_a_review_on_the_screen() {
     let frame = serde_json::json!({"type": "user", "message": {"content":
         "<cross-session-message from-mode=\"bypass\">\nHi\n</cross-session-message>"}});
     daemon::send(&sessions, inbox.path(), &frame).unwrap();
-    let title = " Held message from another session";
-    shell.wait(|shell| shell.screen().iter().any(|row| row == title));
+    shell.wait(|shell| shell.screen().iter().any(|row| row == REVIEW));
+    (shell, inbox)
+}
+
+/// An Enter read before the review was drawn answers nothing, and neither does the next one of
+/// the same go: the message is still there to be read.
+#[cfg(windows)]
+#[test]
+fn an_enter_in_one_go_with_an_early_one_answers_no_review() {
+    let scratch = Scratch::new("peer-review-early-enter");
+    let mut boot = Boot::default();
+    let (mut shell, _inbox) = reviewing(&mut boot, &scratch);
+    let start = Instant::now();
+    for (frame, after, open) in [(Some(0), 0, true), (None, 600, true), (None, 2200, false)] {
+        let at = start + Duration::from_millis(after);
+        shell.read_input(frame, Input::Key(Key::Enter), at, WIDTH, HEIGHT);
+        let shown = shell.screen().iter().any(|row| row == REVIEW);
+        assert_eq!(shown, open, "{after} ms");
+    }
+}
+
+/// The review has no row of hints: Ctrl-C's stands at the end of the title, not on an answer.
+#[cfg(windows)]
+#[test]
+fn the_interrupt_hint_leaves_the_answers_of_a_review_on_the_screen() {
+    let scratch = Scratch::new("peer-review-hint");
+    let mut boot = Boot::default();
+    let (mut shell, _inbox) = reviewing(&mut boot, &scratch);
     shell.key(Key::CtrlC);
     let screen = shell.screen();
     let hint = "Press Ctrl-C again to cancel";
-    let padded = format!("{title}{hint:>width$}", width = 119 - title.len());
+    let padded = format!("{REVIEW}{hint:>width$}", width = 119 - REVIEW.len());
     assert!(screen.contains(&padded), "{screen:#?}");
     assert!(
         screen.contains(&"   Deliver this message to Ryuzi".into()),

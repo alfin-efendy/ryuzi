@@ -713,6 +713,28 @@ fn a_click_on_a_rewind_choice_answers_as_its_number_does() {
     );
 }
 
+/// A click names its option, and an Enter takes the one that has the focus: only the Enter waits
+/// for a pause after a key that went past the dialog.
+#[test]
+fn a_click_answers_in_one_go_with_a_key_that_went_past() {
+    let mut boot = Boot::default();
+    let (mut shell, _, shown) = switching(&mut boot);
+    shell.conversation.key_went_past(shown);
+    let at = shown + SETTLE;
+    click_text(&mut shell, "1. Yes, switch to", 100, SCREEN, at);
+    assert!(!shell.conversation.modal());
+
+    let scratch = Scratch::new("click-in-one-go");
+    let mut boot = Boot::default();
+    let mut shell = rewinding(&mut boot, &scratch, 1);
+    let shown = Instant::now();
+    publish(&mut shell, shown);
+    shell.conversation.key_went_past(shown);
+    let at = shown + SETTLE;
+    click_text(&mut shell, "1. Restore conversation", 8, SCREEN, at);
+    assert!(!shell.conversation.modal());
+}
+
 /// The offer of a trial of the fullscreen renderer.
 pub(super) fn offered(boot: &mut Boot) -> Shell<'_> {
     let (conversation, _) = talk(chat(&[anthropic().shared()]));

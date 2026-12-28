@@ -1698,8 +1698,8 @@ mod tests {
             fn refused_server(&self, tool: &str) -> Option<String> {
                 (tool == "mcp__peer__echo").then(|| "peer".into())
             }
-            fn retry_unavailable(&mut self, _: &str, _: &Cancel) -> Option<String> {
-                Some("peer unavailable".into())
+            fn retry_unavailable(&mut self, _: &str) -> Option<mcp::Retry> {
+                Some(Box::new(|_| Some("peer unavailable".into())))
             }
             fn call(&mut self, _: &str, _: &str, _: &ToolUse) -> Result<mcp::CallResult, String> {
                 panic!("unexpected call")
@@ -1736,6 +1736,54 @@ mod tests {
             "<tool_use_error>Error: No such tool available: mcp__peer__echo. peer unavailable</tool_use_error>"
         );
         assert!(turn.denials.is_empty());
+    }
+
+    /// While a server whose sign-in failed is tried again, the other conversations use the client.
+    #[test]
+    fn a_server_that_is_tried_again_holds_up_nobody_else() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+        struct Slow(mpsc::Sender<()>);
+        impl mcp::Mcp for Slow {
+            fn servers(&self) -> &[mcp::Server] {
+                &[]
+            }
+            fn refused_server(&self, _: &str) -> Option<String> {
+                Some("peer".into())
+            }
+            fn retry_unavailable(&mut self, _: &str) -> Option<mcp::Retry> {
+                let began = self.0.clone();
+                Some(Box::new(move |cancel| {
+                    began.send(()).unwrap();
+                    while !cancel.is_cancelled() {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    None
+                }))
+            }
+            fn call(&mut self, _: &str, _: &str, _: &ToolUse) -> Result<mcp::CallResult, String> {
+                panic!("unexpected call")
+            }
+        }
+        let limit = Duration::from_secs(5);
+        let (began, trying) = mpsc::channel();
+        let mut memory = Memory::default();
+        let actions = Actions::new(Policy::default(), places(), &mut memory).with_mcp(Slow(began));
+        let session = actions.mcp.get(mcp_clients::SESSION).unwrap();
+        let (cancel, (send, used)) = (Cancel::default(), mpsc::channel());
+        let turn = cancel.clone();
+        let other = std::thread::spawn(move || {
+            trying.recv_timeout(limit).unwrap();
+            std::thread::spawn(move || send.send(session.lock().is_some()));
+            let used = used.recv_timeout(limit);
+            turn.cancel();
+            used
+        });
+        assert_eq!(
+            actions.retry_refused_server("mcp__peer__echo", &cancel),
+            None
+        );
+        assert_eq!(other.join().unwrap(), Ok(true));
     }
 
     /// The wait for a result's count is stopped as a web tool's request is. What follows the

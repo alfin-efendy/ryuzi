@@ -73,6 +73,11 @@ impl Conversation {
         Some(now.saturating_duration_since(shell.started).as_secs())
     }
 
+    /// The index of the entry of the command typed in shell mode, while it runs.
+    pub(super) fn user_shell_entry(&self) -> Option<usize> {
+        self.user_shell.as_ref().map(|shell| shell.at)
+    }
+
     /// A key while a command typed in shell mode runs: Esc stops it, and the command comes back
     /// as a shell draft (fixtures/terminal/composer-shell-escape-120x40.json); Ctrl+B moves it to
     /// the background (composer-shell-background-120x40.json) where commands move at all. Whether

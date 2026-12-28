@@ -35,7 +35,10 @@ pub const USER_INTERRUPT: &str = "[Request interrupted by user]\n";
 /// The automatic compaction switches loaded by the settings adapter.
 #[derive(Default)]
 pub struct AutoCompact {
+    /// The person turned automatic compaction off, by a setting or a variable.
     pub disabled: bool,
+    /// A variable turned every compaction off.
+    pub never: bool,
     pub window: Option<u64>,
     pub setting_window: Option<u64>,
     pub max_context: Option<u64>,
@@ -44,9 +47,11 @@ pub struct AutoCompact {
 
 impl AutoCompact {
     fn reached(&self, limits: ModelLimits, tokens: u64) -> bool {
-        if self.disabled {
-            return false;
-        }
+        !self.disabled && self.past(limits, tokens)
+    }
+
+    /// Whether `tokens` are at the size a conversation is summarized at, whatever is turned off.
+    fn past(&self, limits: ModelLimits, tokens: u64) -> bool {
         let preferred = self.setting_window.filter(|window| *window >= 100_000);
         let configured = self.window.or(preferred);
         let Some(window) = configured.or(limits.context_window) else {
@@ -243,6 +248,18 @@ fn summary_prompt(scope: &str, instructions: &str) -> String {
     }
     prompt.push_str("\nReturn a concise <summary>...</summary> section.");
     prompt
+}
+
+/// `request` as the one that asks for the summary of its messages.
+pub(super) fn condensing(mut request: Request) -> Request {
+    request.messages.push(Message::User(summary_prompt(
+        "Condense the conversation for the next turn.",
+        "",
+    )));
+    let context = Arc::make_mut(&mut request.context);
+    context.compacting = true;
+    context.compaction_attempts = 8;
+    request
 }
 
 /// One atomic prompt for the replacement. Escape includes a marker, the
@@ -747,17 +764,26 @@ pub struct AgentTurn {
     helper: bool,
 }
 
-/// What a sub-agent started on, whether its requests can ask for just that ([`settles`]), and
-/// the Provider and account that served it last.
+/// What a sub-agent started on, whether its requests can ask for just that ([`settles`]), the
+/// Provider and account that served it last, and the Providers its conversation had as it started
+/// there ([`Chat::own_providers`]).
 struct Ran {
     route: AgentRoute,
     settled: bool,
     via: Route,
+    own: Arc<[String]>,
 }
 
 impl Ran {
     fn on(&self, provider: &str) -> bool {
         self.route.model.provider == provider
+    }
+
+    /// Whether it goes along to `now`, which answers the conversation: to a target of a Combo,
+    /// where the user had chosen that Provider for the conversation it is part of (ADR 0062), and
+    /// not where the Combo was chosen once that conversation was emptied.
+    fn goes_along(&self, now: &Route) -> bool {
+        now.credential.combo && self.own.iter().any(|own| own == now.provider.id())
     }
 }
 
@@ -836,6 +862,13 @@ impl AgentTurn {
     /// What its requests go out on, once it started ([`Outgoing::start_agent`]).
     pub fn ran(&self) -> Option<AgentRoute> {
         self.routes().last().map(|ran| ran.route.clone())
+    }
+
+    /// Whether its conversation had all of `providers` as it started.
+    pub(super) fn had(&self, providers: &[String]) -> bool {
+        let routes = self.routes();
+        let ran = routes.last();
+        ran.is_some_and(|ran| providers.iter().all(|provider| ran.own.contains(provider)))
     }
 
     /// `turn`, its requests carrying the level told of it as it started: they ask for that by its
@@ -932,6 +965,8 @@ pub struct Outgoing {
     credential: Credential,
     /// The Providers of the conversation this belongs to ([`Chat::own_providers`]).
     own: Arc<[String]>,
+    /// The conversation begins with this Turn, or begins again: nothing of it goes with the prompt.
+    begins: bool,
     anthropic_fetch_model: Option<String>,
     /// The Session's [`RemovedImages`], shared by every request about it.
     removed_images: RemovedImages,
@@ -1382,6 +1417,7 @@ impl Outgoing {
             provider,
             credential,
             own: self.own.clone(),
+            begins: false,
             anthropic_fetch_model: self.anthropic_fetch_model.clone(),
             removed_images: self.removed_images.clone(),
             accounts: self.accounts.clone(),
@@ -1409,8 +1445,8 @@ impl Outgoing {
 
     /// The route and the Model that serve `agent` from here: the route a person opened for it;
     /// else what it ran on before, when that is another Provider than the one that answers the
-    /// Turn, for its conversation goes to no other (a Combo's targets are the user's own choice
-    /// for all of it, ADR 0062); else what serves the sub-agent within whose call it runs; else
+    /// Turn, for its conversation goes to no other, unless it goes along with its Combo
+    /// ([`Ran::goes_along`]); else what serves the sub-agent within whose call it runs; else
     /// what answers the Turn. None before a Combo's first answer, and while its route to another
     /// Provider is not open.
     fn serving(&self, agent: &AgentTurn) -> Option<(Route, String)> {
@@ -1425,7 +1461,7 @@ impl Outgoing {
             None => self.own_route()?,
         };
         match agent.routes().last() {
-            Some(ran) if !ran.on(turn.provider.id()) && !turn.credential.combo => {
+            Some(ran) if !ran.on(turn.provider.id()) && !ran.goes_along(&turn) => {
                 Some((ran.via.clone(), ran.route.model.id.clone()))
             }
             _ => Some((turn, model)),
@@ -1472,10 +1508,15 @@ impl Outgoing {
         let mut ran = agent.routes();
         let known = ran.iter().position(|ran| ran.on(&route.model.provider));
         let known = known.map(|at| ran.remove(at));
+        let (settled, own) = match known {
+            Some(known) => (known.settled, known.own),
+            None => (settled, self.own.clone()),
+        };
         ran.push(Ran {
-            settled: known.map_or(settled, |known| known.settled),
             route: route.clone(),
+            settled,
             via,
+            own,
         });
         route
     }
@@ -1746,16 +1787,10 @@ impl Outgoing {
         let mut request = self.request.clone();
         request.model = model.to_owned();
         request.messages = messages.to_vec();
-        request.messages.push(Message::User(summary_prompt(
-            "Condense the conversation for the next turn.",
-            "",
-        )));
         if let Some(inventory) = &self.inventory {
             request.tools = inventory.offered(model);
         }
-        let context = Arc::make_mut(&mut request.context);
-        context.compacting = true;
-        context.compaction_attempts = 8;
+        let mut request = condensing(request);
         compacting();
         Some(
             heartbeat(COMPACTING_STATUS_EVERY, &compacting, || {
@@ -1772,6 +1807,28 @@ impl Outgoing {
                 (summary, reply)
             }),
         )
+    }
+
+    /// Whether the history `messages` of the teammate `agent`, whose last reply `reported` its
+    /// size, is summarized before its next Turn, on the route that serves it. The rule is the main
+    /// conversation's, but for what turns only the automatic compaction off, which does not reach a
+    /// teammate, and for how few replies are enough (fixtures/background/
+    /// team-interrupt-120x40.json, t-compact, t-compact-off, t-compact-setting and
+    /// t-compact-disabled).
+    pub(super) fn condenses(
+        &self,
+        settings: &AutoCompact,
+        agent: &AgentTurn,
+        messages: &[Message],
+        reported: ContextAnchor,
+    ) -> bool {
+        let Some((via, _)) = self.serving(agent).filter(|_| !settings.never) else {
+            return false;
+        };
+        let model = self.agent_route(agent).model.id;
+        let limits =
+            (via.provider).compaction_limits(&model, &via.credential, settings.max_context);
+        settings.past(limits, context_size(messages, reported, 0))
     }
 
     /// A persisted boundary makes deferred tool discovery start afresh.
@@ -3066,6 +3123,7 @@ impl Chat {
             }
         }
         let mut messages = self.session.history().to_vec();
+        let begins = messages.is_empty();
         let attached = mentioned.attached.clone();
         let model = self
             .session
@@ -3090,6 +3148,7 @@ impl Chat {
             inventory: self.inventory.clone(),
             attempts,
             own: self.own_providers(provider.id()),
+            begins,
             provider,
             credential,
             anthropic_fetch_model: self.anthropic_fetch_model.clone(),
@@ -3118,6 +3177,7 @@ impl Chat {
             inventory: None,
             attempts: None,
             own: self.own_providers(provider.id()),
+            begins: false,
             provider,
             credential,
             anthropic_fetch_model: self.anthropic_fetch_model.clone(),

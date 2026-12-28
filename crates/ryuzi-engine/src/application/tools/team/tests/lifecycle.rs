@@ -20,15 +20,15 @@ const LIMIT: Duration = Duration::from_secs(20);
 /// The first teammate of a team as another thread sees it, and how many of its requests were
 /// answered.
 #[derive(Clone)]
-struct Seen {
-    team: Team,
-    answered: Arc<AtomicUsize>,
-    over: Arc<AtomicBool>,
+pub(super) struct Seen {
+    pub(super) team: Team,
+    pub(super) answered: Arc<AtomicUsize>,
+    pub(super) over: Arc<AtomicBool>,
 }
 
 impl Seen {
     /// Waits until its Turn ended after `answered` requests.
-    fn rests_after(&self, answered: usize) {
+    pub(super) fn rests_after(&self, answered: usize) {
         let since = Instant::now();
         let rests = || {
             let members = self.team.members();

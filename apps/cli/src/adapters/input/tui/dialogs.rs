@@ -124,6 +124,15 @@ impl Dialog<'_> {
         }
     }
 
+    /// Whether Enter on the choice `focus` allows or starts something. The settings dialog opens on
+    /// the offer to have the file fixed.
+    fn allows(&self, focus: usize) -> bool {
+        match self {
+            Dialog::Settings(_) => focus != 1,
+            _ => focus != self.first_focus(),
+        }
+    }
+
     /// What Enter on the focused choice does.
     fn choose(&self, focus: usize) -> Answer {
         match (self, focus) {
@@ -274,6 +283,9 @@ pub(super) fn ask_with(
         let armed = hinted(console);
         let state = (focus, armed.is_some());
         if drawn != Some(state) {
+            if drawn.is_none() {
+                console.begin_prompt()?;
+            }
             draw(dialog.rows(size()?.0, focus, armed.is_some()))?;
             if drawn.is_none() {
                 console.first_frame()?;
@@ -352,15 +364,18 @@ fn ask_transfer(
             history_size = None;
             drawn = None;
             if !matches!(&event, Some(Event::Input(input)) if input.cancels()) {
+                drop_event(console, &event);
                 continue;
             }
         }
         let key = match event {
-            None => continue,
             Some(Event::Input(Input::Key(key))) if fits || matches!(key, Key::Esc | Key::CtrlC) => {
                 key
             }
-            Some(_) => continue,
+            _ => {
+                drop_event(console, &event);
+                continue;
+            }
         };
         if let Some(answer) = dialog_key(dialog, key, &mut focus, console) {
             break answer;
@@ -370,6 +385,13 @@ fn ask_transfer(
     Ok(answer)
 }
 
+/// A key that the dialog could not take counts as lost.
+fn drop_event(console: &mut Console, event: &Option<Event>) {
+    if matches!(event, Some(Event::Input(input)) if input.types()) {
+        console.lost = Some(console.last_read);
+    }
+}
+
 pub(super) fn dialog_key(
     dialog: &Dialog,
     key: Key,
@@ -377,10 +399,18 @@ pub(super) fn dialog_key(
     console: &mut Console,
 ) -> Option<Answer> {
     let choices = dialog.choices();
-    match key.unbound() {
+    let key = key.unbound();
+    if key != Key::Enter && console.lost_in_one_go() {
+        // Typed on in one go with the lost key: the pause after it has not begun.
+        console.lost = Some(console.last_read);
+    }
+    match key {
         // Focus wraps from either end to the other.
         Key::Up => *focus = (*focus + choices - 1) % choices,
         Key::Down => *focus = (*focus + 1) % choices,
+        // A key typed in one go with this one was lost: the focus may stand elsewhere than the
+        // person left it.
+        Key::Enter if dialog.allows(*focus) && console.lost_in_one_go() => console.held_back(),
         Key::Enter => return Some(dialog.choose(*focus)),
         Key::Esc => return Some(dialog.escape()),
         Key::CtrlC if second_press(console) => return Some(dialog.interrupt()),

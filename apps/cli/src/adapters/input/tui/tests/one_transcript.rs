@@ -229,6 +229,9 @@ fn both(name: &str, script: Script<'_>) -> (Vec<Entry>, Vec<Entry>) {
     let entries = shell
         .conversation
         .open_journal(Recorder::reopened(journal, &reopened), &reopened);
+    // No task outlives the program (exit-dialog-kinds-120x40.json, move-mix, attached).
+    let counts = |entry: &Entry| matches!(entry, Entry::Row(row) if row.ends_with("still running"));
+    assert!(!entries.iter().any(counts), "{name}: {entries:?}");
     (live, compared(&entries))
 }
 
