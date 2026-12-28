@@ -775,8 +775,12 @@ pub fn run_with_hooks<E: Effects>(
                                     call.text("command").unwrap_or_default(),
                                     ask,
                                 ),
-                                // agent-mcp-servers-print.json, inline-plan.
-                                name if matches!(ask, Ask::Mcp) && mode == Mode::Plan => {
+                                // agent-mcp-servers-print.json, inline-plan and
+                                // session-plan-readonly.
+                                name if matches!(ask, Ask::Mcp)
+                                    && mode == Mode::Plan
+                                    && !actions.judged().mcp_only_reads(name) =>
+                                {
                                     format!("Cannot call {name} while in plan mode.")
                                 }
                                 _ => unanswered_text(&call.name, ask),

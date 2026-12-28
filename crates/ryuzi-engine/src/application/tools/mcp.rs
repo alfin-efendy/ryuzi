@@ -118,6 +118,9 @@ pub struct Tool {
     pub title: Option<String>,
     pub description: Option<String>,
     pub input_schema: Value,
+    /// Whether the server says that the tool only reads (`annotations.readOnlyHint`). It is the
+    /// server's own claim, which counts in plan mode alone.
+    pub read_only: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -184,6 +187,8 @@ pub(super) struct Definition {
     pub server: McpServer<'static>,
     /// One of the two sign-in tools supplied for a challenged server.
     pub is_auth_tool: bool,
+    /// [`Tool::read_only`].
+    pub read_only: bool,
     /// The number of the client whose server has it.
     pub client: u64,
 }
@@ -229,6 +234,7 @@ fn sign_in_tools() -> [Tool; 2] {
             title: None,
             description: Some("Begin signing in to this MCP server and obtain the authorization address.".into()),
             input_schema: json!({"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{},"additionalProperties":false}),
+            read_only: false,
         },
         Tool {
             name: "complete_authentication".into(),
@@ -237,6 +243,7 @@ fn sign_in_tools() -> [Tool; 2] {
             input_schema: json!({"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{
                 "callback_url":{"description":"The full callback URL from the browser address bar after authorizing, e.g. http://localhost:<port>/callback?code=...&state=...","type":"string"}
             },"required":["callback_url"],"additionalProperties":false}),
+            read_only: false,
         },
     ]
 }
@@ -279,6 +286,7 @@ fn definitions(
                 spec,
                 server,
                 is_auth_tool,
+                read_only: tool.read_only,
                 client,
             });
         }

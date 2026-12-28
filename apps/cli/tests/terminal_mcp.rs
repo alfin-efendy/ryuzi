@@ -369,6 +369,8 @@ fn replay(choice: &str) -> Capture {
                 &unsafe_text,
             ],
         )
+    } else if choice == "plan-reads" {
+        workspace(&probe, &["--read-only"])
     } else {
         workspace(&probe, &[])
     };
@@ -380,6 +382,10 @@ fn replay(choice: &str) -> Capture {
     add_peer(&ws, &second, false);
     if choice == "ask" {
         probe.write_settings(&json!({"permissions":{"ask":[NAME]}}).to_string());
+    }
+    let plans = choice.starts_with("plan");
+    if plans {
+        probe.write_settings(&json!({"permissions":{"allow":[NAME]}}).to_string());
     }
     let (id, value) = match choice {
         "save" => ("toolu_m2_c2_1", "first"),
@@ -401,6 +407,9 @@ fn replay(choice: &str) -> Capture {
     ];
     let mock = scripted_provider(&probe.dir("mock"), &scripts, choice == "unsafe");
     let mut argv = ARGS.to_vec();
+    if plans {
+        argv[1] = "plan";
+    }
     let mut steps = vec![
         wait_for("ready", &composer()),
         text("prompt", "Call echo."),
@@ -412,7 +421,7 @@ fn replay(choice: &str) -> Capture {
     }
     if choice == "deny" {
         argv.extend(["--disallowedTools", NAME]);
-    } else {
+    } else if choice != "plan-reads" {
         steps.push(wait_for("question", "Do you want to proceed?"));
         if choice == "save" {
             steps.extend([keys("select", &["Down"]), sleep("selected", 300)]);
@@ -420,14 +429,14 @@ fn replay(choice: &str) -> Capture {
         steps.push(keys(
             "decision",
             match choice {
-                "no" => &["Down", "Down", "Enter"],
+                "no" | "plan-no" => &["Down", "Down", "Enter"],
                 "ask" => &["Down", "Enter"],
                 "escape" => &["Esc"],
                 _ => &["Enter"],
             },
         ));
     }
-    let rejected = matches!(choice, "no" | "escape" | "ask");
+    let rejected = matches!(choice, "no" | "escape" | "ask" | "plan-no");
     if choice == "unsafe" {
         steps.extend([wait_for("result", "Called probe"), tick("reply")]);
     }
@@ -743,6 +752,18 @@ fn mcp_ask_rule_cannot_save() {
         .join("\n");
     assert!(rows.contains("1. Yes") && rows.contains("2. No"));
     assert!(!rows.contains("don't ask again"));
+}
+
+/// In plan mode an allow rule does not run a server's tool: the person is asked, and only a yes
+/// runs it. One the server says only reads is judged by the rules, as in the default mode
+/// (background/agent-mcp-servers-print.json, session-plan-allowed and
+/// session-plan-readonly-allowed; the shell's question is read from chunk-apeq4vjx.js, `BVt`).
+#[test]
+#[ignore = "pseudo-console lane"]
+fn mcp_plan_asks_over_an_allow_rule() {
+    for choice in ["plan-yes", "plan-no", "plan-reads"] {
+        replay(choice);
+    }
 }
 
 #[test]

@@ -4248,6 +4248,7 @@ mod tests {
                     title: (end == "GHI789").then(|| "Friendly".into()),
                     description: Some("d".repeat(400)),
                     input_schema: Default::default(),
+                    read_only: false,
                 })
                 .into(),
         };
@@ -4324,6 +4325,7 @@ mod tests {
                 title: Some("Friendly".into()),
                 description: None,
                 input_schema: Default::default(),
+                read_only: false,
             }],
         };
         let name = server.full_name(&server.tools[0]);

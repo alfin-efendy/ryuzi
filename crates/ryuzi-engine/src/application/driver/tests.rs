@@ -2064,6 +2064,7 @@ fn long_result(characters: usize, shell: bool) -> Actions<Ran> {
             title: None,
             description: None,
             input_schema: serde_json::json!({"type": "object"}),
+            read_only: false,
         }],
     };
     actions.set_mcp(LongResult(server, characters));

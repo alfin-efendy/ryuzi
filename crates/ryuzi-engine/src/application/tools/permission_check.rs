@@ -1344,7 +1344,16 @@ impl<E: Effects> Actions<E> {
                     Decision::Allow(Grant::Mode)
                 }
                 (name, ..) if name.starts_with("mcp__") => match judged.mcp_server(name) {
-                    Some(server) => decide(Call::Mcp { name, server }),
+                    Some(server) => judged.policy.decide_with_paths(
+                        Call::Mcp {
+                            name,
+                            server,
+                            read_only: judged.mcp_only_reads(name),
+                        },
+                        &judged.places,
+                        judged.shell_mode(),
+                        |path, _| Some(path.to_owned()),
+                    ),
                     // The availability check above lets no such name through; a tool with no
                     // known server is never granted by a rule.
                     None => Decision::Ask(Ask::Mcp),

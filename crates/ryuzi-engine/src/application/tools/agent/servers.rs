@@ -194,7 +194,7 @@ mod tests {
     use super::super::{Answer, Content, Tools};
     use super::*;
     use crate::domain::agent::agent;
-    use crate::domain::permission::{Policy, Rule, Source};
+    use crate::domain::permission::{DeclaredMode, Mode, Policy, Rule, Source};
     use crate::domain::session::Entrypoint;
     use serde_json::json;
     use std::slice;
@@ -218,6 +218,7 @@ mod tests {
             title: None,
             description: None,
             input_schema: json!({"type": "object"}),
+            read_only: false,
         }
     }
 
@@ -437,6 +438,44 @@ mod tests {
                 assert_eq!(results(&requests[1].1), [answers], "{list:?}");
                 assert_eq!(results(&messages).last(), Some(&"dynamic"), "{list:?}");
             }
+        }
+    }
+
+    /// A sub-agent that plans, with the Session or by its definition alone, calls a server's tool
+    /// that a rule allows only where the server says that it only reads (session-plan-allowed and
+    /// session-plan-readonly-allowed). The hint counts for the server that gave it.
+    #[test]
+    fn a_sub_agent_that_plans_calls_only_what_a_server_says_only_reads() {
+        let clients = [Entrypoint::Print, Entrypoint::Shell];
+        let cases = clients
+            .into_iter()
+            .flat_map(|client| [(client, false), (client, true)])
+            .flat_map(|(client, own)| [(client, own, false), (client, own, true)]);
+        for (client, own_mode, reads) in cases {
+            let what = format!("{client:?} {own_mode} {reads}");
+            let log = Log::default();
+            let mut memory = Memory::default();
+            let mut keeper = keeper(Some(&["Read"]));
+            if own_mode {
+                keeper.definition.permission_mode = DeclaredMode::parse("plan");
+            }
+            let mut actions = session(client, &mut memory, keeper, &log);
+            match (own_mode, client) {
+                (true, _) => {}
+                (false, Entrypoint::Shell) => actions.set_shell_mode(Mode::Plan),
+                (false, _) => actions.set_mode(Mode::Plan),
+            }
+            let served = log.clone();
+            actions.start_servers_with(Arc::new(move |name, _| {
+                let mut server = fake(name, "own", &served);
+                server.server.tools[0].read_only = reads;
+                Some(Box::new(server))
+            }));
+            let echo = uses(call("e", "mcp__probe__echo", "{}"));
+            let _ = turn(&mut actions, vec![vec![launch()], echo, done(), done()]);
+            let log = log.lock().unwrap();
+            let called = log.iter().any(|line| line == "call probe echo");
+            assert_eq!(called, reads, "{what}: {log:?}");
         }
     }
 

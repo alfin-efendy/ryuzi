@@ -310,6 +310,8 @@ pub enum Call<'a> {
     Mcp {
         name: &'a str,
         server: McpServer<'a>,
+        /// Whether the server says that the tool only reads.
+        read_only: bool,
     },
 }
 

@@ -914,6 +914,7 @@ fn with_servers(value: &Value, root: &Path) -> Value {
                 None => options.extend(["--instructions", &says]),
                 Some("slow") => options.extend(["--delay-list", "--instructions", &says]),
                 Some("silent") => {}
+                Some("readonly") => options.extend(["--read-only", "--instructions", &says]),
                 // An option the server does not know ends it at once.
                 Some("exit") => options.push("--exit"),
                 Some(mode) => panic!("no mode {mode}"),
@@ -1370,24 +1371,76 @@ fn the_sessions_rules_decide_a_call_to_a_definitions_server() {
     }
 }
 
-/// Ticket 77 (session-plan): plan mode refuses the main conversation's call of a server's tool with
-/// the words a sub-agent's gets (inline-plan).
+/// Plan mode refuses the main conversation's call of a server's tool with the words a sub-agent's
+/// gets (inline-plan), also where a rule allows the tool. One the server says only reads is judged
+/// by the rules as in the default mode: refused for want of a permission, or run by the rule.
 #[test]
 fn plan_mode_refuses_the_main_conversations_call_of_a_servers_tool_alike() {
-    let case = server_case("session-plan");
-    let load = json!({"query": "select:mcp__probe__echo"});
-    let scripts = [
-        call("toolu_load", "ToolSearch", load),
-        call("toolu_e", "mcp__probe__echo", json!({"text": "hello"})),
-        text_script("msg_done", "MAIN_DONE"),
-    ];
-    let run = serve(&case, true, &scripts);
-    assert_eq!(run.code(), Some(0), "{}", run.stderr());
-    let answered = body(&run, 2);
-    let recorded = &case["main"]["results"][1];
-    assert_eq!(last_result(&answered), recorded_result(recorded));
-    assert!(last_result_flag(&answered));
-    assert_received(&case, &run);
+    for name in [
+        "session-plan",
+        "session-plan-allowed",
+        "session-plan-readonly",
+        "session-plan-readonly-allowed",
+    ] {
+        let case = server_case(name);
+        let load = json!({"query": "select:mcp__probe__echo"});
+        let scripts = [
+            call("toolu_load", "ToolSearch", load),
+            call("toolu_e", "mcp__probe__echo", json!({"text": "hello"})),
+            text_script("msg_done", "MAIN_DONE"),
+        ];
+        let run = serve(&case, true, &scripts);
+        assert_eq!(run.code(), Some(0), "{name}: {}", run.stderr());
+        let answered = body(&run, 2);
+        let recorded = &case["main"]["results"][1];
+        assert_eq!(last_result(&answered), recorded_result(recorded), "{name}");
+        let refused = recorded["isError"] == true;
+        assert_eq!(last_result_flag(&answered), refused, "{name}");
+        assert_received(&case, &run);
+    }
+}
+
+/// What holds for the main conversation in plan mode (session-plan-allowed and
+/// session-plan-readonly-allowed) holds for a sub-agent, for a server of the Session as for its
+/// definition's own, and whether the Session plans or the definition alone does.
+#[test]
+fn plan_mode_refuses_a_sub_agents_call_of_a_servers_tool_that_a_rule_allows() {
+    let refusal = recorded_result(&server_case("inline-plan")["sub-agent"]["results"][0]);
+    for (name, marker) in [("session-all", "SESSION"), ("inline-call", "PROBE")] {
+        for (by_definition, reads) in [(false, false), (false, true), (true, false), (true, true)] {
+            let what = format!("{name} {by_definition} {reads}");
+            let mut case = server_case(name);
+            let given = &mut case["given"];
+            given["permissions"] = json!({"allow": ["mcp__probe__echo"]});
+            match by_definition {
+                true => given["agents"]["reviewer"]["permissionMode"] = json!("plan"),
+                false => given["argv"] = json!(["--permission-mode", "plan"]),
+            }
+            if reads {
+                let server = json!({"probe": format!("{{server {marker} readonly}}")});
+                match marker {
+                    "PROBE" => given["agents"]["reviewer"]["mcpServers"] = json!([server]),
+                    _ => given["mcpConfig"] = server,
+                }
+            }
+            let calls = recorded_calls(&case);
+            let ended = calls.len();
+            let mut scripts = vec![of_main(&agent_call("toolu_main", "reviewer", false))];
+            let child = calls.into_iter();
+            let child = child.chain([text_script("msg_child", "CHILD_DONE")]);
+            scripts.extend(child.map(|script| of_agent(CHILD_TASK, &script)));
+            scripts.push(of_main(&text_script("msg_done", "MAIN_DONE")));
+            let run = serve(&case, true, &scripts);
+            assert_eq!(run.code(), Some(0), "{what}: {}", run.stderr());
+            let answered = body(&run, ended + 1);
+            let expected = if reads { "echo: hello" } else { &refusal };
+            assert_eq!(last_result(&answered), expected, "{what}");
+            assert_eq!(last_result_flag(&answered), !reads, "{what}");
+            let received = received(&run, marker).unwrap().concat();
+            let calls = received.iter().filter(|method| *method == "tools/call");
+            assert_eq!(calls.count(), usize::from(reads), "{what}");
+        }
+    }
 }
 
 /// The processes of the server `marker` that still run.

@@ -2606,6 +2606,7 @@ impl<T: Exchange> Protocol<T> {
                 title: tool["title"].as_str().map(str::to_owned),
                 description: tool["description"].as_str().map(str::to_owned),
                 input_schema: tool["inputSchema"].clone(),
+                read_only: tool["annotations"]["readOnlyHint"] == true,
             }));
             let next = result["nextCursor"].as_str();
             let limit = if page.len() > remaining || (tools.len() == TOOLS && next.is_some()) {
@@ -3617,6 +3618,7 @@ mod tests {
             title: None,
             description: Some(description.into()),
             input_schema: json!({"type":"object"}),
+            read_only: false,
         };
         let long = "x".repeat(500_000);
         let listed = |extra: &str| {
@@ -3684,6 +3686,7 @@ mod tests {
             title: None,
             description: Some(description.into()),
             input_schema: json!({"type":"object"}),
+            read_only: false,
         };
         let mut server = Server {
             name: "probe".into(),
@@ -3827,6 +3830,7 @@ mod tests {
             title: None,
             description: None,
             input_schema: json!({}),
+            read_only: false,
         }]);
         let cancel = Cancel::default();
         cancel.cancel();
