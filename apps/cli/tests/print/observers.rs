@@ -1367,6 +1367,49 @@ fn the_turn_of_a_report_gives_an_observer_no_more_time() {
     assert_eq!(ran.records.last().unwrap()["result"], "LEAD_MORE");
 }
 
+/// A pending wake-up holds the run, but gives an observer at work no more time than its five
+/// seconds: it is stopped then without a word, also under a wait ceiling that comes later, and the
+/// run ends with the wake-up's Turn (chunk-jweyq8hm.js `vD` and `bD`: the same deadline as a moved
+/// call's; not recorded).
+#[test]
+fn a_pending_wake_up_gives_an_observer_no_more_time() {
+    let pace = json!({"delaySeconds": 60, "reason": "Watching.", "prompt": "check the build"});
+    let pace = tool_use_script("msg_1", "toolu_1", "ScheduleWakeup", &pace.to_string());
+    let case = led(
+        "watcher",
+        &[
+            ("main", "", pace),
+            ("main", "", text_script("msg_2", "LEAD_DONE")),
+            ("main", "", text_script("msg_3", "LEAD_WOKEN")),
+            ("OBS_WATCHER", "never", text_script("msg_4", "OBS_ONE")),
+        ],
+    );
+    let clock = case.dirs.harness().join("clock");
+    let argv = [&LED[..], &["Say done."]].concat();
+    let running = case.run_with(&argv, "", true, None, |command| {
+        observed(command);
+        command.env("RYUZI_PRINT_BG_WAIT_CEILING_MS", "6000");
+        command.env("RYUZI_TEST_CLOCK", &clock);
+    });
+    case.until("the run's wait", |case| Until::Waits.happened(case));
+    assert_eq!(case.requests(&["OBS_WATCHER", DIRECT]).len(), 1);
+    // Past the observer's five seconds and the ceiling. A minute's wait ends with a minute of
+    // the clock.
+    std::thread::sleep(Duration::from_secs(7));
+    fs::write(&clock, "120").unwrap();
+    case.until("the wake-up's Turn", |case| {
+        case.requests(&["BODY_LEAD", "check the build", "LEAD_DONE"])
+            .len()
+            == 1
+    });
+    let woken = Instant::now();
+    let ran = running.finish();
+    let after = woken.elapsed();
+    assert!(after < Duration::from_secs(4), "{after:?}");
+    assert_eq!((ran.stderr.as_str(), ran.code), ("", Some(0)));
+    assert_eq!(ran.records.last().unwrap()["result"], "LEAD_WOKEN");
+}
+
 /// The case `name` of the review's recording.
 fn reviewed(name: &str) -> Value {
     let fixture: Value = serde_json::from_str(include_str!(

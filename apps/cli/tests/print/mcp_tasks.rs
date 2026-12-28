@@ -163,7 +163,8 @@ fn replay(
 /// peer, over its transport, `{release}` in them being a file made once the results of the
 /// recorded calls have reached the Provider, its queue unless `queue` replaces it, its argv and
 /// its variables under their Ryuzi names, the permissions `allow`, the user settings `settings`
-/// and the variables `env` besides: the run and its stderr.
+/// and the variables `env` besides: the run and its stderr. A wake-up still pending seven seconds
+/// after the last request comes due then.
 fn launch(
     name: &str,
     peer_args: &[&str],
@@ -176,6 +177,7 @@ fn launch(
     let dirs = workspace(json!({ "allow": allow }));
     let log = dirs.harness().join("peer.jsonl");
     let release = dirs.harness().join("release");
+    let clock = dirs.harness().join("clock");
     let mut args = vec![
         json!("--log"),
         json!(log),
@@ -193,9 +195,8 @@ fn launch(
     }
     let mut _listening = None;
     let server = if over == "stdio" {
-        // A call that is never answered fails after a time that no test waits for, rather than
-        // holding the run.
-        json!({"command": peer(), "args": args, "timeout": 180_000})
+        // A call that is never answered fails after a minute rather than holding the run.
+        json!({"command": peer(), "args": args, "timeout": 60000})
     } else {
         let (listening, address) = Listening::start(&strings(&json!(args)));
         _listening = Some(listening);
@@ -238,6 +239,7 @@ fn launch(
         // The recording's requests went to the built-in default Model, which Ryuzi does not
         // have (ADR 0020).
         .env("ANTHROPIC_MODEL", "claude-opus-5-5")
+        .env("RYUZI_TEST_CLOCK", &clock)
         .envs(dirs.git_guard())
         .envs(env.iter().copied());
     for (name, value) in case["env"].as_object().unwrap() {
@@ -257,6 +259,10 @@ fn launch(
             }
             if requests != last.0 {
                 last = (requests, Instant::now());
+            }
+            if last.1.elapsed() >= Duration::from_secs(7) {
+                // A minute's wait ends with a minute of the clock.
+                fs::write(&clock, "120").unwrap();
             }
             std::thread::sleep(Duration::from_millis(50));
         }
@@ -852,7 +858,9 @@ fn a_moved_call_waits_with_a_background_command() {
 /// A pending wake-up holds the run, but gives a moved call no more time than its five seconds:
 /// a wait ceiling that comes later neither names nor stops the call, and once the wake-up's Turn
 /// ended the run ends without a further wait (chunk-jweyq8hm.js `vD`, `bD` and `Hv.park`: the
-/// deadline runs beside the wake-up and outlives its Turn; not recorded).
+/// deadline runs beside the wake-up and outlives its Turn; not recorded). The same goes for a
+/// wake-up that its Turn sets again and one that is cancelled. The first comes due seven seconds
+/// after the Turn, once the call's five and the ceiling are over.
 #[test]
 fn a_pending_wake_up_gives_a_moved_call_no_more_time() {
     let call = |n: usize, name: &str, input: Value| {
@@ -860,34 +868,41 @@ fn a_pending_wake_up_gives_a_moved_call_no_more_time() {
         tool_use_script(&format!("msg_{n}"), &id, name, &input.to_string())
     };
     let pace = json!({"delaySeconds": 60, "reason": "Watching.", "prompt": "check the build"});
-    let queue = vec![
+    let started = [
         call(1, "mcp__peer__slow", json!({"text": "one"})),
-        call(2, "ScheduleWakeup", pace),
+        call(2, "ScheduleWakeup", pace.clone()),
         text_script("msg_3", "Started."),
-        text_script("msg_4", "Woken."),
     ];
-    let under = |ceiling| {
+    let under = |ceiling, woken: &[String], told: &[&str]| {
         let env = [("RYUZI_PRINT_BG_WAIT_CEILING_MS", ceiling)];
         let hang = ["--fault", "1=hang"];
-        let queue = Some(queue.clone());
-        let (run, stderr) = launch("move-none", &hang, queue, json!([]), None, &env);
-        assert_eq!(run.bodies.len(), 4);
+        let queue = [&started, woken].concat();
+        let requests = queue.len();
+        let (run, stderr) = launch("move-none", &hang, Some(queue), json!([]), None, &env);
+        assert_eq!(run.bodies.len(), requests);
         assert_eq!(texts(run.last(3)), ["check the build"]);
         let results = run.results();
         let results: Vec<_> = results.iter().map(|result| &result["result"]).collect();
-        assert_eq!(results, ["Started.", "Woken."]);
+        assert_eq!(results, told);
         assert!(run.cancelled(), "the server is told the call is cancelled");
         (stderr, run.after_last)
     };
-    let (later, long) = std::thread::scope(|scope| {
-        let later = scope.spawn(|| under("8000"));
-        let long = scope.spawn(|| under("600000"));
-        (later.join().unwrap(), long.join().unwrap())
+    let once = [text_script("msg_4", "Woken.")];
+    let again = [
+        call(4, "ScheduleWakeup", pace),
+        text_script("msg_5", "Again."),
+        call(6, "ScheduleWakeup", json!({"stop": true})),
+        text_script("msg_7", "Stopped."),
+    ];
+    let (once, again) = std::thread::scope(|scope| {
+        let once = scope.spawn(|| under("6000", &once, &["Started.", "Woken."]));
+        let again = scope.spawn(|| under("600000", &again, &["Started.", "Again.", "Stopped."]));
+        (once.join().unwrap(), again.join().unwrap())
     });
     let ends = |(stderr, waited): &(String, Duration)| {
         stderr.is_empty() && *waited < Duration::from_secs(5)
     };
-    assert!(ends(&later) && ends(&long), "{later:?}, {long:?}");
+    assert!(ends(&once) && ends(&again), "{once:?}, {again:?}");
 }
 
 /// A moved call whose server never answers does not hold the run: print mode's wait ceiling stops

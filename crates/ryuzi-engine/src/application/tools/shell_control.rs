@@ -251,6 +251,14 @@ impl<E: Effects> Actions<E> {
         (self.agents.observing.as_ref()).map_or_else(Vec::new, |observing| observing.stop())
     }
 
+    /// Ends what the observers at work do now, the reports they would still make with it. They go
+    /// on with the next digest.
+    pub fn interrupt_observers(&self) {
+        if let Some(observing) = &self.agents.observing {
+            observing.interrupt();
+        }
+    }
+
     /// Lists the background commands and the moved calls to tool servers that run, the
     /// sub-agents' too, also while a Turn holds these Actions.
     pub fn board(&self) -> board::Board {
