@@ -764,17 +764,26 @@ pub struct AgentTurn {
     helper: bool,
 }
 
-/// What a sub-agent started on, whether its requests can ask for just that ([`settles`]), and
-/// the Provider and account that served it last.
+/// What a sub-agent started on, whether its requests can ask for just that ([`settles`]), the
+/// Provider and account that served it last, and the Providers its conversation had as it started
+/// there ([`Chat::own_providers`]).
 struct Ran {
     route: AgentRoute,
     settled: bool,
     via: Route,
+    own: Arc<[String]>,
 }
 
 impl Ran {
     fn on(&self, provider: &str) -> bool {
         self.route.model.provider == provider
+    }
+
+    /// Whether it goes along to `now`, which answers the conversation: to a target of a Combo,
+    /// where the user had chosen that Provider for the conversation it is part of (ADR 0062), and
+    /// not where the Combo was chosen once that conversation was emptied.
+    fn goes_along(&self, now: &Route) -> bool {
+        now.credential.combo && self.own.iter().any(|own| own == now.provider.id())
     }
 }
 
@@ -853,6 +862,13 @@ impl AgentTurn {
     /// What its requests go out on, once it started ([`Outgoing::start_agent`]).
     pub fn ran(&self) -> Option<AgentRoute> {
         self.routes().last().map(|ran| ran.route.clone())
+    }
+
+    /// Whether its conversation had all of `providers` as it started.
+    pub(super) fn had(&self, providers: &[String]) -> bool {
+        let routes = self.routes();
+        let ran = routes.last();
+        ran.is_some_and(|ran| providers.iter().all(|provider| ran.own.contains(provider)))
     }
 
     /// `turn`, its requests carrying the level told of it as it started: they ask for that by its
@@ -949,6 +965,8 @@ pub struct Outgoing {
     credential: Credential,
     /// The Providers of the conversation this belongs to ([`Chat::own_providers`]).
     own: Arc<[String]>,
+    /// The conversation begins with this Turn, or begins again: nothing of it goes with the prompt.
+    begins: bool,
     anthropic_fetch_model: Option<String>,
     /// The Session's [`RemovedImages`], shared by every request about it.
     removed_images: RemovedImages,
@@ -1399,6 +1417,7 @@ impl Outgoing {
             provider,
             credential,
             own: self.own.clone(),
+            begins: false,
             anthropic_fetch_model: self.anthropic_fetch_model.clone(),
             removed_images: self.removed_images.clone(),
             accounts: self.accounts.clone(),
@@ -1426,8 +1445,8 @@ impl Outgoing {
 
     /// The route and the Model that serve `agent` from here: the route a person opened for it;
     /// else what it ran on before, when that is another Provider than the one that answers the
-    /// Turn, for its conversation goes to no other (a Combo's targets are the user's own choice
-    /// for all of it, ADR 0062); else what serves the sub-agent within whose call it runs; else
+    /// Turn, for its conversation goes to no other, unless it goes along with its Combo
+    /// ([`Ran::goes_along`]); else what serves the sub-agent within whose call it runs; else
     /// what answers the Turn. None before a Combo's first answer, and while its route to another
     /// Provider is not open.
     fn serving(&self, agent: &AgentTurn) -> Option<(Route, String)> {
@@ -1442,7 +1461,7 @@ impl Outgoing {
             None => self.own_route()?,
         };
         match agent.routes().last() {
-            Some(ran) if !ran.on(turn.provider.id()) && !turn.credential.combo => {
+            Some(ran) if !ran.on(turn.provider.id()) && !ran.goes_along(&turn) => {
                 Some((ran.via.clone(), ran.route.model.id.clone()))
             }
             _ => Some((turn, model)),
@@ -1489,10 +1508,15 @@ impl Outgoing {
         let mut ran = agent.routes();
         let known = ran.iter().position(|ran| ran.on(&route.model.provider));
         let known = known.map(|at| ran.remove(at));
+        let (settled, own) = match known {
+            Some(known) => (known.settled, known.own),
+            None => (settled, self.own.clone()),
+        };
         ran.push(Ran {
-            settled: known.map_or(settled, |known| known.settled),
             route: route.clone(),
+            settled,
             via,
+            own,
         });
         route
     }
@@ -2255,7 +2279,7 @@ impl Chat {
             judgement,
             shell: actions.has_shell(),
             mcp_needs_auth: if print {
-                actions.mcp_needs_auth().to_vec()
+                actions.mcp_needs_auth()
             } else {
                 Vec::new()
             },
@@ -2942,6 +2966,31 @@ impl Chat {
         move |selected| offers.for_sub_agent(&main, selected)
     }
 
+    /// The selection a launch makes whose main agent's definition names the Model `family`, where
+    /// its other options name `otherwise`: a Model of that family on the Provider `otherwise` is
+    /// on, as a sub-agent's family names one ([`Chat::subagent_resolver`]). `otherwise` stays
+    /// where that Provider lists none, so a family sends no conversation to another Provider, and
+    /// so does a Combo, which names its own Models.
+    pub fn main_family(&self, family: &str, otherwise: &str) -> String {
+        let offers = self.offers();
+        let selection = SelectedModel::parse(otherwise);
+        let (main, connected) = match selection.resolve(None, &offers) {
+            Ok(main) => (main, true),
+            Err(Unresolved::NotConnected(Unconnected { id, providers })) => {
+                let provider = providers.into_iter().next().unwrap_or_default();
+                (ModelRef { provider, id }, false)
+            }
+            Err(_) => return otherwise.to_owned(),
+        };
+        let offer = offers.iter().find(|offer| offer.provider == main.provider);
+        match offer.and_then(|offer| main.family_member(family, offer.models)) {
+            None => otherwise.to_owned(),
+            Some(member) if member == main => otherwise.to_owned(),
+            Some(member) if connected || selection.is_qualified() => member.qualified(),
+            Some(member) => member.id,
+        }
+    }
+
     /// Who writes the progress summaries of the sub-agents launched on `outgoing` (ADR 0001,
     /// amendment of 2026-12-24): the haiku family of their Provider, as a sub-agent's family
     /// names a Model ([`Chat::subagent_resolver`]), or the sub-agent's own Model where that
@@ -3074,6 +3123,7 @@ impl Chat {
             }
         }
         let mut messages = self.session.history().to_vec();
+        let begins = messages.is_empty();
         let attached = mentioned.attached.clone();
         let model = self
             .session
@@ -3098,6 +3148,7 @@ impl Chat {
             inventory: self.inventory.clone(),
             attempts,
             own: self.own_providers(provider.id()),
+            begins,
             provider,
             credential,
             anthropic_fetch_model: self.anthropic_fetch_model.clone(),
@@ -3126,6 +3177,7 @@ impl Chat {
             inventory: None,
             attempts: None,
             own: self.own_providers(provider.id()),
+            begins: false,
             provider,
             credential,
             anthropic_fetch_model: self.anthropic_fetch_model.clone(),

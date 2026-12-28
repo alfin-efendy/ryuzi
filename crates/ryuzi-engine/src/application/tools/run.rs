@@ -525,14 +525,18 @@ impl<E: Effects> Actions<E> {
                     Some(_) => board::Kind::Monitor,
                     None => board::Kind::Command,
                 };
+                let over = self.effects.task_over(&task.id);
                 self.tasks.push(Started {
-                    _posted: self.board.post(kind, &task.id, description, started),
+                    _posted: self
+                        .board
+                        .post(kind, &task.id, description, command, started, over),
                     shell: RunningShell {
                         id: task.id.clone(),
                         description: description.to_owned(),
                         command: command.to_owned(),
                         started,
                         moved_at_timeout,
+                        monitor: watch.is_some(),
                     },
                     task,
                     call: call.id.clone(),

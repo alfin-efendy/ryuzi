@@ -193,6 +193,7 @@ impl Opened {
             Standing::Running => "running",
             Standing::Done => "done",
             Standing::Failed => "failed",
+            Standing::Skipped => "stopped",
             Standing::Stopped => "stopped",
         };
         // A call that names no type starts the default one, but one that failed before an agent
@@ -427,6 +428,7 @@ impl Conversation {
             entries = self.settle_run_agent(opened);
             let run = Run {
                 after: opened.joined.as_ref(),
+                results: opened.journal.results(),
                 works: agent.standing == Standing::Running,
             };
             let mut rows;
@@ -486,6 +488,7 @@ impl Conversation {
         let records: Vec<Record> = opened.open.drain(..last).collect();
         let run = Run {
             after: opened.joined.as_ref(),
+            results: opened.journal.results(),
             works: false,
         };
         let (mut entries, _) = self.kept_conversation(&records, run);

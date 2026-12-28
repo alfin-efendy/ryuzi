@@ -2725,6 +2725,7 @@ pub(in super::super) const MOVE_HINT: &str = "     (ctrl+b to run in background)
 /// (fixtures/terminal/thinking-with-calls-120x40.json, main-worded-detail).
 pub(in super::super) const MOVE_CHORD_HINT: &str = "     (ctrl+x ctrl+b to run in background)";
 pub(super) const STILL_RUNNING: &str = " · 1 shell still running";
+pub(super) const MONITOR_RUNNING: &str = " · 1 monitor still running";
 
 /// A finished Turn's completion row: how long it ran and the local time it finished.
 pub(super) fn worked_row(elapsed: Duration, clock: &str) -> String {

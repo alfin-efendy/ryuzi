@@ -140,6 +140,8 @@ pub struct RunningShell {
     /// For a command print mode moved at its timeout: what its result keeps of what it printed
     /// until then ([`bash::so_far`]), and that timeout in milliseconds.
     pub moved_at_timeout: Option<(String, u64)>,
+    /// Whether a Monitor call started it.
+    pub monitor: bool,
 }
 
 impl<E: Effects> Actions<E> {
@@ -193,16 +195,16 @@ impl<E: Effects> Actions<E> {
     /// Whether a background command the Actions started is still running, or ended with its
     /// notification still to deliver ([`Actions::take_up_ends`]).
     pub fn running(&self) -> bool {
-        self.works() || self.observing()
+        self.works() || !self.mcp_tasks.is_empty() || self.observing()
     }
 
-    /// As [`Actions::running`], the observers aside.
-    fn works(&self) -> bool {
+    /// As [`Actions::running`], the observers and the moved calls to tool servers aside: what
+    /// print mode waits for until it ended or the wait's ceiling stops it.
+    pub fn works(&self) -> bool {
         !self.tasks.is_empty()
             || !self.taken.is_empty()
             || !self.agents.active.is_empty()
             || self.workflows.running()
-            || !self.mcp_tasks.is_empty()
             || self.agents.to_main.waiting() > 0
             || self.agents.has_lent()
     }
@@ -214,7 +216,7 @@ impl<E: Effects> Actions<E> {
 
     /// Whether nothing runs beside the observers, which may themselves have just ended.
     pub fn only_observers(&self) -> bool {
-        !self.works()
+        !self.works() && self.mcp_tasks.is_empty()
     }
 
     /// Nothing runs beside the observers: what was held for one is sent once another's work has
@@ -1154,6 +1156,7 @@ fn workflow_task(task: String, file: PathBuf, call: String, description: String)
             command: String::new(),
             started: Instant::now(),
             moved_at_timeout: None,
+            monitor: false,
         },
         task: Task { id: task, file },
         call,

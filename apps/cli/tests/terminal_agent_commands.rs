@@ -497,21 +497,27 @@ fn bashes_opens_what_tasks_opens() {
     let (launched, done) = (scripts[1]["text"].str(), scripts[3]["text"].str());
     let mut steps = vec![
         wait_for("composer", MODEL),
-        text("list-bas", "/bas"),
-        text("list-bashes", "hes"),
+        text("type-bas", "/bas"),
+        wait_for("list-bas", "❯\u{a0}/bas"),
+        text("type-bashes", "hes"),
+        wait_for("list-bashes", "❯\u{a0}/bashes"),
         keys("list-clear", &["Backspace"; 7]),
         text("type-launched", BASHES_PROMPT),
         keys("submit-launched", &["Enter"]),
         tick("launch replies", 2 * REPLY_EVENTS),
         wait_for("launched", launched),
         text("type-running", "/bashes"),
-        keys("bashes-running", &["Enter"]),
-        keys("bashes-esc-1", &["Escape"]),
+        keys("open-running", &["Enter"]),
+        wait_for("bashes-running", "← to go back"),
+        keys("close-running", &["Escape"]),
+        wait_for("bashes-esc-1", "● main"),
         tick("agent and notification replies", 2 * REPLY_EVENTS),
         wait_for_within("done", done, 20_000),
         text("type-ended", "/bashes"),
-        keys("bashes-ended", &["Enter"]),
-        keys("bashes-esc-2", &["Escape"]),
+        keys("open-ended", &["Enter"]),
+        wait_for("bashes-ended", "Earlier in this session"),
+        keys("close-ended", &["Escape"]),
+        wait_for("bashes-esc-2", "/tasks to see subagents"),
     ];
     steps.extend(exit_by_ctrl_c_twice());
     // The sub-agent's request waits at its gate while the Turn's reply streams, and the ticks that
@@ -1644,6 +1650,9 @@ fn send_in_the_shell(label: &str) {
         wait_for("composer", MODEL),
         text("type-run", launch["prompt"].str()),
         keys("submit-run", &["Enter"]),
+        // The count of the queued message comes while the Turn still runs, and the launch's row says
+        // how to manage the agent once that has ended.
+        wait_for_within("ended", "Backgrounded agent (↓ to manage", 30_000),
         wait_for_within("sent", "· 1 queued", 30_000),
         post("release", &format!("{}/__mock/tick?n=0", mock.base_url())),
         wait_for_within("noted", "NOTED", 30_000),
@@ -1935,7 +1944,7 @@ impl Resumed {
         let root = self.probe.profile.join("projects");
         let files = tree(&root);
         let of = |end: &str| {
-            let found = (files.iter()).find(|p| p.contains("subagents") && p.ends_with(end));
+            let found = (files.iter()).find(|p| p.contains("/subagents/") && p.ends_with(end));
             let path = found.unwrap_or_else(|| panic!("no {end} in {files:?}"));
             fs::read_to_string(root.join(path)).unwrap()
         };

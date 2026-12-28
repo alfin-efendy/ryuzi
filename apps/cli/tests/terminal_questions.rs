@@ -11,8 +11,8 @@ mod prompt_clicks;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
     clipboard_stand_in, exit_by_ctrl_c_twice, exit_when_idle, inverse_cells, inverse_runs, keys,
-    keys_apart, raw, row, sleep, text, wait_for, wait_for_rows, wait_for_title_change, wait_gone,
-    Probe, LOGO, PRODUCT, VERSION,
+    keys_apart, pause, raw, row, sleep, text, wait_for, wait_for_rows, wait_for_title_change,
+    wait_gone, Probe, LOGO, PRODUCT, VERSION,
 };
 use common::waits::{cell_waits, push_waits};
 use serde_json::Value;
@@ -543,7 +543,7 @@ fn question_page_change_drops_batched_enter() {
         ("ANTHROPIC_MODEL", "claude-opus-5-5".to_owned()),
     ];
     // Enter + 'x' in one write on Q1 must show Q2 with nothing toggled and leave the composer
-    // empty (removing `dropping_page_input` defers 'x' to the composer draft). Two Enters in one
+    // empty (`route_input` keeps 'x' from the composer draft). Two Enters in one
     // write on Q3 must show Review without submitting; a single Enter after Review's frame submits.
     let mut steps = vec![
         wait_for("ready", &format!("{PRODUCT} v{VERSION}")),
@@ -552,12 +552,14 @@ fn question_page_change_drops_batched_enter() {
         wait_for("q1", "❯ 1. Red"),
         raw("q1-enter-x", "\rx"),
         wait_for("q2", "❯ 1. [ ] A"),
+        pause("q2-pause"),
         keys("q2-enter", &["Enter"]),
         wait_for("q2-a", "❯ 1. [✔] A"),
         keys("q2-right", &["Right"]),
         wait_for("q3", "❯ 1. Small"),
         raw("q3-two-enters", "\r\r"),
         wait_for("review", "❯ 1. Submit answers"),
+        pause("review-pause"),
         keys("review-enter", &["Enter"]),
         wait_for("done", "BATCH-DONE"),
     ];
@@ -626,8 +628,8 @@ fn question_page_change_drops_before_prompt_after_draw() {
     // Start a bracketed paste in the same write as Q1's Enter, let draw_prompt publish Q2
     // (setting dialog.drawn = true and advancing Console::frame), then finish the paste.
     // Console::next tags the completed paste with before_prompt() == true while dialog.drawn is
-    // already true; removing `|| before_prompt` from `dropping_page_input` routes "earlytail"
-    // into the composer draft instead of dropping it.
+    // already true; `route_input`, which knows a new page's frame, keeps "earlytail"
+    // out of the composer draft.
     let mut steps = vec![
         wait_for("ready", &format!("{PRODUCT} v{VERSION}")),
         text("prompt-text", "Ask me."),
@@ -636,7 +638,7 @@ fn question_page_change_drops_before_prompt_after_draw() {
         raw("q1-enter-split-paste", "\r\x1b[200~early"),
         wait_for("q2", "❯ 1. [ ] A"),
         raw("q2-finish-paste", "tail\x1b[201~"),
-        sleep("q2-after-paste", 150),
+        pause("q2-pause"),
         keys("q2-right", &["Right"]),
         wait_for("q3", "❯ 1. Small"),
         keys("q3-enter", &["Enter"]),
@@ -654,7 +656,7 @@ fn question_page_change_drops_before_prompt_after_draw() {
     );
     assert_eq!(cap.exit_code(), 0);
     assert!(
-        !cap.screen("q2-after-paste")["rows"]
+        !cap.screen("q2-pause")["rows"]
             .array()
             .iter()
             .any(|line| line.str().contains("earlytail")),

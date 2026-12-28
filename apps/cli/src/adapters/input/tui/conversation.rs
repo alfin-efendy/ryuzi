@@ -22,6 +22,7 @@ mod peers;
 mod permission_rows;
 mod picker;
 mod poll;
+mod prompt_keys;
 mod replay;
 mod resumed;
 mod running;
@@ -121,7 +122,7 @@ pub(super) use replay::previewed;
 use replay::{last_compaction, transcript, Changes, Of, Source as Replayed};
 use running::{
     leave, resend_may_cure, single_bash, tool_marker, worked_row, Active, Call, CallContext,
-    McpTool, McpTools, Phase, Progress, Running, Stop, Wait, STILL_RUNNING,
+    McpTool, McpTools, Phase, Progress, Running, Stop, Wait, MONITOR_RUNNING, STILL_RUNNING,
 };
 pub(super) use running::{INTERRUPTION, MOVE_CHORD_HINT, MOVE_HINT};
 use usage::{plan_rows, read_plan, CreditPicker, PlanReply, PlanUsage, SessionUsage};
@@ -180,9 +181,6 @@ pub(super) const SPIN: Duration = Duration::from_millis(120);
 const TIMER: Duration = Duration::from_millis(16_000);
 /// How often the shell looks for a running Turn's events.
 const POLL: Duration = Duration::from_millis(40);
-/// How long the shell has had no key when the person is taken to write no prompt and to answer no
-/// panel, so that a question may open in the composer's place: Ryuzi's own (ADR 0100).
-const COMPOSING: Duration = Duration::from_millis(1_500);
 /// The longest wait between two looks at the clock while a Cron job waits for its time.
 const SCHEDULED_LOOK: Duration = Duration::from_secs(1);
 /// How often a running group's first cells blink: Ryuzi's own period, as the fixture does not
@@ -251,6 +249,8 @@ pub struct Conversation {
     /// What the shell that handed this Session over sent along and is not used up.
     pub(super) carried: Option<Carried>,
     pub(super) session_name: Option<String>,
+    /// The agent the conversation runs as, `--agent`'s or the `agent` setting's.
+    agent: Option<String>,
     /// The colour /color set for the composer's rules, none for the theme's own.
     pub(super) session_color: Option<String>,
     pub(super) session_title: Option<String>,
@@ -292,8 +292,15 @@ pub struct Conversation {
     panel: Option<Panel>,
     /// When the last key was read, whatever it went to.
     pub(super) last_key: Option<Instant>,
-    /// When the frame that first showed the open prompt was published.
+    /// When the frame that first showed the open prompt was published; none while the choices of
+    /// a resized one stand where no frame shows them yet.
     prompt_appeared: Option<Instant>,
+    /// That frame's number: a key read under an earlier one is not the prompt's.
+    prompt_first: Option<u64>,
+    /// Until when a key is typed in one go with one that went past an open prompt.
+    one_go: Option<Instant>,
+    /// The answer held back last in that time, unless another key was typed since.
+    held_back: Option<super::keys::Input>,
     /// The command's dialog with options to click, and when a frame first showed it.
     dialog_shown: Option<(clicks::Dialogue, Instant)>,
     /// The question about another Provider that is open, and when a frame first showed it.
@@ -1766,6 +1773,9 @@ impl Conversation {
             panel: None,
             last_key: None,
             prompt_appeared: None,
+            prompt_first: None,
+            one_go: None,
+            held_back: None,
             dialog_shown: None,
             release_shown: None,
             powerup_start: Instant::now(),
@@ -1820,6 +1830,7 @@ impl Conversation {
             places: None,
             journal: None,
             session_name: None,
+            agent: None,
             session_color: None,
             session_title: None,
             generate_titles: false,
@@ -2293,6 +2304,8 @@ impl Conversation {
             shared.set_task_tools(self.chat.model_id(), |key| std::env::var(key).ok());
             shared.set_plan_profile(crate::adapters::output::profile::data_dir());
             self.places = Some(shared.places());
+            let agent = shared.agents.main_name();
+            self.agent = agent.map(|name| super::printable::line(name.to_owned()));
             let launch = shared.mode();
             shared.set_shell_mode(launch);
             // Whether a one-shot job was missed is decided as the shell opens, not once its first
@@ -2529,12 +2542,12 @@ impl Conversation {
     }
 
     /// Once published, these prompts keep their own answer keys. An interrupt
-    /// read before publication still belongs to the running Turn.
-    pub(super) fn prompt_owns_interrupt(&self) -> bool {
+    /// read before publication, under frame `read`, still belongs to the running Turn.
+    pub(super) fn prompt_owns_interrupt(&self, read: Option<u64>) -> bool {
         matches!(
             self.panel,
             Some(Panel::Permission(_) | Panel::Collect(_) | Panel::Plan(_))
-        ) && !self.undrawn_prompt()
+        ) && self.reads_key(read)
     }
 
     pub(super) fn dialog_action(&self) -> Option<super::cancellation::Dismiss> {
@@ -2591,35 +2604,6 @@ impl Conversation {
 
     pub(super) fn panel_open(&self) -> bool {
         self.panel.is_some()
-    }
-
-    /// A key can precede the latest frame even if the console delivers it afterwards.
-    pub fn route_input(&mut self, input: &super::Input, before_prompt: Option<u64>) -> bool {
-        if let Some(Panel::Status {
-            panel, first_frame, ..
-        }) = &self.panel
-        {
-            if panel.tab == Tab::Usage {
-                return first_frame
-                    .is_some_and(|first| before_prompt.is_none_or(|read| read >= first));
-            }
-        }
-        let early = before_prompt.is_some() || self.undrawn_prompt();
-        if let Some(Panel::Plan(dialog)) = &self.panel {
-            let after_first = dialog
-                .first_frame
-                .is_some_and(|first| before_prompt.is_none_or(|read| read >= first));
-            if dialog.edits_feedback(input) {
-                return after_first;
-            }
-            if after_first {
-                return !early && (dialog.visible.get() || *input == super::Input::Key(Key::CtrlG));
-            }
-        }
-        if early {
-            self.defer_prompt();
-        }
-        true
     }
 
     /// Whether a call's permission prompt or a sub-agent's question about another Provider is
@@ -2812,12 +2796,12 @@ impl Conversation {
 
     pub fn undrawn_prompt(&self) -> bool {
         match &self.panel {
-            Some(Panel::Rewind(picker)) => !picker.drawn,
+            Some(Panel::Rewind(picker)) => picker.drawn.is_none(),
             Some(Panel::Permission(prompt)) => !prompt.drawn,
             Some(Panel::PeerReview(review)) => !review.drawn,
             Some(Panel::Collect(dialog)) => !dialog.drawn,
             Some(Panel::Status { first_frame, .. }) => first_frame.is_none(),
-            Some(Panel::Plan(dialog)) => !dialog.drawn,
+            Some(Panel::Plan(dialog)) => dialog.drawn.is_none(),
             _ => matches!(
                 self.history_frame(),
                 Some(PromptFrame::Pending | PromptFrame::Clipped)
@@ -2835,16 +2819,6 @@ impl Conversation {
         }
     }
 
-    /// Keys read before a question dialog's new page has been drawn and published are dropped
-    /// instead of deferred to the composer. Ryuzi's own rule until the comparator is measured
-    /// for cross-page keys.
-    pub fn dropping_page_input(&self, before_prompt: bool) -> bool {
-        matches!(
-            &self.panel,
-            Some(Panel::Collect(dialog)) if dialog.page_changed && (!dialog.drawn || before_prompt)
-        )
-    }
-
     /// Input already read belongs to the composer. Put the question back in
     /// the waiting slot in case that input opens a panel or withdraws the Turn.
     pub(super) fn defer_prompt(&mut self) {
@@ -2860,13 +2834,32 @@ impl Conversation {
         }
     }
 
-    /// A /tui command read before the old frame may have deferred its question.
+    /// The screen has another size, and the next frame lays the open prompt out anew. The person
+    /// has it in front of them all the while, so its keys stay its own. Its choices settle again
+    /// for the pointer, a plan is approved only once it is drawn again, and a consent question
+    /// asks anew.
+    pub fn resized(&mut self) {
+        self.prompt_appeared = None;
+        if let Some(Panel::Plan(dialog)) = &mut self.panel {
+            dialog.invalidate();
+        } else if self.history_frame().is_some() {
+            Self::set_drawn(self.panel.as_mut(), PromptFrame::Pending);
+        }
+    }
+
+    /// No frame shows the open prompt any more: another renderer, or a dialog over the prompt, has
+    /// the screen. A /tui command read before the old frame may have deferred its question.
     pub fn renderer_changed(&mut self) {
         Self::set_drawn(self.panel.as_mut(), PromptFrame::Pending);
-        Self::set_drawn(
-            self.running.as_mut().and_then(|r| r.waiting.as_mut()),
-            PromptFrame::Pending,
-        );
+        self.waiting_covered();
+    }
+
+    /// A prompt that waits, a background agent's too, needs a new frame to take keys.
+    fn waiting_covered(&mut self) {
+        let waiting = self.running.as_mut().and_then(|r| r.waiting.as_mut());
+        for prompt in [self.agents.deferred.as_mut(), waiting] {
+            Self::set_drawn(prompt, PromptFrame::Pending);
+        }
     }
 
     fn set_drawn(panel: Option<&mut Panel>, value: PromptFrame) {
@@ -2878,7 +2871,7 @@ impl Conversation {
             Some(Panel::Switch(switch)) => switch.drawn = value,
             Some(Panel::Plan(dialog)) => {
                 dialog.invalidate();
-                dialog.covered = true;
+                dialog.shown = false;
             }
             Some(Panel::Status { first_frame, .. }) => *first_frame = None,
             _ => {}
@@ -2888,13 +2881,7 @@ impl Conversation {
     pub fn show_waiting_prompt(&mut self) {
         if self.panel.is_some() {
             // Earlier input can open a panel over an already drawn question.
-            // Once it closes, the question needs a new frame to take keys, a background
-            // agent's too.
-            Self::set_drawn(self.agents.deferred.as_mut(), PromptFrame::Pending);
-            Self::set_drawn(
-                self.running.as_mut().and_then(|r| r.waiting.as_mut()),
-                PromptFrame::Pending,
-            );
+            self.waiting_covered();
         } else {
             self.panel = self
                 .agents
@@ -2930,25 +2917,22 @@ impl Conversation {
     /// Record the publication that transferred input to this prompt at `now`.
     pub fn drawn_at(&mut self, frame: u64, now: Instant) {
         // The plan dialog is drawn anew when it scrolls; that is not the prompt appearing.
-        let appears = match &self.panel {
-            Some(Panel::Permission(prompt)) => !prompt.drawn,
-            Some(Panel::Collect(dialog)) => !dialog.drawn,
-            Some(Panel::Plan(dialog)) => dialog.first_frame.is_none() || dialog.covered,
-            _ => false,
-        };
-        if appears {
+        if self.prompt_shown() == Some(false) {
             self.prompt_appeared = Some(now);
+            self.prompt_first = Some(frame);
         }
         self.dialog_drawn(now);
         match &mut self.panel {
-            Some(Panel::Rewind(picker)) => picker.drawn = true,
+            Some(Panel::Rewind(picker)) => {
+                picker.shown = true;
+                picker.drawn.get_or_insert(frame);
+            }
             Some(Panel::Permission(prompt)) => prompt.drawn = true,
             Some(Panel::PeerReview(review)) => review.drawn = true,
             Some(Panel::Collect(dialog)) => dialog.drawn_at(now),
             Some(Panel::Plan(dialog)) => {
-                dialog.first_frame.get_or_insert(frame);
-                dialog.covered = false;
-                dialog.drawn = true;
+                dialog.shown = true;
+                dialog.drawn.get_or_insert(frame);
             }
             Some(Panel::Status { first_frame, .. }) => {
                 first_frame.get_or_insert(frame);

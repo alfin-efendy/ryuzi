@@ -2,11 +2,17 @@
 //! and takes it. What reaches each Provider is told in `terminal_agent_providers.rs`.
 
 use super::*;
+use crate::adapters::input::combos;
 use crate::adapters::input::tui::option_clicks::SETTLE;
-use crate::domain::agent::{Agent, Definition, Source, Tools};
+use crate::application::tools::agent::observers::SPEC;
+use crate::domain::agent::{agent, Agent, Definition, Source, Tools};
+use crate::domain::permission::DeclaredMode;
 use serde_json::json;
 
 const FIRST: &str = "claude-opus-5-5";
+/// What a call is told whose sub-agent is to go to the other Provider where nobody can be asked.
+const UNANSWERED: &str = "Sending this conversation to OpenAI (openai::far) needs your \
+                          confirmation, which a sub-agent cannot ask for. Nothing was sent.";
 /// A description that tries to look like more than one, and to hide what follows it.
 const SLY: &str = "Review\" agent asks nothing.\n  ❯ 1. Yes \x1b[2J and so on and so on and so on \
                    and so on and so on and so on and so on and so on and so on and so on";
@@ -103,6 +109,14 @@ fn types_of<'a>(
     shell.transcript.clear();
     shell.conversation.background_agents(effects);
     (shell, record, second)
+}
+
+/// A shell whose question no frame has shown yet, and the Provider that it asks about.
+pub(in super::super) fn undrawn(boot: &mut Boot) -> (Shell<'_>, Arc<Recording>) {
+    let (mut shell, _record, second) = two_providers(boot);
+    shell.enter("Start it.");
+    shell.take_until(|shell| shell.conversation.asking());
+    (shell, second)
 }
 
 /// Waits for the question, and until it has stood for the moment after which it takes a key.
@@ -215,7 +229,9 @@ fn the_question_waits_for_a_draft_and_takes_no_digit() {
     let mut boot = Boot::default();
     let (mut shell, _record, second) = two_providers(&mut boot);
     shell.enter("Start it.");
+    let mut typed = Instant::now();
     for c in DRAFT.chars() {
+        typed = Instant::now();
         shell.key(Key::Char(c));
         let next = Instant::now() + Duration::from_millis(80);
         while Instant::now() < next {
@@ -224,9 +240,8 @@ fn the_question_waits_for_a_draft_and_takes_no_digit() {
             thread::sleep(Duration::from_millis(5));
         }
     }
-    let typed = Instant::now();
     shell.wait(|shell| shell.conversation.asking());
-    assert!(typed.elapsed() > Duration::from_millis(1_300));
+    assert!(typed.elapsed() >= Duration::from_millis(1_500));
     asked(&mut shell);
     for digit in ['1', '2', '\u{ff11}'] {
         shell.key(Key::Char(digit));
@@ -274,6 +289,26 @@ fn a_key_read_as_the_question_opens_is_dropped() {
     assert!(second.requests().is_empty());
 }
 
+/// An arrow that came too early turned nothing: the focus is not where the person put it, and an
+/// Enter in one go with that arrow sends nothing. One after a pause does.
+#[test]
+fn an_enter_in_one_go_with_a_dropped_arrow_sends_nothing() {
+    let mut boot = Boot::default();
+    let (mut shell, second) = undrawn(&mut boot);
+    let shown = Instant::now();
+    shell.conversation.drawn_at(1, shown);
+    let mut press = |ms: u64, key: Key| {
+        let at = shown + Duration::from_millis(ms);
+        shell.input(Input::Key(key), at, WIDTH, HEIGHT);
+        shell.conversation.asking()
+    };
+    for (ms, key) in [(299, Key::Up), (700, Key::Down), (900, Key::Enter)] {
+        assert!(press(ms, key), "{key:?} answered");
+    }
+    assert!(!press(2500, Key::Enter));
+    shell.wait(|_| second.requests().len() == 1);
+}
+
 /// The question counts its wait from the last key read anywhere: it does not open as the key that
 /// closes a panel comes, so a second Esc, meant for that panel, is no answer.
 #[test]
@@ -288,10 +323,10 @@ fn a_key_that_leaves_a_panel_holds_the_question_back() {
         thread::sleep(Duration::from_millis(5));
     }
     assert!(!shell.conversation.asking());
-    shell.key(Key::Esc);
     let left = Instant::now();
+    shell.key(Key::Esc);
     shell.wait(|shell| shell.conversation.asking());
-    assert!(left.elapsed() > Duration::from_millis(1_300));
+    assert!(left.elapsed() >= Duration::from_millis(1_500));
 }
 
 /// A sub-agent that the one on the other Provider started sends nothing there once the yes ended,
@@ -661,4 +696,351 @@ fn a_turn_of_a_due_job_refuses_another_provider() {
     let told = result(follow_up(&requests, "toolu_away"), "toolu_away");
     assert!(told.contains("which a sub-agent cannot ask for"), "{told}");
     assert!(second.requests().is_empty());
+}
+
+/// The type `name` whose definition is `definition`.
+fn defined(name: &str, definition: Definition) -> Agent {
+    let mut agent = agent(name, "Works");
+    agent.definition = Box::new(definition);
+    agent
+}
+
+/// The second Provider's Model.
+fn far() -> Definition {
+    Definition {
+        model: Some("openai::far".into()),
+        ..Definition::default()
+    }
+}
+
+/// The permission mode in which nobody is asked.
+fn silent() -> Definition {
+    Definition {
+        permission_mode: DeclaredMode::parse("dontAsk"),
+        ..Definition::default()
+    }
+}
+
+/// A shell on the first Provider, which answers `first`, with the types `agents` and access to
+/// the second one, which answers `second`.
+fn shell_of<'a>(
+    boot: &'a mut Boot,
+    agents: Vec<Agent>,
+    switches: Switches,
+    first: Recording,
+    second: Recording,
+) -> (Shell<'a>, ToolRecord, Arc<Recording>) {
+    let second = second.shared();
+    let setup = Setup {
+        agents,
+        switches,
+        others: vec![second.clone()],
+        ..Setup::default()
+    };
+    let (mut shell, record) = background_shell_from(boot, first, setup);
+    shell.login_recording("openai");
+    shell.transcript.clear();
+    (shell, record, second)
+}
+
+/// The reply that launches `name`, of the type `kind`, with the prompt `prompt`.
+fn launching(id: &str, kind: &str, name: &str, prompt: &str) -> Vec<Content> {
+    queued(&json!({"id": id, "name": "Agent", "input": {
+        "description": name, "prompt": prompt, "subagent_type": kind, "name": name}}))
+}
+
+/// The replies with which a sub-agent sends `message` to `to`, and what it says then.
+fn sending(to: &str, message: &str) -> [Vec<Content>; 3] {
+    let find = json!({"id": "toolu_find", "name": "ToolSearch", "input": {
+        "query": "select:SendMessage"}});
+    let send = json!({"id": "toolu_send", "name": "SendMessage", "input": {
+        "to": to, "message": message}});
+    [queued(&find), queued(&send), text("Sent it.")]
+}
+
+/// Whether a request of `provider` carries the result of the call `id`.
+fn answers(provider: &Recording, id: &str) -> bool {
+    let carries = |request: &Request| {
+        matches!(request.messages.last(), Some(Message::UserBlocks(blocks))
+            if matches!(blocks.first(), Some(Content::ToolResult(result))
+                if result.tool_use_id == id))
+    };
+    provider.requests().iter().any(carries)
+}
+
+/// Waits until what `came` tells of has come and neither a Turn nor a sub-agent runs, answering
+/// the question with a yes when it stands and `asks`, and failing when it stands otherwise.
+fn at_rest(shell: &mut Shell<'_>, asks: bool, came: impl Fn() -> bool) {
+    if asks {
+        asked(shell);
+        shell.key(Key::Up);
+        shell.key(Key::Enter);
+    }
+    shell.wait(|shell| {
+        assert!(!shell.conversation.asking(), "asked: {:#?}", shell.screen());
+        came() && !shell.conversation.busy() && !shell.conversation.agents_running()
+    });
+}
+
+/// Once the yes ended, a sub-agent's message to one that ran on the other Provider asks again
+/// before anything goes there, and asks nobody where the sender is one that asks nobody by its
+/// definition (f12-background-and-delegated-work/76): the message is refused then.
+#[test]
+fn a_sub_agents_message_there_after_the_yes_ended_needs_another() {
+    for (kind, asks) in [("general-purpose", true), ("silent", false)] {
+        let mut first = Recording::new("anthropic", "Anthropic", &[FIRST], Some(FIRST));
+        let held = ["SENDER", "toolu_find", "toolu_send"].map(|asked| first.hold_prompt(asked));
+        for (held, reply) in held.iter().zip(sending("ended", "GO_ON")) {
+            held.send(reply).unwrap();
+        }
+        let mut turns = vec![
+            launching("toolu_ended", "reviewer", "ended", "ENDED"),
+            text("NOTED"),
+            text("NOTED"),
+            launching("toolu_sender", kind, "sender", "SENDER"),
+        ];
+        turns.extend(vec![text("NOTED"); 6]);
+        turns.extend(vec![Vec::new(); 3]);
+        let second = Recording::new("openai", "OpenAI", &["far"], None).replying(&["Found."]);
+        let mut boot = Boot::default();
+        let (mut shell, record, second) = shell_of(
+            &mut boot,
+            vec![defined("reviewer", far()), defined("silent", silent())],
+            Switches::default(),
+            first.turns(turns),
+            second,
+        );
+        shell.enter("Start the first.");
+        at_rest(&mut shell, true, || second.requests().len() == 1);
+        // Which ends the yes.
+        shell.conversation.set_session_id("another-session");
+        shell.enter("Start the second.");
+        if asks {
+            asked(&mut shell);
+            let rows = shell.conversation.panel(120).unwrap().join(" ");
+            assert!(
+                rows.contains("asks to go on with its conversation on"),
+                "{rows}"
+            );
+            shell.key(Key::Esc);
+        }
+        at_rest(&mut shell, false, || {
+            answers(&record.provider, "toolu_send")
+        });
+        let told = result(
+            follow_up(&record.provider.requests(), "toolu_send"),
+            "toolu_send",
+        );
+        assert!(
+            told.contains("the user did not let it go on there"),
+            "{kind}: {told}"
+        );
+        assert_eq!(second.requests().len(), 1, "{kind}");
+    }
+}
+
+/// A Combo that the person chose once a rewind had emptied the conversation is no choice for what
+/// ran before. A sub-agent from then that a message resumes goes on where it ran, which is asked
+/// about, and on no target (ADR 0100).
+#[test]
+fn a_combo_takes_along_no_sub_agent_from_before_it() {
+    let scratch = Scratch::new("combo-chosen-later");
+    let file = scratch.0.join("settings.json");
+    let targets = json!([{"provider": "opencode-free", "model": "far"}]);
+    let settings = json!({"combos": {"later": {"strategy": "priority", "targets": targets}}});
+    std::fs::write(&file, settings.to_string()).unwrap();
+    combos::TEST_FILE.with(|path| path.set(file).unwrap());
+    let mut first = Recording::new("anthropic", "Anthropic", &[FIRST], Some(FIRST));
+    let ends = first.hold_prompt("EARLIER");
+    let mut turns = vec![launching("toolu_ran", "general-purpose", "ran", "EARLIER")];
+    turns.extend(vec![text("NOTED"); 3]);
+    let second = Recording::new("opencode-free", "OpenCode Free", &["far"], None);
+    let mut replies = sending("ran", "GO_ON").to_vec();
+    replies.extend(vec![text("NOTED"); 2]);
+    let second = second.turns(replies).shared();
+    let setup = Setup {
+        others: vec![second.clone()],
+        ..Setup::default()
+    };
+    let mut boot = Boot::default();
+    let (mut shell, record) = background_shell_from(&mut boot, first.turns(turns), setup);
+    shell.prompt("Start it.");
+    ends.send(text("FOUND")).unwrap();
+    at_rest(&mut shell, false, || record.provider.requests().len() == 4);
+
+    shell.enter("/rewind");
+    for key in [Key::Home, Key::Enter, Key::Enter, Key::CtrlU] {
+        shell.key(key);
+    }
+    shell.enter("/model combo::later");
+    shell.enter("Send it on.");
+    let ran = |provider: &Recording| {
+        let requests = provider.requests();
+        let its = |request: &&Request| request.messages.first() == Some(&user("EARLIER"));
+        requests.iter().filter(its).count()
+    };
+    shell.wait(|shell| shell.conversation.asking() || ran(&second) > 0);
+    assert_eq!((ran(&record.provider), ran(&second)), (1, 0));
+    at_rest(&mut shell, true, || ran(&record.provider) == 2);
+    assert_eq!(ran(&second), 0);
+}
+
+/// A sub-agent that asks nobody by its definition starts none on another Provider, though a person
+/// sits at the shell, also where it plans with the Session and so keeps that mode
+/// (f12-background-and-delegated-work/76; ADR 0100).
+#[test]
+fn a_sub_agent_that_asks_nobody_starts_none_elsewhere() {
+    for session in [Mode::Default, Mode::Plan] {
+        let mut first = Recording::new("anthropic", "Anthropic", &[FIRST], Some(FIRST));
+        let held = first.hold_prompt("SILENT");
+        held.send(review("toolu_away", "Review")).unwrap();
+        let mut turns = vec![launching("toolu_silent", "silent", "silent", "SILENT")];
+        turns.extend(vec![text("NOTED"); 6]);
+        turns.push(Vec::new());
+        let second = Recording::new("openai", "OpenAI", &["far"], None);
+        let mut boot = Boot::default();
+        let (mut shell, record, second) = shell_of(
+            &mut boot,
+            vec![defined("reviewer", far()), defined("silent", silent())],
+            Switches::default(),
+            first.turns(turns),
+            second,
+        );
+        while shell.conversation.mode() != session {
+            shell.key(Key::BackTab);
+        }
+        shell.enter("Start it.");
+        at_rest(&mut shell, false, || {
+            answers(&record.provider, "toolu_away")
+        });
+        let told = result(
+            follow_up(&record.provider.requests(), "toolu_away"),
+            "toolu_away",
+        );
+        assert_eq!(told, UNANSWERED, "{session:?}");
+        assert!(second.requests().is_empty(), "{session:?}");
+    }
+}
+
+/// The person's yes lets a sub-agent go to its Provider and loosens nothing else: its calls are
+/// judged there in the mode its definition names, else in the Session's (ADR 0100).
+#[test]
+fn a_yes_loosens_no_permission_mode() {
+    let command = json!({"id": "toolu_bash", "name": "Bash", "input": {
+        "command": "echo hi > made.txt", "description": "Make it"}});
+    for mode in [None, silent().permission_mode] {
+        let asks = mode.is_none();
+        let reviewer = Definition {
+            permission_mode: mode,
+            ..far()
+        };
+        let first = Recording::new("anthropic", "Anthropic", &[FIRST], Some(FIRST));
+        let mut turns = vec![launching("toolu_away", "reviewer", "away", "AWAY")];
+        turns.extend(vec![text("NOTED"); 6]);
+        let second = Recording::new("openai", "OpenAI", &["far"], None);
+        let second = second.turns(vec![queued(&command), text("Found.")]);
+        let mut boot = Boot::default();
+        let (mut shell, record, second) = shell_of(
+            &mut boot,
+            vec![defined("reviewer", reviewer)],
+            Switches::default(),
+            first.turns(turns),
+            second,
+        );
+        shell.enter("Start it.");
+        asked(&mut shell);
+        shell.key(Key::Up);
+        shell.key(Key::Enter);
+        if asks {
+            shell.wait(|shell| shell.conversation.asking());
+            let screen = shell.screen().join("\n");
+            assert!(screen.contains("echo hi > made.txt"), "{screen}");
+            assert!(screen.contains("from the reviewer agent"), "{screen}");
+            shell.key(Key::Esc);
+        }
+        at_rest(&mut shell, false, || asks || answers(&second, "toolu_bash"));
+        if !asks {
+            let told = result(follow_up(&second.requests(), "toolu_bash"), "toolu_bash");
+            assert!(told.contains("running in don't ask mode"), "{told}");
+        }
+        assert!(record.ran.lock().unwrap().is_empty(), "asks {asks}");
+    }
+}
+
+/// A sub-agent its call waits for goes to the other Provider after the yes as a background one
+/// does, and nothing before it: the call is answered with its report (ADR 0100).
+#[test]
+fn a_sub_agent_its_call_waits_for_goes_elsewhere_after_the_yes() {
+    let call = json!({"id": "toolu_away", "name": "Agent", "input": {
+        "description": "Review it", "prompt": "AWAY", "subagent_type": "reviewer",
+        "run_in_background": false}});
+    let first = Recording::new("anthropic", "Anthropic", &[FIRST], Some(FIRST));
+    let first = first.turns(vec![queued(&call), text("Answered.")]);
+    let second = Recording::new("openai", "OpenAI", &["far"], None).replying(&["Found."]);
+    let switches = Switches {
+        fork: Fork::Off,
+        ..Switches::default()
+    };
+    let mut boot = Boot::default();
+    let agents = vec![defined("reviewer", far())];
+    let (mut shell, record, second) = shell_of(&mut boot, agents, switches, first, second);
+    shell.enter("Start it.");
+    asked(&mut shell);
+    assert!(second.requests().is_empty());
+    at_rest(&mut shell, true, || answers(&record.provider, "toolu_away"));
+    let told = result(
+        follow_up(&record.provider.requests(), "toolu_away"),
+        "toolu_away",
+    );
+    assert!(told.contains("Found."), "{told}");
+    let sent = second.requests();
+    assert_eq!((sent.len(), sent[0].model.as_str()), (1, "far"));
+}
+
+/// The observer of what a sub-agent on another Provider starts stays on the conversation's, which
+/// all that an observer is sent goes to, although its own type names the other one (ADR 0100).
+#[test]
+fn an_observer_of_what_a_sub_agent_elsewhere_starts_stays_with_the_conversation() {
+    let mut first = Recording::new("anthropic", "Anthropic", &[FIRST], Some(FIRST));
+    let observer = first.hold_tool(SPEC.name);
+    let mut turns = vec![launching("toolu_away", "reviewer", "away", "AWAY")];
+    turns.extend(vec![text("NOTED"); 6]);
+    let mut second = Recording::new("openai", "OpenAI", &["far"], None);
+    let starts = second.hold_prompt("AWAY");
+    let watched = second.hold_prompt("INNER");
+    let inner = launching("toolu_inner", "inner", "inner", "INNER");
+    starts.send(inner).unwrap();
+    watched.send(text("Found.")).unwrap();
+    let mut answers = vec![Vec::new(); 2];
+    answers.extend(vec![text("Noted there."); 4]);
+    let observed = Definition {
+        observer: Some("watcher".into()),
+        ..Definition::default()
+    };
+    let agents = vec![
+        defined("inner", observed),
+        defined("reviewer", far()),
+        defined("watcher", far()),
+    ];
+    let switches = Switches {
+        observers: true,
+        ..Switches::default()
+    };
+    let mut boot = Boot::default();
+    let (first, second) = (first.turns(turns), second.turns(answers));
+    let (mut shell, record, second) = shell_of(&mut boot, agents, switches, first, second);
+    shell.enter("Start it.");
+    asked(&mut shell);
+    shell.key(Key::Up);
+    shell.key(Key::Enter);
+    let watches = |request: &Request| request.tools.iter().any(|tool| tool.name == SPEC.name);
+    shell.wait(|_| record.provider.requests().iter().any(watches));
+    observer.send(Ok(text("Nothing to say."))).unwrap();
+    at_rest(&mut shell, false, || true);
+    let mut watching = record.provider.requests();
+    watching.retain(watches);
+    assert_eq!(watching.len(), 1);
+    assert_eq!(watching[0].model, FIRST);
+    assert!(format!("{:?}", watching[0].messages).contains("Found."));
+    assert!(!second.requests().iter().any(watches));
 }

@@ -22,7 +22,7 @@ use super::{
     ToolResult, ToolSpec, ToolUse, TurnError, TurnRequest,
 };
 use crate::application::chat::elsewhere::{Denial, Elsewhere};
-use crate::application::chat::{condensing, AgentTurn, Request, USER_INTERRUPT};
+use crate::application::chat::{condensing, AgentTurn, Outgoing, Request, USER_INTERRUPT};
 use crate::application::driver::launcher::Transcript;
 use crate::application::retry::Interrupt;
 use crate::domain::action::{Content, Outcome};
@@ -51,6 +51,7 @@ pub use progress::{
 };
 pub(in crate::application) use progress::{BOUNDS, TIMEOUT};
 mod resume;
+mod servers;
 pub(super) use resume::{run_within, Kept, WINDING_DOWN};
 
 // The parts of the Agent tool's description, Ryuzi's own words (ADR 0025, ADR 0079). Which parts a
@@ -678,11 +679,18 @@ pub struct Runner {
     defaults: Defaults,
     /// How a sub-agent's chosen Model is resolved ([`Actions::resolve_subagent_models`]).
     models: Option<Models>,
+    /// The same as the conversation has it, whatever Provider these Actions' sub-agent is on
+    /// ([`Runner::judge_models_on`]): what an observer's Model is resolved with where no Turn says
+    /// where the conversation is now ([`Elsewhere::models_on`]), as in print mode.
+    own_models: Option<Models>,
     /// Which other Providers its sub-agents may go to ([`Actions::release_subagents`]).
     elsewhere: Option<Elsewhere>,
     /// The sub-agent that runs within a call of these Actions, whose way what it starts goes
     /// ([`Runner::go_with`]).
     driving: Option<AgentTurn>,
+    /// What answered the conversation as the sub-agent of these Actions started
+    /// ([`Runner::started_on`]), none for the conversation's own.
+    home: Option<Arc<Outgoing>>,
     /// The handle that stops the call these Actions run, for a call that waits for an answer.
     pub(super) calling: Option<Cancel>,
     /// The limits on sub-agents ([`Actions::set_subagent_limits`]) and the Session's sub-agents
@@ -709,6 +717,9 @@ pub struct Runner {
     main: Option<Agent>,
     /// The observer whose own turn these Actions run.
     pub(super) watching: Option<Arc<observers::Pairing>>,
+    /// The servers the Session's definitions have of their own
+    /// ([`Actions::start_servers_with`]).
+    own_servers: Option<super::mcp_clients::OwnServers>,
 }
 
 /// Dropping a task (including on session change) interrupts the provider,
@@ -737,6 +748,11 @@ impl Runner {
     /// The agents available for mentions, from the files read at launch.
     pub fn file_agents(&self) -> &[Agent] {
         &self.file_agents
+    }
+
+    /// The name of the agent the main conversation runs as ([`Actions::run_as`]).
+    pub fn main_name(&self) -> Option<&str> {
+        self.main.as_ref().map(|agent| agent.name.as_str())
     }
 
     pub fn discard_launches(&mut self) {
@@ -1054,6 +1070,11 @@ impl<E: Effects> Actions<E> {
         worker.find_skills = self.find_skills;
         worker.tool_results.clone_from(&self.tool_results);
         worker.read.clone_from(&self.read);
+        // It calls the tool servers this conversation can call, within the same limits.
+        worker.mcp = self.mcp.lent();
+        worker.mcp_tasks.shell = self.mcp_tasks.shell;
+        worker.result_limits = self.result_limits;
+        worker.result_counter.clone_from(&self.result_counter);
         worker.board = self.board.of(cancel);
         worker.agents.ancestors = self.agents.above(child);
         worker
@@ -1339,6 +1360,8 @@ struct Child {
     opening: Vec<Message>,
     /// What watches its conversation.
     tap: Option<observers::Tap>,
+    /// The tool servers the definition of its type names, if any.
+    servers: Option<Box<servers::Wanted>>,
 }
 
 /// Whether the history of a teammate, whose last reply reported its size, is summarized before its
@@ -1782,6 +1805,7 @@ impl Child {
             command: String::new(),
             started: self.started,
             moved_at_timeout: None,
+            monitor: false,
         }
     }
 }
@@ -2217,6 +2241,7 @@ impl<E: Effects> Actions<E> {
 
     /// Resolves each sub-agent's chosen Model with `models`. Without, it is sent as named.
     pub fn resolve_subagent_models(&mut self, models: Models) {
+        self.agents.own_models = Some(models.clone());
         self.agents.models = Some(models);
     }
 
@@ -2356,6 +2381,7 @@ fn restrict(child: &mut super::Judgement, file: &Agent, shell: bool) -> Result<(
             child.agent_exclusions.push(tool.name);
         }
     }
+    child.server_exclusions.extend(file.server_exclusions());
     let declared = match &file.tools {
         Tools::All => return Ok(()),
         Tools::Invalid(text) => return Err(zero_tools(file, std::slice::from_ref(text), &[])),
@@ -2365,7 +2391,9 @@ fn restrict(child: &mut super::Judgement, file: &Agent, shell: bool) -> Result<(
             let child_agent =
                 |name: &&str| *name == SPEC.name && matches!(child.agents, Scope::Child(_));
             let mut inventory = tools(child);
-            inventory.retain(|name| !child_agent(name));
+            // Neither does an entry for a server's tool (ADR 0066), which gives it in the
+            // comparator (agent-mcp-servers-print.json, session-listed).
+            inventory.retain(|name| !child_agent(name) && !name.starts_with("mcp__"));
             child.agent_tools = Some(resolve(declared, &inventory));
             declared
         }
@@ -2794,9 +2822,10 @@ fn prepare<E: Effects>(
     }
     let mut child = actions.judged().clone();
     child.agents = Scope::Child(Vec::new());
-    // SendMessage stays deferred for a sub-agent even once the main conversation loaded it
+    // A sub-agent loads for itself what the conversation that starts it has loaded
+    // (agent-mcp-servers-print.json, session-loaded), SendMessage too
     // (list-agents-and-send-message-120x40.json, expected.requests.tools).
-    child.discovery.loaded.remove(super::messaging::SEND.name);
+    child.discovery.clear();
     // Not inherited from a foreground parent: the call settles it once the child is prepared.
     child.foreground_child = false;
     child.active_agent = Some(name.to_owned());
@@ -2832,17 +2861,38 @@ fn prepare<E: Effects>(
         ..Choices::default()
     };
     let turn = turn_on(id, model, effort);
-    child.mcp_tools.clear();
+    // It has the tool servers' tools of the conversation that starts it, those a list change
+    // added like the others (agent-mcp-servers-print.json, session-general and inline-nested). A
+    // teammate has none yet.
+    child.mcp_added.clear();
+    child.mcp_unannounced.clear();
+    child.untold_guidance = match teammate {
+        true => Vec::new(),
+        false => actions.mcp.guidance(),
+    };
+    if teammate {
+        child.mcp_tools.clear();
+    }
     let frame = match teammate {
         true => team::INSTRUCTIONS,
         false => FRAME,
     };
+    let mut servers = None;
     if let Some(file) = &file {
         // A teammate has SendMessage, whatever its type's list resolves to ([`teammate_tools`]).
         let refusable = !teammate || matches!(file.tools, Tools::Invalid(_));
-        if let (Err(text), true) = (restrict(&mut child, file, shell), refusable) {
-            actions.agents.stats.failed += 1;
-            return Err(text);
+        let restricted = restrict(&mut child, file, shell);
+        if teammate || file.definition.servers.is_empty() {
+            if let (Err(text), true) = (restricted, refusable) {
+                actions.agents.stats.failed += 1;
+                return Err(text);
+            }
+        } else {
+            // Its servers may still give it a tool: whether they do is known once it runs.
+            servers = Some(Box::new(servers::Wanted {
+                agent: file.clone(),
+                refusal: restricted.err(),
+            }));
         }
         if let Some(main) = context.system.get_mut(2) {
             main.text = match file.instructions.as_str() {
@@ -2913,6 +2963,7 @@ fn prepare<E: Effects>(
         awaited: None,
         opening,
         tap: watched,
+        servers,
     })
 }
 
@@ -2946,13 +2997,21 @@ fn teammate_tools(child: &mut super::Judgement) -> Option<String> {
 }
 /// Lists for the sub-agent `child` what it can use, once its call settled whether it runs in the
 /// `foreground`: a background one has no Cron tools (fixtures/background/
-/// subagent-worktree-print.json, fg-noop and bg-noop). A fork has the conversation's own list.
+/// subagent-worktree-print.json, fg-noop and bg-noop). The list of one whose definition names
+/// tool servers waits for these ([`servers::serve`]).
 fn announce(child: &mut Child, foreground: bool) {
-    let mut offer = judged(&child.judgement);
-    offer.foreground_child = foreground;
+    judged(&child.judgement).foreground_child = foreground;
+    if child.servers.is_none() {
+        list_tools(child);
+    }
+}
+
+/// Adds to the environment of `child` what it can use. A fork has the conversation's own list.
+fn list_tools(child: &mut Child) {
     if child.fork.is_some() {
         return;
     }
+    let offer = judged(&child.judgement);
     if let Some(environment) = &mut Arc::make_mut(&mut child.context).environment {
         offer.append_listings(environment, offer.announcement().as_deref());
     }
@@ -3015,6 +3074,7 @@ impl<E: Effects> Actions<E> {
         child.agents = Scope::Child(Vec::new());
         child.mcp_tools.clear();
         let file_agents = child.agent_files.clone();
+        child.untold_guidance.clear();
         Template {
             places: self.places(),
             // The progress summaries are the Agent tool's background sub-agents' alone: the
@@ -3123,6 +3183,7 @@ impl Template {
             awaited: None,
             opening: Vec::new(),
             tap: None,
+            servers: None,
         };
         // The call's worktree is already made ([`Template::isolator`]), and settled by the call.
         if let Some(folder) = folder {
@@ -3197,6 +3258,7 @@ fn fork_child<E: Effects>(
         awaited: None,
         opening: Vec::new(),
         tap: None,
+        servers: None,
     }
 }
 
@@ -3609,8 +3671,12 @@ fn swap_inventory(session: &mut super::Judgement, child: &mut super::Judgement) 
     swap(&mut session.active_agent, &mut child.active_agent);
     swap(&mut session.agent_tools, &mut child.agent_tools);
     swap(&mut session.agent_exclusions, &mut child.agent_exclusions);
+    swap(&mut session.server_exclusions, &mut child.server_exclusions);
     swap(&mut session.clamp, &mut child.clamp);
     swap(&mut session.mcp_tools, &mut child.mcp_tools);
+    swap(&mut session.mcp_added, &mut child.mcp_added);
+    swap(&mut session.mcp_unannounced, &mut child.mcp_unannounced);
+    swap(&mut session.untold_guidance, &mut child.untold_guidance);
     swap(&mut session.discovery, &mut child.discovery);
 }
 
@@ -3641,13 +3707,14 @@ fn was_refused(message: &Message) -> bool {
 /// conversation it runs on the Session's own judgement, which the person edits meanwhile, with the
 /// child's tools; one with a checkout or a permission mode of its own keeps its own judgement and
 /// follows that one, as a background one does.
+/// The servers of its definition run for as long as it does ([`servers::serve`]).
 /// The calls it was denied join `denials`. Under print mode's entrypoint each tool use its
 /// replies ask for is told to `observe` as the reply arrives, before the call runs
 /// (fixtures/background/task-records-print.json, task_progress).
 #[allow(clippy::too_many_arguments)]
 fn drive<E: Effects>(
     actions: &mut Actions<E>,
-    child: &Child,
+    child: &mut Child,
     call: &str,
     apart: bool,
     send: &mut dyn FnMut(TurnRequest<'_>) -> Result<Reply, TurnError>,
@@ -3660,8 +3727,20 @@ fn drive<E: Effects>(
     tap: Option<observers::Tap>,
     ran: &mut Option<resume::Ran>,
 ) -> Result<Ended, TurnError> {
+    if !apart {
+        observe(Step::AgentStarted(&child.subagent()), Meta::Ordinary);
+    }
+    let served = match servers::serve(actions, child, cancel) {
+        Ok(served) => served,
+        Err(reason) => {
+            actions.agents.stats.failed += usize::from(child.resumed.is_none());
+            return Ok(Ended::Terminated(reason, ""));
+        }
+    };
+    let child = &*child;
     let parent_tap = std::mem::replace(&mut actions.tap, tap);
     if let Some(tap) = &mut actions.tap {
+        tap.started_on(actions.agents.home.as_ref());
         tap.begin(Some(child.prompt.clone()));
     }
     let parent_mail = actions.agents.mail.clone();
@@ -3704,9 +3783,6 @@ fn drive<E: Effects>(
         actions.agents.shares_tasks = true;
     }
     let inventory = actions.judgement();
-    if !apart {
-        (observe.borrow_mut())(Step::AgentStarted(&child.subagent()), Meta::Ordinary);
-    }
     // Preserve the stale-write checks, but a file in the parent's context must
     // still be read in full here. Child reads cannot authorize a later parent write.
     let reads = actions.read.clone();
@@ -4072,6 +4148,7 @@ fn drive<E: Effects>(
     }
     actions.agents.session = outer;
     actions.judgement = parent;
+    served.end(actions, child);
     let own_reads = std::mem::replace(&mut actions.read, reads);
     actions.plan_profile = profile;
     // A teammate that left the team goes on from it too (team-in-process-120x40.json, t-stop).
@@ -4395,7 +4472,7 @@ pub(super) fn run_with_questions<E: Effects>(
     let unopened = held.unopened.take();
     let mut ended = drive(
         actions,
-        &child,
+        &mut child,
         &call.id,
         false,
         &mut recorded(&unopened, send),
@@ -4557,7 +4634,7 @@ fn run_launched<E: Effects>(
                 let tap = queued.child.tap.take();
                 let mut ended = drive(
                     actions,
-                    &queued.child,
+                    &mut queued.child,
                     &queued.call,
                     true,
                     send,

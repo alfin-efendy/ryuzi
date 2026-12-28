@@ -24,7 +24,7 @@ impl Conversation {
                     let (_, records) = self.mcp_startup.take().unwrap();
                     self.started_servers = client.started_servers();
                     let notices = servers_started(&mut shared, client, notices, &records);
-                    self.mcp = McpTool::inventory(shared.servers(), &shared.places());
+                    self.mcp = McpTool::inventory(&shared.servers(), &shared.places());
                     transcript.extend(notices.into_iter().map(|notice| {
                         Entry::Notice(web_permission_text(&notice, false).into_owned())
                     }));
@@ -602,7 +602,7 @@ impl Conversation {
             }
             let mut row = worked_row(elapsed, &clock);
             let counts = conversation.background_counts();
-            if let Some(tail) = counts.and_then(|(s, c)| background::still_running(s, c)) {
+            if let Some(tail) = counts.and_then(background::still_running) {
                 row.push_str(&tail);
             }
             Some(Entry::Row(row))

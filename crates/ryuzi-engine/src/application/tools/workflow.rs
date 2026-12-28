@@ -1421,12 +1421,13 @@ fn told(run: &Run, outcome: &Outcome, took: Duration) -> (&'static str, String, 
     }
     lines.push(format!(
         "<usage><agent_count>{}</agent_count><agents_done>{}</agents_done><agents_error>{}\
-         </agents_error><agents_skipped>0</agents_skipped><agents_empty_result>{}\
+         </agents_error><agents_skipped>{}</agents_skipped><agents_empty_result>{}\
          </agents_empty_result><subagent_tokens>{}</subagent_tokens><tool_uses>{}</tool_uses>\
          <duration_ms>{}</duration_ms></usage>",
         counts.agents,
         counts.done,
         counts.errors,
+        counts.skipped,
         counts.empty,
         counts.tokens,
         counts.tool_uses,

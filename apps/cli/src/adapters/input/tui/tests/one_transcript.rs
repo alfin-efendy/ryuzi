@@ -83,8 +83,10 @@ pub(super) fn compared(entries: &[Entry]) -> Vec<Entry> {
             Entry::Reply { label, .. } => *label = None,
             Entry::Agent { label, .. } => label.clear(),
             Entry::Row(row) => {
-                if let Some(left) = row.strip_suffix(" · 1 shell still running") {
-                    *row = left.to_owned();
+                for running in [" · 1 shell still running", " · 1 monitor still running"] {
+                    if let Some(left) = row.strip_suffix(running) {
+                        *row = left.to_owned();
+                    }
                 }
             }
             Entry::Group(members) => {

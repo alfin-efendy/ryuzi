@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/93
 type: story
 title: "Show the names of agents and monitors as recorded"
-status: ready-for-agent
+status: done
 blocked_by: [05, 09, 12]
 covers: [R15, R18, R30]
 areas: [agent-names-on-screen]

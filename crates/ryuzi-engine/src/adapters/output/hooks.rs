@@ -2418,6 +2418,7 @@ exit 2
             command: "x".repeat(1200),
             started: Instant::now(),
             moved_at_timeout: None,
+            monitor: false,
         };
         assert!(stop_run(&scratch, &settings, " First reply.\n", &[]).is_empty());
         assert!(stop_run(&scratch, &settings, " \n", &[shell]).is_empty());

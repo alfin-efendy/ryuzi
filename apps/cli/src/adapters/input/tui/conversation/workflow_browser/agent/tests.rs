@@ -5,6 +5,7 @@ use super::*;
 use crate::adapters::output::credentials::Memory;
 use crate::adapters::output::profile::tests::Scratch;
 use crate::adapters::output::workflow::records::Disk;
+use crate::application::session::{Refused, ToolRecord};
 use crate::application::tools::workflow::records::Records;
 use crate::domain::action::{Content, ToolResult, ToolUse};
 use serde_json::json;
@@ -127,6 +128,16 @@ impl Opening {
 
     fn said(&mut self, message: Message) {
         self.journal.as_mut().unwrap().message(&message).unwrap();
+        self.conversation.follow_workflows();
+    }
+
+    /// As [`Self::said`], with what the record keeps of the call beside its result.
+    fn kept(&mut self, message: Message, detail: ToolRecord<'_>) {
+        self.journal
+            .as_mut()
+            .unwrap()
+            .tool(&message, detail)
+            .unwrap();
         self.conversation.follow_workflows();
     }
 
@@ -453,6 +464,42 @@ fn a_change_its_input_does_not_tell_shows_its_result() {
     );
 }
 
+/// What the record of a call keeps beside its result tells how it shows, as in a directly started
+/// sub-agent's view: how much a page answered, and that a hook blocked a command. A view that
+/// followed the agent and one opened then show the same.
+#[test]
+fn a_call_shows_by_what_its_record_keeps_beside_its_result() {
+    let mut view = Opening::of("run-agent-kept", agent(Standing::Done));
+    view.asked("Look.");
+    let page = json!({"url": "https://example.com/", "prompt": "What is it?"});
+    view.replied(vec![used("f", "WebFetch", page)]);
+    let page = ToolRecord::Used(json!({"bytes": 2048, "status": "200 OK"}));
+    view.kept(result("f", "THE_ANSWER"), page);
+    view.replied(vec![call("b", "make")]);
+    let blocked = ToolResult::not_run("b", "PreToolUse:Bash hook error: [guard]: NO_MAKE");
+    let blocked = Message::UserBlocks(vec![Content::ToolResult(blocked)]);
+    view.kept(blocked, ToolRecord::Refused(Refused::HookBlocked));
+    view.replied(vec![text("Done.")]);
+    for _ in 0..2 {
+        assert_eq!(
+            view.shown()[2..],
+            [
+                "● Fetch(https://example.com/)",
+                "  ⎿ \u{a0}Received 2048 bytes (200 OK)",
+                "",
+                "  Did not run 1 call",
+                "  ⎿ \u{a0}$ make",
+                "  ⎿ \u{a0}Not run · permission denied",
+                "     │ Reason: PreToolUse:Bash hook error: NO_MAKE",
+                "",
+                "● Done.",
+            ]
+        );
+        view.key(Key::Esc);
+        view.key(Key::Enter);
+    }
+}
+
 /// The answer of an agent whose call named a schema shows as its last reply; one the schema did
 /// not take is none.
 #[test]
@@ -699,7 +746,7 @@ fn no_row_is_wider_than_the_screen() {
             2 | 3 => {
                 let hint = view.at(48, 14).pop().unwrap();
                 let keys = match level {
-                    2 => "  p to pause · Enter to view · Esc to go back",
+                    2 => "  p to pause · f to filter · Esc to go back",
                     _ => "  x to stop workflow · Esc to go back",
                 };
                 assert_eq!(hint, keys);

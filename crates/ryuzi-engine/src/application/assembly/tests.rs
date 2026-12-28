@@ -507,6 +507,10 @@ impl ToolServers for Servers {
         self.starts.push(project.to_vec());
         Some((Box::new(Started), self.start_notices.clone()))
     }
+
+    fn own(&self, _: Entrypoint, _: &Path) -> crate::application::tools::mcp_clients::StartServer {
+        Arc::new(|_, _| None)
+    }
 }
 
 /// A Provider that only names itself.
@@ -1058,6 +1062,7 @@ fn selecting(chat: Chat, option: Option<&str>, route: Option<&str>) -> Selecting
             environment: None,
             settings: [None, None, None],
         },
+        family: None,
         route: route.map(str::to_owned),
         combos: &no_combo,
         public: Arc::new(OpenCode),
@@ -1095,6 +1100,79 @@ fn shell_session(access: Selecting<'static>) -> Session<Bare> {
     )
     .unwrap();
     session
+}
+
+/// A shell whose main agent's definition names the Model family `haiku`, launched where the other
+/// options name `otherwise`: Anthropic, OpenAI and a Provider that lists an older Model of the
+/// family.
+fn family_session(otherwise: Option<&str>, route: Option<&str>) -> Session<Bare> {
+    let anthropic = ["claude-opus-5-5", "claude-haiku-5-5"];
+    let anthropic = Listing::new("anthropic", "Anthropic", &anthropic, None).shared();
+    let openai = Listing::new("openai", "OpenAI", &["one"], None).shared();
+    let go = ["glm-5", "claude-haiku-4-5", "claude-3-5-haiku"];
+    let go = Listing::new("opencode-go", "OpenCode Go", &go, None).shared();
+    let store = Memory::default()
+        .with("openai", Credential::api_key("sk-proj-0123456789"))
+        .with("opencode-go", Credential::api_key("go-0123456789"))
+        .with("anthropic", Credential::api_key("sk-ant-0123456789"));
+    let mut chat = chat(vec![openai, anthropic, go], Box::new(store), None);
+    assert_eq!(chat.login_all(), []);
+    let mut access = selecting(chat, None, route);
+    access.sources.environment = otherwise.map(str::to_owned);
+    access.family = Some("haiku".into());
+    access.combos = &free_combo;
+    shell_session(access)
+}
+
+/// A definition's Model family names the Model of that family on the Provider the launch's other
+/// options choose, and never another Provider's, as a sub-agent's does (ADR 0001).
+#[test]
+fn a_main_agents_family_stays_with_the_launchs_provider() {
+    let haiku = model("anthropic", "claude-haiku-5-5");
+    let older = model("opencode-go", "claude-haiku-4-5");
+    for (otherwise, route, expected, origin) in [
+        (None, None, &haiku, Origin::Option),
+        (Some("claude-opus-5-5"), None, &haiku, Origin::Option),
+        (
+            None,
+            Some("anthropic::claude-opus-5-5"),
+            &haiku,
+            Origin::Option,
+        ),
+        (Some("opencode-go::glm-5"), None, &older, Origin::Option),
+        // A Provider without the family keeps the launch's Model.
+        (
+            Some("one"),
+            None,
+            &model("openai", "one"),
+            Origin::Environment,
+        ),
+        (
+            None,
+            Some("openai::one"),
+            &model("openai", "one"),
+            Origin::Session,
+        ),
+    ] {
+        let session = family_session(otherwise, route);
+        let what = format!("{otherwise:?}, {route:?}");
+        assert_eq!(session.chat.active(), Some(expected), "{what}");
+        let selection = session.selection.unwrap();
+        assert_eq!(selection.origin, Some(origin), "{what}");
+        // What the shell reads later names the same Model.
+        let option = (origin == Origin::Option).then(|| selection.sources.option.unwrap());
+        if let Some(option) = option {
+            assert!(option.ends_with(&expected.id), "{what}: {option}");
+        }
+    }
+}
+
+/// A Combo names its own Models: a family leaves it in place.
+#[test]
+fn a_main_agents_family_leaves_a_combo_in_place() {
+    let session = family_session(Some("combo::free"), None);
+    assert!(session.chat.is_combo());
+    assert_eq!(session.selection.unwrap().origin, Some(Origin::Environment));
 }
 
 fn model(provider: &str, id: &str) -> ModelRef {
@@ -1371,9 +1449,8 @@ fn the_session_step_sets_the_started_server_on_the_actions_which_offer_its_tools
     let (client, notices) = startup.poll().unwrap();
     let notices = servers_started(&mut actions, client, notices, &[]);
     assert_eq!(notices, [] as [String; 0]);
-    let servers: Vec<&str> = (actions.servers().iter())
-        .map(|server| server.name.as_str())
-        .collect();
+    let servers = actions.servers().into_iter();
+    let servers: Vec<String> = servers.map(|server| server.name).collect();
     assert_eq!(servers, ["probe"]);
     assert!(actions.available("mcp__probe__echo"));
     drop(actions);

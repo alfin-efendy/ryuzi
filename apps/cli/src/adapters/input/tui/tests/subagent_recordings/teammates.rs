@@ -878,8 +878,13 @@ fn a_view_whose_teammate_is_gone_takes_no_more_lines() {
         assert_eq!(shell.composer.draft().text(), "", "left: {left}");
         shell.wait(|s| !s.conversation.busy());
         let requests = record.provider.requests();
-        let last = requests.last().unwrap().messages.last();
-        assert_eq!(last, Some(&user("Hello.")), "left: {left}");
+        // The teammate's own request can be recorded after the lead's.
+        let asked = requests
+            .iter()
+            .find(|request| request.messages.last() == Some(&user("Hello.")));
+        let first = asked.and_then(|request| request.messages.first());
+        let opening = if left { "Hello." } else { "Go." };
+        assert_eq!(first, Some(&user(opening)), "left: {left}");
     }
 }
 

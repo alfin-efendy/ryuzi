@@ -215,6 +215,8 @@ pub struct Options {
 struct SessionState {
     spending: Mutex<Spending>,
     launching: Mutex<Option<launcher::Launching>>,
+    /// The Providers the conversation had in its last Turn ([`Outgoing::begins_elsewhere`]).
+    had: Mutex<Option<Arc<[String]>>>,
     workers: Mutex<launcher::Workers>,
     /// The workflow switches of the Session ([`Handle::orchestrate`]).
     orchestration: OnceLock<Switches>,
@@ -1384,6 +1386,11 @@ fn run<E: Effects>(
                         });
                 }
             };
+            // What the conversation's observers were told goes to another Provider only by a
+            // person's yes, which an emptied one is not asked for (ADR 0100).
+            if outgoing.begins_elsewhere(&mut lock(&session.had)) {
+                actions.observe_anew();
+            }
             launching(&outgoing);
             // A tool server's result is counted on the account that answers the Turn then.
             let counter = actions.result_counter();

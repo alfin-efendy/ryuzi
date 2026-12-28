@@ -44,8 +44,16 @@ pub(super) struct Way {
     driving: Option<AgentTurn>,
 }
 
-/// The Session's permission mode as it is now.
+/// The permission mode the question is asked in: the Session's as it is now, or dontAsk where the
+/// sub-agent whose call this is asks nobody by its definition (ticket 76).
 fn mode<E: Effects>(actions: &Actions<E>) -> Mode {
+    let silent = {
+        let own = actions.judged();
+        own.asks_nobody || own.shell_mode() == Mode::DontAsk
+    };
+    if silent {
+        return Mode::DontAsk;
+    }
     match &actions.agents.live {
         Some(live) => judged(live).shell_mode(),
         None => actions.judged().shell_mode(),

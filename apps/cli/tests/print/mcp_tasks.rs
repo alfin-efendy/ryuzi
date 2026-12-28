@@ -782,16 +782,68 @@ fn task_stop_ends_a_moved_call_and_no_notification_follows() {
     assert!(run.cancelled(), "the server is told the call is cancelled");
 }
 
+/// stdio-late and stdio-late-ceiling of mcp-move-trouble-print.json: a moved call that alone still
+/// runs is stopped five seconds after the last Turn, whatever wait ceiling is set above that:
+/// nothing on stderr, no notification Turn, and the status and the result of the Turn that ended.
+#[test]
+fn a_moved_call_that_alone_runs_is_stopped_after_five_seconds() {
+    for name in ["stdio-late", "stdio-late-ceiling"] {
+        let case = case(name);
+        let began = std::time::Instant::now();
+        let run = replay(name, &["--fault", "1=slow:12000"], None, json!([]), None);
+        let ran = began.elapsed();
+        // Two seconds until the move, then the five.
+        assert!(ran >= std::time::Duration::from_secs(7), "{name}: {ran:?}");
+        assert_eq!(run.bodies.len(), 2, "{name}");
+        assert_eq!(run.kinds(), sequence(&case), "{name}");
+        check_move(&run, &case, 0);
+        assert_eq!(run.results()[0]["result"], "Started.", "{name}");
+    }
+}
+
+/// A background command holds the end of the run as it does alone, and with it the moved call
+/// beside it: the call has its five seconds once the command's end was told
+/// (chunk-jweyq8hm.js `vD`: a running command clears the deadline; not recorded).
+#[test]
+fn a_moved_call_waits_with_a_background_command() {
+    let call = |n: usize, name: &str, input: Value| {
+        let id = format!("toolu_{n}");
+        tool_use_script(&format!("msg_{n}"), &id, name, &input.to_string())
+    };
+    let command = json!({"command": "sleep 7", "run_in_background": true});
+    let queue = vec![
+        call(1, "mcp__peer__slow", json!({"text": "one"})),
+        call(2, "Bash", command),
+        text_script("msg_3", "Started."),
+        text_script("msg_4", "Noted."),
+    ];
+    let hang = ["--fault", "1=hang"];
+    let run = replay("move-none", &hang, Some(queue), json!(["Bash"]), None);
+    assert_eq!(run.bodies.len(), 4);
+    let told = told(&run);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].contains("<status>completed</status>"), "{told:?}");
+    assert!(told[0].contains("toolu_2"), "{told:?}");
+    let results = run.results();
+    let results: Vec<_> = results.iter().map(|result| &result["result"]).collect();
+    assert_eq!(results, ["Started.", "Noted."]);
+    assert!(run.cancelled(), "the server is told the call is cancelled");
+}
+
 /// A moved call whose server never answers does not hold the run: print mode's wait ceiling stops
 /// it as it stops the other background work without a deadline (chunk-jweyq8hm.js `Hv.park` and
-/// `Nv`, chunk-mtjk75ex.js `I$a`, and the recorded stdio-beside). stderr names the call and no
-/// notification Turn follows. The server is told that the call is cancelled, where the recorded
-/// one sees only the end of its input (R36's gap).
+/// `Nv`, chunk-mtjk75ex.js `I$a`, and the recorded stdio-beside), a ceiling below the call's five
+/// seconds once those are over. stderr names the call and no notification Turn follows. The
+/// server is told that the call is cancelled, where the recorded one sees only the end of its
+/// input (R36's gap).
 #[test]
 fn the_wait_ceiling_ends_a_moved_call_that_is_never_answered() {
     let env = [("RYUZI_PRINT_BG_WAIT_CEILING_MS", "1000")];
     let hang = ["--fault", "1=hang"];
+    let began = std::time::Instant::now();
     let (run, stderr) = launch("move-none", &hang, None, json!([]), None, &env);
+    let ran = began.elapsed();
+    assert!(ran >= std::time::Duration::from_secs(7), "{ran:?}");
     assert_eq!(run.bodies.len(), 2);
     assert_eq!(
         stderr.trim_end(),

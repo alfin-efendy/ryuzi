@@ -31,6 +31,9 @@ pub type Combos<'a> = &'a dyn Fn(&str) -> Result<(Combo, Vec<Credential>), Strin
 pub struct Selecting<'a> {
     pub chat: Chat,
     pub sources: ModelSources,
+    /// The Model family the definition of the main conversation's agent names, unless `--model`
+    /// names a Model ([`Chat::main_family`]).
+    pub family: Option<String>,
     pub route: Option<String>,
     pub combos: Combos<'a>,
     pub public: Arc<dyn Provider>,
@@ -41,11 +44,20 @@ impl Access for Selecting<'_> {
         let Selecting {
             mut chat,
             sources,
+            family,
             route,
             combos,
             public,
         } = self;
-        let selection = select(&mut chat, sources, route.as_deref(), combos, &public);
+        let family = family.as_deref();
+        let selection = select(
+            &mut chat,
+            sources,
+            family,
+            route.as_deref(),
+            combos,
+            &public,
+        );
         Ok((chat, Some(selection)))
     }
 }
@@ -71,21 +83,33 @@ pub enum Refusal {
 
 /// Selects in the empty Session of `chat` the Model or Combo `sources` name, with `route` the
 /// route the reopened journal recorded last, by the one resolver (ADR 0036). A recorded route
-/// that is no longer available gives way to the other options. A Combo is read with `combos`.
+/// that is no longer available gives way to the other options. The Model `family` the main
+/// agent's definition names then takes a Model of the Provider those options choose
+/// ([`Chat::main_family`]), but for a Combo, which names its own Models. A Combo is read with `combos`.
 /// Register `public` for the picker even when no Model is configured. Options that name no Model leave
 /// the Session without one, and a refused Model or Combo comes back as the refusal.
 pub fn select(
     chat: &mut Chat,
-    sources: ModelSources,
+    mut sources: ModelSources,
+    family: Option<&str>,
     route: Option<&str>,
     combos: Combos<'_>,
     public: &Arc<dyn Provider>,
 ) -> Selection {
     chat.register_public(public.clone());
-    let mut picked = sources.pick_for(route);
+    let mut picked = sources.pick_beside(family, route);
     if let Some((id, Origin::Session)) = &picked {
         if !chat.recorded_available(id) {
-            picked = sources.pick();
+            picked = sources.pick_beside(family, None);
+        }
+    }
+    if let (Some(family), Some((selected, origin))) = (family, &mut picked) {
+        let member = chat.main_family(family, selected);
+        if member != *selected {
+            (*selected, *origin) = (member, Origin::Option);
+        }
+        if *origin == Origin::Option {
+            sources.option = Some(selected.clone());
         }
     }
     let (origin, refusal) = match picked {

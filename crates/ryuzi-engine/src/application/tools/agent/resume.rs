@@ -429,7 +429,7 @@ pub(in super::super) fn run_within<E: Effects>(
     let unopened = held.unopened.take();
     let ended = super::drive(
         actions,
-        &child,
+        &mut child,
         &call.id,
         false,
         &mut super::recorded(&unopened, send),

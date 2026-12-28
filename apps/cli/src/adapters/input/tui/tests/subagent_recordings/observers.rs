@@ -476,6 +476,190 @@ fn an_observers_view_has_no_row_for_its_report() {
     assert!(!shows(&shell, "ObserverReport("), "{screen:#?}");
 }
 
+/// Over each reply an observer's detailed view names the Model that gave it: one whose type names
+/// none goes on with the conversation's new Model after `/model`.
+#[test]
+fn an_observers_view_names_the_model_of_each_reply() {
+    let run = Watched::new("main-silent");
+    let mut boot = Boot::default();
+    let (mut shell, record, observer) = greeted(&mut boot, &run, 3);
+    shell.prompt("Say one.");
+    sent(&mut shell, &record, 1);
+    answered(&mut shell, &observer, "OBS_ONE");
+    shell.enter("/model anthropic::anthropic-other");
+    shell.prompt("Say two.");
+    sent(&mut shell, &record, 2);
+    answered(&mut shell, &observer, "OBS_TWO");
+    let ran: Vec<String> = observing(&record).into_iter().map(|r| r.model).collect();
+    assert_eq!(ran, ["anthropic-default", "anthropic-other"]);
+
+    for key in [Key::Down, Key::Down, Key::Enter, Key::CtrlO] {
+        shell.key(key);
+    }
+    let screen = shell.screen_at(WIDTH, 200);
+    let named: Vec<String> = (screen.iter())
+        .filter_map(|row| bare(row).strip_prefix("  {clock} ").map(str::to_owned))
+        .collect();
+    assert_eq!(named, ran, "{screen:#?}");
+}
+
+/// A shell with access to `second` too, whose conversation runs as lead: two Turns in, its observer,
+/// of a type that names `model`, was sent its first digest, which the sender answers.
+fn observed_beside<'a>(
+    boot: &'a mut Boot,
+    second: &Arc<Recording>,
+    model: Option<&str>,
+) -> (Shell<'a>, ToolRecord, Sender<Queued>) {
+    let run = Watched::new("main-silent");
+    let mut first = anthropic().turns(run.main(2));
+    let observer = first.hold_tool(SPEC.name);
+    let mut lead = agent("lead", "DESC_LEAD");
+    lead.definition.observer = Some("watcher".into());
+    let mut watcher = agent("watcher", "DESC_WATCHER");
+    watcher.definition.model = model.map(str::to_owned);
+    let setup = Setup {
+        switches: on(),
+        agents: vec![lead, watcher],
+        main: Some("lead"),
+        others: vec![second.clone()],
+        ..Setup::default()
+    };
+    let (mut shell, record) = background_shell_from(boot, first, setup);
+    shell.login_recording("openai");
+    shell.prompt("Say hello.");
+    shell.prompt("Say one.");
+    sent(&mut shell, &record, 1);
+    (shell, record, observer)
+}
+
+/// Whether `request` is an observer's.
+fn watches(request: &Request) -> bool {
+    request.tools.iter().any(|tool| tool.name == SPEC.name)
+}
+
+/// Waits for an observer's request at `second`, and gives it.
+fn observing_there(shell: &mut Shell, second: &Recording) -> Request {
+    shell.wait(|_| second.requests().iter().any(watches));
+    second.requests().into_iter().find(watches).unwrap()
+}
+
+/// An observer whose type names a Model runs on it while the conversation is on that Provider. Once
+/// the person moved the conversation to another one, which has no Model of that ID, the observer is
+/// on the conversation's, with all it was told: the person let the conversation go there (ADR 0100).
+#[test]
+fn an_observers_own_model_is_left_when_the_conversation_changes_its_provider() {
+    let (mut boot, second) = (Boot::default(), openai().shared());
+    let model = Some("anthropic-other");
+    let (mut shell, record, observer) = observed_beside(&mut boot, &second, model);
+    answered(&mut shell, &observer, "OBS_ONE");
+    assert_eq!(observing(&record)[0].model, "anthropic-other");
+
+    shell.enter("/model openai::openai-default");
+    shell.key(Key::Enter);
+    shell.prompt("Say two.");
+    assert_eq!(observing_there(&mut shell, &second).messages.len(), 3);
+    let models: Vec<String> = second.requests().into_iter().map(|r| r.model).collect();
+    assert_eq!(models, ["openai-default"; 2]);
+    assert_eq!(observing(&record).len(), 1);
+}
+
+/// An observer still at work as the person moves the conversation away gets what the conversation
+/// does after that where it went, and no longer where the observer is at work (ADR 0100).
+#[test]
+fn a_digest_that_waited_goes_where_the_conversation_went() {
+    let (mut boot, second) = (Boot::default(), openai().shared());
+    let (mut shell, record, observer) = observed_beside(&mut boot, &second, None);
+    shell.enter("/model openai::openai-default");
+    shell.key(Key::Enter);
+    shell.prompt("Say two.");
+    assert_eq!(second.requests().len(), 1);
+
+    observer.send(Ok(text("OBS_ONE"))).unwrap();
+    shell.wait(|_| observing(&record).len() == 2 || second.requests().iter().any(watches));
+    let there = second.requests().into_iter().find(watches);
+    let digests = digests(&there.expect("it went where the conversation was before"));
+    assert!(digests.len() == 1 && digests[0].contains("Say two."));
+    assert_eq!(observing(&record).len(), 1);
+}
+
+/// A rewind to before the first prompt empties the conversation, which then goes to another
+/// Provider with no question. What its observer was told does not go there: the conversation gets a
+/// new one, as after /clear (ADR 0100).
+#[test]
+fn an_emptied_conversation_takes_no_observer_to_another_provider() {
+    let (mut boot, second) = (Boot::default(), openai().shared());
+    let (mut shell, record, observer) = observed_beside(&mut boot, &second, None);
+    answered(&mut shell, &observer, "OBS_ONE");
+    shell.enter("/rewind");
+    for key in [Key::Home, Key::Enter, Key::Enter, Key::CtrlU] {
+        shell.key(key);
+    }
+    shell.enter("/model openai::openai-default");
+    shell.prompt("Say two.");
+    shell.prompt("Say three.");
+    let there = observing_there(&mut shell, &second);
+    assert_eq!(there.messages.len(), 1, "{:#?}", there.messages);
+    let digests = digests(&there);
+    assert!(digests.len() == 1 && digests[0].contains("Say three."));
+    assert_eq!(observing(&record).len(), 1);
+}
+
+/// What the observer of a sub-agent is told is that sub-agent's conversation, which goes to no other
+/// Provider than it ran on. The conversation goes to one by `/model`, with no question once /clear
+/// emptied it: what the observer was told before, and what it is told first after that, goes on
+/// where both were (ADR 0100).
+#[test]
+fn a_sub_agents_observer_follows_the_conversation_to_no_other_provider() {
+    let run = Watched::new("sub-bg");
+    let task = run.launch["queue"][0]["queuedToolUse"]["input"]["prompt"].clone();
+    for (told, cleared) in [(true, true), (false, true), (true, false)] {
+        let scratch = Scratch::new("observer-other-provider");
+        let mut first = anthropic().turns(vec![run.reply(None, 0), run.reply(None, 1)]);
+        let begins = first.hold_prompt(task.as_str().unwrap());
+        let ends = first.hold_prompt("toolu_t98_wr");
+        let observer = first.hold_tool(SPEC.name);
+        let second = openai().shared();
+        let mut worker = agent("worker", "DESC_WORKER");
+        worker.definition.observer = Some("watcher".into());
+        let setup = Setup {
+            switches: on(),
+            agents: vec![worker, agent("watcher", "DESC_WATCHER")],
+            others: vec![second.clone()],
+            ..Setup::default()
+        };
+        let mut boot = Boot::default();
+        let (mut shell, record) = background_shell_from(&mut boot, first, setup);
+        shell.session_data = Some(scratch.0.join("data"));
+        shell.login_recording("openai");
+        shell.enter("Delegate it.");
+        if told {
+            begins.send(run.reply(Some("BODY_WORKER"), 0)).unwrap();
+            shell.wait(|_| observing(&record).len() == 1);
+            answered(&mut shell, &observer, "OBS_ONE");
+        }
+        shell.wait(|s| !s.conversation.busy());
+        if cleared {
+            assert!(shell.clear("/clear".into()));
+        }
+        shell.enter("/model openai::openai-default");
+        if !cleared {
+            shell.key(Key::Enter);
+        }
+        shell.prompt("Say hello.");
+        assert!(!second.requests().is_empty());
+
+        let end = if told { &ends } else { &begins };
+        end.send(text("WORKER_DONE")).unwrap();
+        let sent = usize::from(told) + 1;
+        shell.wait(|_| observing(&record).len() == sent || second.requests().iter().any(watches));
+        assert!(!second.requests().iter().any(watches), "{told} {cleared}");
+        let last = observing(&record).pop().unwrap();
+        assert_eq!(last.model, "anthropic-default");
+        assert!(digests(&last)[0].contains("WORKER_DONE"));
+        answered(&mut shell, &observer, "OBS_DONE");
+    }
+}
+
 /// Escape stops the Turn and leaves the observer at work, which is told of the interruption
 /// (esc-turn and esc-tool).
 #[test]

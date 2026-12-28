@@ -1626,7 +1626,10 @@ fn stream_hides_child_rounds() {
         .filter(|path| path.ends_with(".jsonl"))
         .map(|path| {
             let text = fs::read_to_string(run.dirs.dir("config").join(&path)).unwrap();
-            (path.contains("subagents"), text.contains("HIDDEN_CHILD_ID"))
+            (
+                path.contains("/subagents/"),
+                text.contains("HIDDEN_CHILD_ID"),
+            )
         })
         .collect();
     assert_eq!(journals.len(), 2, "{journals:?}");
@@ -2060,6 +2063,9 @@ fn parent_ask() {
     );
 }
 
+/// An agent without a list has the tools of the Session's servers as its other tools
+/// (fixtures/background/agent-mcp-servers-print.json, session-all). An entry of a list that names
+/// one gives nothing (ADR 0066), where the comparator's agent has the tool (session-listed).
 #[test]
 fn parent_server() {
     for fields in ["tools: Read, mcp__peer__echo", ""] {
@@ -2082,9 +2088,9 @@ fn parent_server() {
         assert_eq!(stats(&run)["completed"], 1);
         let offered = run.offered();
         assert!(offered[0].iter().any(|name| name == "mcp__peer__echo"));
-        assert!(!offered[1].iter().any(|name| name.starts_with("mcp__")));
-        if !fields.is_empty() {
-            assert_eq!(offered[1], ["Read"]);
+        match fields {
+            "" => assert!(offered[1].iter().any(|name| name == "mcp__peer__echo")),
+            _ => assert_eq!(offered[1], ["Read"]),
         }
     }
 }
