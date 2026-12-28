@@ -81,6 +81,7 @@ use crate::application::chat::{
     replacement, AutomaticSummary, BareLogout, Chat, Credential, Delta, LoginError, LogoutError,
     Outgoing, PromptCompaction, Source, TitleRequests, TitleRoute, USER_INTERRUPT,
 };
+use crate::application::combo::Combo;
 use crate::application::driver::{
     self, Handoff, Interrupted, PromptFailure, ReplyUsage, SharedRecorder, TurnLog,
 };
@@ -1156,9 +1157,17 @@ enum Panel {
 
 enum SwitchReason {
     Cache,
+    /// With `reports`, agents have something to report yet, which goes there too.
     Transfer {
         name: String,
         messages: usize,
+        reports: bool,
+    },
+    /// A Combo with targets on the Providers `names`, which get what agents of the emptied
+    /// conversation still report (ADR 0100): the yes selects the `route` as it was asked about.
+    Combo {
+        names: Vec<String>,
+        route: Box<(Combo, Vec<Credential>)>,
     },
     /// Sub-agents are to go to another Provider than the conversation's (ADR 0100).
     SubAgents(Release),
@@ -1628,6 +1637,7 @@ impl Conversation {
         }
         let id = key.account_id.clone();
         let account = codex_account(&key).map(str::to_owned);
+        self.expect_reports();
         let login = if environment {
             self.chat.select_environment(p)
         } else {

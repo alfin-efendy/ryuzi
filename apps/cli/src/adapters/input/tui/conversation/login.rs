@@ -343,6 +343,7 @@ impl Conversation {
             }
             self.effort.refresh_go_for(&key, models.clone());
         }
+        self.expect_reports();
         if let Err(error) = self.chat.select_account(provider, label, key.clone()) {
             let mut reason = match error {
                 LoginError::Failed { reason, .. } => self.credential_mask().redact(&reason),
@@ -433,6 +434,11 @@ impl Conversation {
             self.usage.cached = None;
             self.model(&panel.selector, panel.line, transcript);
             return;
+        }
+        if let SwitchReason::Combo { route, .. } = panel.reason {
+            let (combo, keys) = *route;
+            let result = self.chat.select_combo(combo, keys);
+            return self.combo_selected(result, &panel.selector, panel.line, transcript);
         }
         let result = match self.chat.confirm() {
             Some(model) => self.set(&model, &panel.selector),
@@ -601,6 +607,7 @@ impl Conversation {
         &mut self,
         provider: &str,
     ) -> crate::domain::session::Login {
+        self.expect_reports();
         let logged = self.chat.login(provider).unwrap();
         self.settle();
         logged.login
@@ -814,42 +821,30 @@ impl Conversation {
                     .and_then(|combo| combos::credentials(combo).map(|keys| (combo.clone(), keys))),
                 _ => combos::resolve(name),
             };
-            let result = match route.and_then(|(combo, keys)| self.chat.select_combo(combo, keys)) {
-                Ok(_) => {
-                    self.effort.clear();
-                    self.settle();
-                    let billing = self.chat.billing().map(view::billing).unwrap_or_default();
-                    let scope = if self.picker.pending.is_some() && self.picker.save() {
-                        match (self.save)(ModelEdit {
-                            model: Some(selector),
-                            effort: None,
-                        }) {
-                            Ok(()) => "and saved as your default for new sessions".into(),
-                            Err(why) => format!(
-                                "for this session only · couldn't save it as your default: {why}"
-                            ),
-                        }
-                    } else {
-                        "for this Session".into()
+            if let Ok((combo, keys)) = &route {
+                self.expect_reports();
+                let names = self.chat.combo_reports_to(combo);
+                if let (false, Some(first)) = (names.is_empty(), combo.targets.first()) {
+                    let target = ModelRef {
+                        provider: first.provider.clone(),
+                        id: first.model.clone(),
                     };
-                    self.panel = None;
-                    format!("Using {selector} {scope} · {billing}. Quota strategies use recent rate-limit headers when available.")
+                    let route = Box::new((combo.clone(), keys.clone()));
+                    self.panel = Some(Panel::Switch(Switch {
+                        drawn: PromptFrame::Pending,
+                        reason: SwitchReason::Combo { names, route },
+                        target,
+                        line,
+                        selector: selector.to_owned(),
+                        focus: 0,
+                    }));
+                    return;
                 }
-                Err(e) => {
-                    if let Some(Panel::ModelPicker(panel)) = &mut self.panel {
-                        panel.message = Some(self.chat.credential_mask().redact(&e));
-                        self.picker.pending = None;
-                        return;
-                    }
-                    e
-                }
-            };
-            transcript.push(Entry::Submitted {
-                line,
-                result: vec![result],
-            });
-            return;
+            }
+            let result = route.and_then(|(combo, keys)| self.chat.select_combo(combo, keys));
+            return self.combo_selected(result, selector, line, transcript);
         }
+        self.expect_reports();
         let result = match self.chat.choose(selector) {
             Ok(Choice::Selected(model)) => self.set(&model, selector),
             Ok(Choice::Confirm(consent)) => {
@@ -859,6 +854,7 @@ impl Conversation {
                     reason: SwitchReason::Transfer {
                         name: name.to_owned(),
                         messages: consent.messages,
+                        reports: consent.reports,
                     },
                     target: consent.target,
                     line,
@@ -874,6 +870,69 @@ impl Conversation {
             Err(unresolved) => vec![selection::unresolved(&unresolved)],
         };
         transcript.push(Entry::Submitted { line, result });
+    }
+
+    /// Tells the Chat whether agents have something to report yet, the end of one that the person
+    /// stopped included, before it is asked for another Model or a login gives it one.
+    pub(super) fn expect_reports(&mut self) {
+        let shared = self.actions.as_ref().map(|(shared, _)| shared);
+        let agents = shared.is_some_and(|shared| {
+            let actions = match shared.try_lock() {
+                // What runs holds them, and what it does is content of the conversation.
+                Err(TryLockError::WouldBlock) if self.busy() => return true,
+                Err(TryLockError::WouldBlock) => shared.lock(),
+                Err(TryLockError::Poisoned(poisoned)) => Ok(poisoned.into_inner()),
+                Ok(actions) => Ok(actions),
+            };
+            actions.unwrap_or_else(|e| e.into_inner()).awaits_agents()
+        });
+        let reports = agents || !self.agents.untold.is_empty();
+        self.chat.expect_reports(reports);
+    }
+
+    /// What `result`, of selecting the Combo `selector` typed as `line`, shows: the row of it, or
+    /// in the open picker why it was not selected.
+    fn combo_selected(
+        &mut self,
+        result: Result<ModelRef, String>,
+        selector: &str,
+        line: String,
+        transcript: &mut Vec<Entry>,
+    ) {
+        let result = match result {
+            Ok(_) => {
+                self.effort.clear();
+                self.settle();
+                let billing = self.chat.billing().map(view::billing).unwrap_or_default();
+                let scope = if self.picker.pending.is_some() && self.picker.save() {
+                    match (self.save)(ModelEdit {
+                        model: Some(selector),
+                        effort: None,
+                    }) {
+                        Ok(()) => "and saved as your default for new sessions".into(),
+                        Err(why) => format!(
+                            "for this session only · couldn't save it as your default: {why}"
+                        ),
+                    }
+                } else {
+                    "for this Session".into()
+                };
+                self.panel = None;
+                format!("Using {selector} {scope} · {billing}. Quota strategies use recent rate-limit headers when available.")
+            }
+            Err(e) => {
+                if let Some(Panel::ModelPicker(panel)) = &mut self.panel {
+                    panel.message = Some(self.chat.credential_mask().redact(&e));
+                    self.picker.pending = None;
+                    return;
+                }
+                e
+            }
+        };
+        transcript.push(Entry::Submitted {
+            line,
+            result: vec![result],
+        });
     }
 
     /// Saves `selector` as the default for new sessions, and returns the result rows of /model

@@ -641,10 +641,9 @@ fn a_sub_agents_observer_follows_the_conversation_to_no_other_provider() {
         if cleared {
             assert!(shell.clear("/clear".into()));
         }
+        // The worker is still at work, so the person is asked after /clear too.
         shell.enter("/model openai::openai-default");
-        if !cleared {
-            shell.key(Key::Enter);
-        }
+        shell.key(Key::Enter);
         shell.prompt("Say hello.");
         assert!(!second.requests().is_empty());
 
