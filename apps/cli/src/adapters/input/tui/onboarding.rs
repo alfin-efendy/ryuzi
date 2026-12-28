@@ -78,47 +78,10 @@ pub(super) fn run<P: Profile>(
     let viewport = Viewport::Inline(u16::try_from(tallest).unwrap_or(u16::MAX));
     let mut terminal = Terminal::with_options(backend(), TerminalOptions { viewport })?;
 
-    let mut drawn = false;
-    let chosen = loop {
-        // Crossterm suppresses even explicit diff colours under NO_COLOR. Override it for
-        // this frame alone, restoring the prior setting even if the write failed.
-        let disabled = Colored::ansi_color_disabled_memoized();
-        force_color_output(true);
-        let result = draw(
-            &mut terminal,
-            &header,
-            picker.first_run_rows(width, &theme),
-            hinted(console).is_some(),
-        );
-        force_color_output(!disabled);
-        result?;
-        if !drawn {
-            console.first_frame()?;
-            drawn = true;
-        }
-        let Some(key) = next_key(console)? else {
-            continue;
-        };
-        if key == Key::CtrlC && second_press(console) {
-            return ended(&mut terminal);
-        }
-        match picker.first_run_key(key) {
-            Some(Decision::Choose(value)) => break value,
-            Some(Decision::ToggleSyntax) => {
-                if let Some(disabled) = theme.toggle_syntax() {
-                    if let Err(error) = settings::set_user_syntax_highlighting_disabled(disabled) {
-                        use crate::adapters::input::debug;
-                        debug::log(
-                            debug::Level::Error,
-                            &format!(
-                                "Could not save syntax highlighting to user settings: {error}"
-                            ),
-                        );
-                    }
-                }
-            }
-            _ => {}
-        }
+    let screen = (header.as_slice(), width);
+    let Some(chosen) = choose_theme(console, &mut terminal, screen, &mut theme, &mut picker)?
+    else {
+        return ended(&mut terminal);
     };
     console.dialog_interrupt = None;
     // The first launch saves the theme it was shown, the default one too (first-run-120x40.json,
@@ -166,6 +129,62 @@ pub(super) fn run<P: Profile>(
     Ok(None)
 }
 
+/// The theme chosen in `picker`, drawn below the welcome rows of `screen` on its width, or none
+/// when Ctrl+C was pressed twice.
+pub(super) fn choose_theme(
+    console: &mut Console,
+    terminal: &mut Terminal<impl Backend>,
+    (header, width): (&[String], usize),
+    theme: &mut Theme,
+    picker: &mut Picker,
+) -> io::Result<Option<String>> {
+    let mut drawn = false;
+    loop {
+        if !drawn {
+            console.begin_prompt()?;
+        }
+        // Crossterm suppresses even explicit diff colours under NO_COLOR. Override it for
+        // this frame alone, restoring the prior setting even if the write failed.
+        let disabled = Colored::ansi_color_disabled_memoized();
+        force_color_output(true);
+        let result = draw(
+            terminal,
+            header,
+            picker.first_run_rows(width, theme),
+            hinted(console).is_some(),
+        );
+        force_color_output(!disabled);
+        result?;
+        if !drawn {
+            console.first_frame_shown()?;
+            drawn = true;
+        }
+        let Some(key) = next_key(console)? else {
+            continue;
+        };
+        if key == Key::CtrlC && second_press(console) {
+            return Ok(None);
+        }
+        match picker.first_run_key(key) {
+            Some(Decision::Choose(value)) => return Ok(Some(value)),
+            Some(Decision::ToggleSyntax) => {
+                if let Some(disabled) = theme.toggle_syntax() {
+                    if let Err(error) = settings::set_user_syntax_highlighting_disabled(disabled) {
+                        use crate::adapters::input::debug;
+                        debug::log(
+                            debug::Level::Error,
+                            &format!(
+                                "Could not save syntax highlighting to user settings: {error}"
+                            ),
+                        );
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// The step that offers the lessons after a repeated onboarding, below the welcome rows
 /// (fixtures/terminal/powerup-120x40.json, c-step-tour and c-step-skip; chunk-dy3yh52n.js L).
 /// Take the tour opens the power-ups list on the main screen until Esc closes it; Skip for now,
@@ -179,38 +198,10 @@ pub(super) fn offer_step(console: &mut Console) -> io::Result<Option<Ending>> {
     let mut terminal = Terminal::with_options(backend(), TerminalOptions { viewport })?;
     let mut keybindings = Bindings::in_profile();
     let mut chords = Chords::default();
-    let mut focus = 0;
-    let mut drawn = false;
-    let take = loop {
-        let armed = hinted(console).is_some();
-        draw(&mut terminal, &header, step_rows(width, focus), armed)?;
-        if !drawn {
-            console.first_frame()?;
-            drawn = true;
-        }
-        let Some(key) = next_key(console)? else {
-            continue;
-        };
-        // Select accepts a numbered choice directly (chunk-mj5w9p1s.js ii). With just
-        // two choices either direction toggles focus and a page reaches the end.
-        let table = bindings(&mut keybindings);
-        let action = match key.decoded().map_or(Resolved::Unbound, |decoded| {
-            chords.press(table, &[Context::Select], decoded, console.last_read)
-        }) {
-            Resolved::Started | Resolved::Cancelled => continue,
-            Resolved::Action { action, .. } => Some(action),
-            Resolved::Unbound => None,
-        };
-        match (key.folded_digit(), action) {
-            (Key::Char('1'), _) => break true,
-            (Key::Char('2'), _) | (_, Some("select:cancel")) => break false,
-            (_, Some("select:accept")) => break focus == 0,
-            (_, Some("select:previous" | "select:next")) => focus = 1 - focus,
-            (_, Some("select:first" | "select:pageUp")) => focus = 0,
-            (_, Some("select:last" | "select:pageDown")) => focus = 1,
-            (Key::CtrlC, _) if second_press(console) => return ended(&mut terminal),
-            _ => {}
-        }
+    let screen = (header.as_slice(), width);
+    let keys = (&mut keybindings, &mut chords);
+    let Some(take) = take_tour(console, &mut terminal, screen, keys)? else {
+        return ended(&mut terminal);
     };
     console.dialog_interrupt = None;
     if take {
@@ -248,6 +239,52 @@ pub(super) fn offer_step(console: &mut Console) -> io::Result<Option<Ending>> {
     }
     terminal.clear()?;
     Ok(None)
+}
+
+/// Whether the person takes the tour that the offer step shows, or none when Ctrl+C was pressed
+/// twice.
+pub(super) fn take_tour(
+    console: &mut Console,
+    terminal: &mut Terminal<impl Backend>,
+    (header, width): (&[String], usize),
+    (keybindings, chords): (&mut Option<Bindings>, &mut Chords),
+) -> io::Result<Option<bool>> {
+    let mut focus = 0;
+    let mut drawn = false;
+    loop {
+        let armed = hinted(console).is_some();
+        if !drawn {
+            console.begin_prompt()?;
+        }
+        draw(terminal, header, step_rows(width, focus), armed)?;
+        if !drawn {
+            console.first_frame_shown()?;
+            drawn = true;
+        }
+        let Some(key) = next_key(console)? else {
+            continue;
+        };
+        // Select accepts a numbered choice directly (chunk-mj5w9p1s.js ii). With just
+        // two choices either direction toggles focus and a page reaches the end.
+        let table = bindings(keybindings);
+        let action = match key.decoded().map_or(Resolved::Unbound, |decoded| {
+            chords.press(table, &[Context::Select], decoded, console.last_read)
+        }) {
+            Resolved::Started | Resolved::Cancelled => continue,
+            Resolved::Action { action, .. } => Some(action),
+            Resolved::Unbound => None,
+        };
+        match (key.folded_digit(), action) {
+            (Key::Char('1'), _) => return Ok(Some(true)),
+            (Key::Char('2'), _) | (_, Some("select:cancel")) => return Ok(Some(false)),
+            (_, Some("select:accept")) => return Ok(Some(focus == 0)),
+            (_, Some("select:previous" | "select:next")) => focus = 1 - focus,
+            (_, Some("select:first" | "select:pageUp")) => focus = 0,
+            (_, Some("select:last" | "select:pageDown")) => focus = 1,
+            (Key::CtrlC, _) if second_press(console) => return Ok(None),
+            _ => {}
+        }
+    }
 }
 
 /// The profile's bindings, after any change to its file, or the defaults without a profile.
