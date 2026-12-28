@@ -644,6 +644,30 @@ fn a_down_pressed_during_a_frame_of_the_rewind_choices_moves_their_focus() {
     assert!(rows.iter().any(|row| row.contains("❯ 4. ")), "{rows:#?}");
 }
 
+/// An Enter read in one go with the Down before it is lost to the choices of /rewind. The context
+/// typed after it stands in the field that has the focus, so the next Enter sends it without a
+/// pause (rewind-summarize-120x40.json, sum-from-middle). Without a context it waits for one.
+#[test]
+fn an_enter_after_a_typed_context_summarizes_in_one_go_with_a_lost_one() {
+    for (context, sent) in [("Keep 4", true), ("", false)] {
+        let scratch = crate::adapters::output::profile::tests::Scratch::new("rewind-context");
+        let mut boot = Boot::default();
+        let mut scene = Scene::new(tests::rewind_choices(&mut boot, &scratch));
+        scene.settle();
+        scene.press(20, &format!("{DOWN}\r"));
+        let rows = |scene: &Scene| scene.shell.conversation.panel_at(120, 40).unwrap();
+        let focused = |row: &String| row.contains("from here: add context");
+        assert!(rows(&scene).iter().any(focused), "{:#?}", rows(&scene));
+        scene.press(300, context);
+        scene.press(600, "\r");
+        let choices = |scene: &Scene| {
+            let rows = scene.shell.conversation.panel_at(120, 40);
+            rows.is_some_and(|rows| rows.iter().any(|row| row.contains("Never mind")))
+        };
+        assert_eq!(!choices(&scene), sent, "{context:?}");
+    }
+}
+
 /// A start-up dialog drops what was typed before it, but not a key pressed as it appears that
 /// moves its focus. An Enter in one go with a lost key takes only the choice it opened on.
 #[test]
