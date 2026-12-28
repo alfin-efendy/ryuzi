@@ -1156,3 +1156,32 @@ fn an_enter_typed_as_the_security_notes_appear_passes_them() {
         assert_eq!(passed.unwrap(), passes, "{keys:?}");
     }
 }
+
+/// Ctrl+C counts on the security notes as on the picker before them, also typed before their first
+/// frame or while that is written, however late it is read. An Enter typed with it then passes
+/// neither.
+#[test]
+fn a_ctrl_c_typed_as_the_security_notes_appear_counts_as_on_a_picker() {
+    use crate::adapters::input::tui::keybindings::Chords;
+    use crate::adapters::input::tui::onboarding;
+    let notes = [" Security notes:".to_owned()];
+    for (keys, passes) in [
+        (["\x03", "", ""], false),
+        (["\x03", "\r", ""], false),
+        (["\r", "\x03", ""], false),
+        (["\x03\x03", "", "\r"], false),
+        (["\x03", "", "\r"], true),
+    ] {
+        let passed = at_the_first_frame(keys, |console, shown| {
+            let mut terminal = Terminal::new(shown).unwrap();
+            onboarding::read_notes(console, &mut terminal, &[], &notes)
+        });
+        let taken = at_the_first_frame(keys, |console, shown| {
+            let mut terminal = Terminal::new(shown).unwrap();
+            let bindings = (&mut None, &mut Chords::default());
+            onboarding::take_tour(console, &mut terminal, (&[], 120), bindings)
+        });
+        let answers = (passed.unwrap(), taken.unwrap().is_some());
+        assert_eq!(answers, (passes, passes), "{keys:?}");
+    }
+}
