@@ -1532,7 +1532,7 @@ mod tests {
         let mut actions = Actions::new(Default::default(), places(), memory);
         actions.enable_agents_with(&Context::default(), agents, None, switches);
         actions
-            .run_as(&mut Context::default(), "lead", None)
+            .run_as(&mut Context::default(), "lead", &Default::default())
             .unwrap();
         let (started, deliveries) = channel();
         let started = Mutex::new(started);

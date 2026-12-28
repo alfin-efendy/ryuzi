@@ -446,6 +446,47 @@ fn an_appended_text_follows_the_main_agents_instructions() {
     }
 }
 
+/// In print mode a text that replaces the main prompt stands over the instructions of the main
+/// agent as well, and an agent without instructions of its own leaves the main prompt; what the
+/// append options give follows in each case, the file's text first (chunk-jweyq8hm.js, `GK`;
+/// chunk-apeq4vjx.js, `dKs`; read from source, not measured).
+#[test]
+fn a_text_that_replaces_the_main_prompt_stands_over_the_main_agents_in_print_mode() {
+    let setup = Setup {
+        contents: vec![
+            (
+                "ws/.ryuzi/agents/reviewer.md".into(),
+                "---\nname: reviewer\ndescription: D\n---\nREVIEWER_PROMPT\n".into(),
+            ),
+            (
+                "ws/.ryuzi/agents/blank.md".into(),
+                "---\nname: blank\ndescription: D\n---\n".into(),
+            ),
+            ("ws/append.txt".into(), "APPENDED_FILE\n".into()),
+        ],
+        ..Setup::default()
+    };
+    let sent = |agent: &[&str], more: &[&str]| {
+        let append = ["--append-system-prompt-file", "append.txt"];
+        let argv = [&["-p", "Do the work."][..], agent, more, &append].concat();
+        let main = ToolRun::new(&argv, &setup, |_| Vec::new());
+        assert_eq!(main.requests.len(), 1, "{argv:?}: {}", main.stderr());
+        instructions(&body(&main, 0)).to_owned()
+    };
+    let reviewer = ["--agent", "reviewer"];
+    let text = ["--append-system-prompt", "APPENDED_TEXT"];
+    assert_eq!(
+        sent(&reviewer, &text),
+        "REVIEWER_PROMPT\n\nAPPENDED_FILE\n\nAPPENDED_TEXT"
+    );
+    let replaced = sent(&reviewer, &["--system-prompt", "REPLACED"]);
+    assert_eq!(replaced, "REPLACED\n\nAPPENDED_FILE\n");
+    let blank = ["--agent", "blank"];
+    assert_eq!(sent(&blank, &[]), sent(&[], &[]));
+    let replaced = sent(&blank, &["--system-prompt", "REPLACED"]);
+    assert_eq!(replaced, "REPLACED\n\nAPPENDED_FILE\n");
+}
+
 /// Edge: a definition replaces a built-in type and a file agent of its name, in the list and in
 /// a call.
 #[test]

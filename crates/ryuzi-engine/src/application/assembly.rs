@@ -631,20 +631,19 @@ pub fn open<E: Effects + Send + 'static, A: Access>(
     if let Some(mode) = coordinator {
         actions.enter_coordinator(mode, &mut context);
     }
-    let append = system.append.as_deref();
     match &launch_agents.main {
-        Some(MainAgent::Option(name)) => (actions.run_as(&mut context, name, append))
+        Some(MainAgent::Option(name)) => (actions.run_as(&mut context, name, &system))
             .map_err(|message| Failure { message, code: 1 })?,
         Some(MainAgent::Setting(name)) => {
-            let _ = actions.run_as(&mut context, name, append);
+            let _ = actions.run_as(&mut context, name, &system);
         }
         Some(MainAgent::Teammate {
             agent_type,
             setting,
         }) => {
-            let typed = actions.run_as(&mut context, agent_type, append);
+            let typed = actions.run_as(&mut context, agent_type, &system);
             if let (Err(_), Some(name)) = (typed, setting) {
-                let _ = actions.run_as(&mut context, name, append);
+                let _ = actions.run_as(&mut context, name, &system);
             }
         }
         None => {}

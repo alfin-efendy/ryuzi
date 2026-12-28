@@ -562,7 +562,7 @@ mod tests {
                         actions.set_mcp(two());
                     }
                     actions
-                        .run_as(&mut Default::default(), "lead", None)
+                        .run_as(&mut Default::default(), "lead", &Default::default())
                         .unwrap();
                     if late {
                         actions.set_mcp(two());
@@ -685,7 +685,7 @@ mod tests {
                         }
                     }
                     actions
-                        .run_as(&mut Default::default(), "lead", None)
+                        .run_as(&mut Default::default(), "lead", &Default::default())
                         .unwrap();
                     let main: Vec<_> = actions.offered().iter().map(|tool| tool.name).collect();
                     assert!(!main.contains(&"Write"), "{what}");

@@ -216,7 +216,9 @@ fn agent_shell_from(boot: &mut Boot, provider: Recording, setup: Setup) -> (Shel
         .for_client(ClientCapabilities::all(), Entrypoint::Shell);
     actions.enable_agents_with(&Default::default(), setup.agents, None, setup.switches);
     if let Some(main) = setup.main {
-        actions.run_as(&mut Default::default(), main, None).unwrap();
+        actions
+            .run_as(&mut Default::default(), main, &Default::default())
+            .unwrap();
     }
     if !setup.skills.is_empty() {
         let expand = |skill: &Command, _: &str| {

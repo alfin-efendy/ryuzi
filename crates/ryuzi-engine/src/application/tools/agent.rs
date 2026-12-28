@@ -27,7 +27,9 @@ use crate::application::driver::launcher::Transcript;
 use crate::application::retry::Interrupt;
 use crate::domain::action::{Content, Outcome};
 use crate::domain::agent::{normalized, tool_name, Agent, Definition, Tools};
-use crate::domain::context::{attribution_reminder, rewind_summary, with_appended, Context};
+use crate::domain::context::{
+    attribution_reminder, rewind_summary, with_appended, Context, SystemOptions,
+};
 use crate::domain::model::ModelRef;
 use crate::domain::permission::{parsed_entry, DeclaredMode, Mode, Policy};
 use crate::domain::release::Picked;
@@ -1926,16 +1928,18 @@ impl<E: Effects> Actions<E> {
 
     /// Runs the main conversation of `context` as the agent type of exactly the name `name`,
     /// once the types are enabled: its instructions are the conversation's, with nothing after them
-    /// but the text `append` of the append options (bg-launch-values-piped.json, agent-append;
+    /// but what the append `options` give (bg-launch-values-piped.json, agent-append;
     /// chunk-apeq4vjx.js, `dKs`), it is offered only the tools its `tools` and `disallowedTools`
     /// leave, none if they leave none, and without Bash its prompts carry no attribution reminder
-    /// (fixtures/background/agent-options-print.json, main-agent and main-zero). Otherwise the
-    /// refusal that ends the launch, with the types there are (agent-unknown).
+    /// (fixtures/background/agent-options-print.json, main-agent and main-zero). The main prompt
+    /// stays where the agent has no instructions, and in print mode where the options replace it
+    /// (chunk-jweyq8hm.js, `GK`; read from source). Otherwise the refusal that ends the launch,
+    /// with the types there are (agent-unknown).
     pub fn run_as(
         &mut self,
         context: &mut Context,
         name: &str,
-        append: Option<&str>,
+        options: &SystemOptions,
     ) -> Result<(), String> {
         let types = types(&self.agents.file_agents, &self.agents.built_ins);
         let Some((_, kind)) = types.iter().find(|(type_name, _)| *type_name == name) else {
@@ -1957,9 +1961,15 @@ impl<E: Effects> Actions<E> {
         // No tool left is no refusal for the main conversation (main-zero).
         let _ = restrict(&mut judged, &agent, shell);
         let bash = judged.offered(shell).iter().any(|tool| tool.name == "Bash");
+        let replaced = judged.entrypoint == Entrypoint::Print
+            && options
+                .replace
+                .as_ref()
+                .is_some_and(|text| !text.is_empty());
         drop(judged);
-        if let Some(main) = context.system.get_mut(2) {
-            main.text = with_appended(agent.instructions, append);
+        let main = context.system.get_mut(2);
+        if let Some(main) = main.filter(|_| !replaced && !agent.instructions.is_empty()) {
+            main.text = with_appended(agent.instructions, options.append.as_deref());
         }
         if !bash {
             let attribution = attribution_reminder();
