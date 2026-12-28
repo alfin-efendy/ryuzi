@@ -1947,6 +1947,19 @@ impl<E: Effects> Actions<E> {
         }
         Ok(())
     }
+
+    /// Gives the main conversation what the list of the type it runs as ([`Actions::run_as`])
+    /// names of the tool servers that are there now: the shell starts them after it.
+    pub(super) fn declare_servers(&mut self) {
+        let main = self.agents.main.as_ref();
+        let Some(Tools::Only(declared)) = main.map(|agent| agent.tools.clone()) else {
+            return;
+        };
+        let shell = self.has_shell();
+        let mut judged = self.judged();
+        judged.agent_tools = None;
+        declare(&mut judged, &declared, shell);
+    }
 }
 
 impl super::Judgement {
@@ -2390,16 +2403,27 @@ fn zero_tools(agent: &Agent, entries: &[String], pool: &[&str]) -> String {
     )
 }
 
+/// The names of the tools that `child` has, those behind ToolSearch included.
+fn names(child: &super::Judgement, shell: bool) -> Vec<&'static str> {
+    let (offered, pool) = (child.offered(shell), child.pool());
+    offered.iter().chain(&pool).map(|tool| tool.name).collect()
+}
+
+/// Leaves `child` those of its tools that the `tools` list `declared` of its type names.
+fn declare(child: &mut super::Judgement, declared: &[String], shell: bool) {
+    // A sub-agent's declared Agent resolves to nothing, as before it was offered one (ADR 0066).
+    let child_agent = |name: &&str| *name == SPEC.name && matches!(child.agents, Scope::Child(_));
+    let mut inventory = names(child, shell);
+    inventory.retain(|name| !child_agent(name));
+    child.agent_tools = Some(resolve(child, declared, &inventory));
+}
+
 /// Narrows `child` to the tools the `tools` and `disallowedTools` of `file` leave it. A tools
 /// list that leaves none refuses the launch, naming the entries whose tool no denial without rule
 /// content names (chunk-4zpg8dzx.js `WBt` and `sW`). When there is no such entry, and without a
 /// tools list, the sub-agent runs without tools (ADR 0094).
 fn restrict(child: &mut super::Judgement, file: &Agent, shell: bool) -> Result<(), String> {
-    let tools = |child: &super::Judgement| -> Vec<&'static str> {
-        let (offered, pool) = (child.offered(shell), child.pool());
-        offered.iter().chain(&pool).map(|tool| tool.name).collect()
-    };
-    let pool = tools(child);
+    let pool = names(child, shell);
     for tool in &super::TOOLS {
         if file.disallows(tool.name) && !child.agent_exclusions.contains(&tool.name) {
             child.agent_exclusions.push(tool.name);
@@ -2410,13 +2434,7 @@ fn restrict(child: &mut super::Judgement, file: &Agent, shell: bool) -> Result<(
         Tools::All => return Ok(()),
         Tools::Invalid(text) => return Err(zero_tools(file, std::slice::from_ref(text), &[])),
         Tools::Only(declared) => {
-            // A sub-agent's declared Agent resolves to nothing, as before it was offered one
-            // (ADR 0066).
-            let child_agent =
-                |name: &&str| *name == SPEC.name && matches!(child.agents, Scope::Child(_));
-            let mut inventory = tools(child);
-            inventory.retain(|name| !child_agent(name));
-            child.agent_tools = Some(resolve(child, declared, &inventory));
+            declare(child, declared, shell);
             declared
         }
     };

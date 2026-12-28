@@ -630,6 +630,7 @@ impl<E: Effects> Actions<E> {
             judged.mcp_instructions = instructions.join("\n\n");
         }
         self.mcp = Clients::of_session(client);
+        self.declare_servers();
     }
 
     /// Takes up the tools that list changes added since this conversation last did, and returns

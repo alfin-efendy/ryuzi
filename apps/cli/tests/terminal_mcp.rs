@@ -773,6 +773,50 @@ fn mcp_plan_asks_over_an_allow_rule() {
     }
 }
 
+/// `--agent`: the main conversation has the server's tool that its agent's list names, in the
+/// place of the entry, though the shell starts the servers after it took up the list. Print mode
+/// has it from the start.
+#[test]
+#[ignore = "pseudo-console lane"]
+fn mcp_main_agents_list_gives_the_tool() {
+    let probe = Probe::new();
+    let ws = workspace(&probe, &["--delay-list"]);
+    probe.seed_profile(&[&ws]);
+    let agents = ws.join(".ryuzi").join("agents");
+    fs::create_dir_all(&agents).unwrap();
+    fs::write(
+        agents.join("lister.md"),
+        format!("---\nname: lister\ndescription: Lists.\ntools: {NAME}, Read\n---\nLIST_ALL.\n"),
+    )
+    .unwrap();
+    let scripts = [
+        echo("toolu_listed", "one"),
+        text_script("msg_2", "ECHO_CALL_DONE"),
+    ];
+    let mock = scripted_provider(&probe.dir("mock"), &scripts, false);
+    let mut argv = ARGS.to_vec();
+    argv.extend(["--agent", "lister"]);
+    let mut steps = vec![
+        wait_for("ready", &composer()),
+        text("prompt", "Call echo."),
+        keys("submit", &["Enter"]),
+        wait_for("question", "Do you want to proceed?"),
+        keys("yes", &["Enter"]),
+        wait_for("done", "ECHO_CALL_DONE"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let extra = [("ANTHROPIC_BASE_URL", mock.base_url())];
+    let cap = probe.launch_with(&argv, &ws, (120, 40), &steps, &extra);
+    assert_eq!(cap.exit_code(), 0);
+    let requests = model_requests(mock);
+    let tools = requests[0]["tools"].as_array().unwrap().iter();
+    let tools: Vec<&str> = tools.map(|tool| tool["name"].as_str().unwrap()).collect();
+    assert_eq!(tools, [NAME, "Read"]);
+    let result = &requests[1]["messages"].as_array().unwrap().last().unwrap()["content"][0];
+    assert_eq!(result["content"], "echo: one");
+    stopped(&ws);
+}
+
 #[test]
 #[ignore = "pseudo-console lane"]
 fn mcp_escape() {

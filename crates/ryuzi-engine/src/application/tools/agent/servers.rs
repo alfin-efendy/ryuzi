@@ -536,6 +536,45 @@ mod tests {
         }
     }
 
+    /// The main conversation that runs as a type has what the type's list names of the tool
+    /// servers, whether they started before it, as print mode's do, or after it, as the shell's
+    /// do. What the type disallows and what a rule denies stays out.
+    #[test]
+    fn a_main_conversations_list_gives_a_servers_tools_whenever_the_servers_start() {
+        for client in [Entrypoint::Print, Entrypoint::Shell] {
+            for late in [false, true] {
+                for (list, given) in [
+                    (&["Read"][..], &["Read"][..]),
+                    (&["mcp__a__y", "Read"], &["mcp__a__y", "Read"]),
+                    (&["mcp__a", "Read"], &["mcp__a__y", "Read"]),
+                    (&["Read", "mcp__a__*"], &["Read", "mcp__a__y"]),
+                    (&["mcp__a__x", "mcp__a__b__*"], &[]),
+                ] {
+                    let what = format!("{client:?} {late} {list:?}");
+                    let mut memory = Memory::default();
+                    let mut lead = agent("lead", "Described");
+                    lead.tools = Tools::Only(list.iter().map(|tool| (*tool).to_owned()).collect());
+                    lead.disallowed_tools = vec!["mcp__a__x".into()];
+                    let mut actions = session(client, &mut memory, lead, &Log::default());
+                    let denied = Rule::parse("mcp__a__b").unwrap();
+                    (actions.judged().policy).add(Kind::Deny, denied, Source::Project);
+                    if !late {
+                        actions.set_mcp(two());
+                    }
+                    actions.run_as(&mut Default::default(), "lead").unwrap();
+                    if late {
+                        actions.set_mcp(two());
+                    }
+                    let offered = actions.offered().into_iter().map(|tool| tool.name);
+                    assert_eq!(offered.collect::<Vec<_>>(), given, "{what}");
+                    for tool in ["mcp__a__x", "mcp__a__y", "mcp__a__b__z"] {
+                        assert_eq!(actions.available(tool), given.contains(&tool), "{what}");
+                    }
+                }
+            }
+        }
+    }
+
     /// Of a server's tools a list gives what its entries name: one of them, or all by the server's
     /// name or its star (session-listed, session-listed-server and session-listed-star). A server
     /// whose name goes on after another's keeps its own; so does one whose name holds `__`, which
