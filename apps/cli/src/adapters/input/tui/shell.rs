@@ -450,6 +450,7 @@ impl Shell<'_> {
         if !pointing {
             self.conversation.last_key = Some(read);
             if self.conversation.release_unsettled(read) {
+                self.conversation.input_went_past(&input, read);
                 return Vec::new();
             }
         }
@@ -2669,7 +2670,7 @@ impl Shell<'_> {
                     || frame == PromptFrame::Pending
                     || (frame == PromptFrame::Clipped && !input.paging()))
             {
-                self.conversation.key_went_past(console.last_read);
+                (self.conversation).input_went_past(&input, console.last_read);
                 return Vec::new();
             }
         }
@@ -2932,6 +2933,7 @@ impl Shell<'_> {
                         && (console.take_resize()
                             || drawing.shown.as_ref().map(|s| s.size) != Some((width, height)))
                     {
+                        (shell.conversation).input_went_past(&input, console.last_read);
                         drawing.invalidate()?;
                         return Ok(None);
                     }

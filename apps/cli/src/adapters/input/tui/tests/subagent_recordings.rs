@@ -13,7 +13,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 mod agent_modes;
 mod agent_switches;
 mod choices;
-mod elsewhere;
+pub(super) mod elsewhere;
 mod limits;
 mod messages;
 mod names;

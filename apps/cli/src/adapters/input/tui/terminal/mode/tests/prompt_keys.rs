@@ -179,6 +179,14 @@ impl<'a> Scene<'a> {
         self.console.wake.send(Received::Resize).unwrap();
     }
 
+    /// The screen has another size, which the shell was not told yet.
+    fn set_size(&mut self, width: u16, height: u16) {
+        let Screen::Fullscreen(terminal) = &mut self.screen.screen else {
+            unreachable!()
+        };
+        terminal.backend_mut().shown.resize(width, height);
+    }
+
     fn asking(&self) -> bool {
         self.shell.conversation.modal()
     }
@@ -704,5 +712,79 @@ fn a_key_left_in_the_queue_of_an_opening_dialog_counts_as_lost() {
         console.begin_prompt().unwrap();
         console.first_frame().unwrap();
         assert_eq!(console.lost_in_one_go(), lost, "{text:?}");
+    }
+}
+
+/// Later than any frame of these tests is drawn: a consent panel drops what is typed until its
+/// frame has stood for a moment.
+const LATER: u64 = 60_000;
+
+/// The question of a sub-agent that is to go to another Provider opens on its No, and an arrow
+/// turns it. An Enter on Yes in one go with a key that the question did not get sends nothing,
+/// however long the person types on.
+#[test]
+fn the_question_about_another_provider_sends_nothing_in_one_go_with_a_lost_key() {
+    type Lose = fn(&mut Scene<'_>);
+    let ways: [(&str, Lose); 2] = [
+        ("as it appears", |scene| {
+            scene.press_during_draw(LATER, "\x1b[A");
+            scene.settle();
+        }),
+        ("on another size of screen", |scene| {
+            scene.settle();
+            scene.set_size(100, 40);
+            scene.press(LATER, "\x1b[A");
+        }),
+    ];
+    for (way, lose) in ways {
+        for (keys, sends) in [
+            (vec![(1200, DOWN), (1400, "\r")], false),
+            (vec![(1200, DOWN), (2400, "\r")], false),
+            (vec![(1200, "x"), (2400, DOWN), (3600, "\r")], false),
+            (vec![(1200, DOWN), (1200 + PAUSED, "\r")], true),
+        ] {
+            let mut boot = Boot::default();
+            let (shell, second) = tests::agent_elsewhere(&mut boot);
+            let mut scene = Scene::new(shell);
+            lose(&mut scene);
+            for (ms, key) in &keys {
+                scene.press(LATER + ms, key);
+                if *key == DOWN {
+                    let rows = scene.shell.conversation.panel_at(100, 40).unwrap();
+                    assert!(
+                        rows.iter().any(|row| row.starts_with("  ❯ Yes")),
+                        "{rows:#?}"
+                    );
+                }
+            }
+            assert_eq!(scene.asking(), !sends, "{way}: {keys:?}");
+            if sends {
+                scene.shell.wait(|shell| !shell.conversation.busy());
+            }
+            assert_eq!(
+                second.requests().len(),
+                usize::from(sends),
+                "{way}: {keys:?}"
+            );
+        }
+    }
+}
+
+/// A screen too small for the question whether to switch the Model gives it no key. An arrow
+/// pressed there is lost, and an Enter in one go with it switches nothing; a mouse that moves
+/// there types nothing.
+#[test]
+fn a_question_too_tall_for_the_screen_counts_the_keys_it_drops() {
+    for (report, asks) in [(DOWN, true), ("\x1b[<35;5;5M", false)] {
+        let mut boot = Boot::default();
+        let mut scene = Scene::new(tests::model_switch(&mut boot));
+        scene.set_size(120, 6);
+        scene.settle();
+        scene.press(LATER, report);
+        scene.set_size(120, 40);
+        scene.resize();
+        scene.settle();
+        scene.press(LATER + 600, "\r");
+        assert_eq!(scene.asking(), asks, "{report:?}");
     }
 }

@@ -869,7 +869,7 @@ fn history_approval(shell: &mut Shell<'_>, line: &str, prefix: &str, focus: &str
         &console,
         console.frame,
         "\r",
-        now + Duration::from_millis(2300),
+        now + Duration::from_millis(999) + PAUSE,
     );
     console.wake.send(Received::Wake).unwrap();
     step(shell, &mut console, &mut screen);

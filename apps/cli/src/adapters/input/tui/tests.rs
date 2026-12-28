@@ -8889,6 +8889,11 @@ pub(super) fn agent_permission(boot: &mut Boot) -> (Shell<'_>, ToolRecord) {
     (shell, record)
 }
 
+/// The question of a sub-agent that is to go to another Provider, which is returned too.
+pub(super) fn agent_elsewhere(boot: &mut Boot) -> (Shell<'_>, Arc<Recording>) {
+    subagent_recordings::elsewhere::undrawn(boot)
+}
+
 pub(super) fn question_shell(boot: &mut Boot) -> Shell<'_> {
     let fixture: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../../../tests/fixtures/authorization/ask-user-question-single-and-other-120x40.json"
@@ -9050,6 +9055,11 @@ fn planning_with<'a>(boot: &'a mut Boot, plan: &str, policy: Policy) -> Shell<'a
     let mut shell = shell(boot, conversation);
     shell.login_recording("anthropic");
     shell
+}
+
+/// The question whether to switch the Model of a conversation that the Provider has cached.
+pub(super) fn model_switch(boot: &mut Boot) -> Shell<'_> {
+    dialog_clicks::switching(boot).0
 }
 
 /// The choices of /rewind for the last of two prompts, before a frame showed them.

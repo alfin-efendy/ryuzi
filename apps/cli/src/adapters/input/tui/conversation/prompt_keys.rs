@@ -61,10 +61,12 @@ impl Conversation {
     /// composer, for which the prompt is put back. A question's new page, a review, the rewind
     /// panel and the usage panel have no composer to give a key to and drop it.
     pub fn route_input(&mut self, input: &Input, read: Option<u64>, at: Instant) -> bool {
-        if self.prompt_shown().is_none() {
-            return true;
-        }
-        let typed = self.typed(read);
+        let typed = match self.prompt_shown() {
+            Some(_) => self.typed(read),
+            // What was typed before a consent panel had stood for a moment did not come this far.
+            None if self.history_frame().is_some() => Typed::After,
+            None => return true,
+        };
         let taken = match typed {
             Typed::Before => false,
             Typed::During => input.moves(),
@@ -89,7 +91,14 @@ impl Conversation {
         deferred
     }
 
-    /// A key read at `at` did not reach the dialog on the screen.
+    /// `input`, read at `at`, did not reach the dialog on the screen.
+    pub fn input_went_past(&mut self, input: &Input, at: Instant) {
+        if input.types() {
+            self.key_went_past(at);
+        }
+    }
+
+    /// As [`Self::input_went_past`], for a key.
     pub fn key_went_past(&mut self, at: Instant) {
         self.one_go = self.one_go.max(Some(at + ONE_GO));
     }
