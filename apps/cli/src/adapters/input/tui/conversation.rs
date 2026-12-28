@@ -302,6 +302,8 @@ pub struct Conversation {
     prompt_first: Option<u64>,
     /// Until when a key is typed in one go with one that went past an open prompt.
     one_go: Option<Instant>,
+    /// The answer held back last in that time, unless another key was typed since.
+    held_back: Option<super::keys::Input>,
     /// The command's dialog with options to click, and when a frame first showed it.
     dialog_shown: Option<(clicks::Dialogue, Instant)>,
     /// The question about another Provider that is open, and when a frame first showed it.
@@ -1776,6 +1778,7 @@ impl Conversation {
             prompt_appeared: None,
             prompt_first: None,
             one_go: None,
+            held_back: None,
             dialog_shown: None,
             release_shown: None,
             powerup_start: Instant::now(),

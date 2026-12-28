@@ -6,8 +6,9 @@
 use super::super::keys::{Input, ONE_GO};
 use super::*;
 
-/// The longest time between two repeats of a held key.
-const REPEAT: Duration = Duration::from_millis(500);
+/// Longer than the time between two repeats of a held key, of which the first comes half a second
+/// after the press unless the system is set otherwise.
+const REPEAT: Duration = Duration::from_millis(600);
 
 /// When a key was read, by the frames of the open prompt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,7 +101,11 @@ impl Conversation {
 
     /// As [`Self::input_went_past`], for a key.
     pub fn key_went_past(&mut self, at: Instant) {
-        self.one_go = self.one_go.max(Some(at + ONE_GO));
+        let until = Some(at + ONE_GO);
+        if self.one_go < until {
+            self.one_go = until;
+            self.held_back = None;
+        }
     }
 
     /// As after a pause, when no key is typed in one go with the last one.
@@ -115,13 +120,15 @@ impl Conversation {
 
     /// Whether the open dialog must not take the answer `input`, read at `at`, because a key
     /// typed in one go with it went past the dialog. The same answer counts after a pause, and a
-    /// held key makes none.
+    /// held key makes none. A digit may belong to a text that is typed on, but not one that is
+    /// given again: a person who insists is answered as with Enter.
     pub fn holds_back(&mut self, input: &Input, at: Instant) -> bool {
         let held = self.in_one_go(at) && self.approves(input);
-        if held && *input == Input::Key(Key::Enter) {
+        if held && (*input == Input::Key(Key::Enter) || self.held_back.as_ref() == Some(input)) {
             self.one_go = self.one_go.max(Some(at + REPEAT));
         } else if held {
             self.key_went_past(at);
+            self.held_back = Some(input.clone());
         }
         held
     }

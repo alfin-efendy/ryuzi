@@ -415,10 +415,24 @@ fn an_enter_held_since_before_the_prompt_approves_nothing() {
             }
             scene.settle();
             if released {
-                scene.press(2447 + 501, "\r");
+                scene.press(2447 + 601, "\r");
             }
         });
     }
+}
+
+/// Enter pressed as the pause is nearly over, and held down: its first repeat comes half a second
+/// after it.
+#[test]
+fn an_enter_held_down_in_one_go_with_a_key_for_the_composer_approves_nothing() {
+    all_end(End::Asks, |scene| {
+        scene.read(0, "x");
+        scene.settle();
+        scene.press(1200, "\r");
+        for repeat in 0..60 {
+            scene.press(1700 + repeat * 33, "\r");
+        }
+    });
 }
 
 /// Text that runs on after the prompt took the composer's place holds digits.
@@ -828,5 +842,27 @@ fn a_question_too_tall_for_the_screen_counts_the_keys_it_drops() {
         scene.settle();
         scene.press(LATER + 600, "\r");
         assert_eq!(scene.asking(), asks, "{report:?}");
+    }
+}
+
+/// A person who gives the same digit again and again is answered, as one who presses Enter again
+/// is, whether the key before it went to the composer or was lost on the way.
+#[test]
+fn a_digit_given_again_counts_once_the_pause_is_over() {
+    for lose in [
+        |scene: &mut Scene<'_>| scene.read(0, "x"),
+        |scene: &mut Scene<'_>| {
+            scene.read(0, "\x1b[");
+            step_to_draw(scene);
+            scene.press(0, "B");
+        },
+    ] {
+        all_end(End::Approved, |scene| {
+            lose(scene);
+            scene.settle();
+            for ms in [700, 1400, 2100, 2800] {
+                scene.press(ms, "1");
+            }
+        });
     }
 }
