@@ -169,8 +169,8 @@ impl Observing {
         let observers = self.hub().observers.clone();
         let works = |observer: &&Arc<Pairing>| {
             let state = lock(&observer.state);
-            let over = state.answered || matches!(state.shown, Some(Shown::Stopped(_)));
-            state.delivering && !(over && state.waiting.is_empty())
+            let runs = state.cancel.as_ref().is_some_and(|run| !run.is_cancelled());
+            state.delivering && (runs || !state.waiting.is_empty())
         };
         observers.iter().filter(works).count()
     }
@@ -282,7 +282,6 @@ impl Observing {
                 return;
             }
             state.delivering = true;
-            state.answered = false;
             hub.delivering += 1;
         }
         (self.deliver)(self.clone(), observer.clone());
@@ -467,8 +466,6 @@ pub struct Pairing {
 struct State {
     waiting: Vec<Segment>,
     delivering: bool,
-    /// The delivery under way ended, and what waits is not looked at again yet.
-    answered: bool,
     /// How many digests it was sent.
     sent: usize,
     /// Nothing more is sent to it ([`State::end`] and [`Observing::retire`]).
@@ -478,6 +475,7 @@ struct State {
     /// The observer's conversation so far.
     history: Vec<Message>,
     ended: Option<Instant>,
+    /// Stops the delivery that runs.
     cancel: Option<Cancel>,
     /// What waits stays unsent until the next digest ([`Observing::interrupt`]).
     paused: bool,
@@ -630,7 +628,6 @@ impl Pairing {
         }
         drop(hub);
         state.sent += 1;
-        state.answered = false;
         state.held_since = None;
         let segments = std::mem::take(&mut state.waiting);
         let on = on();
@@ -753,7 +750,6 @@ impl Pairing {
     pub fn ran(&self, observing: &Observing, usage: Usage, failed: bool) {
         let mut state = lock(&self.state);
         state.cancel = None;
-        state.answered = true;
         if state.shown == Some(Shown::Running) {
             let now = Instant::now();
             state.shown = Some(match failed {
@@ -1900,6 +1896,39 @@ mod tests {
         observing.end(&watching[1].id);
         turn(&mut actions);
         assert_eq!(observing.at_turn_end(), 1);
+    }
+
+    /// An interrupted observer is at work again as soon as it has taken the next digest, though
+    /// it is shown as stopped until that is on its way.
+    #[test]
+    fn an_interrupted_observer_is_at_work_with_the_next_digest() {
+        let mut memory = Memory::default();
+        let (mut actions, observing, deliveries) = lead(&mut memory);
+        let mut turn = || {
+            actions.observed_turn_begins(&Message::User("Task".into()), true);
+            actions.observed_turn_ends("completed");
+        };
+        turn();
+        let watching: Vec<_> = deliveries.try_iter().collect();
+        for observer in &watching {
+            digest(observer, &observing).unwrap();
+        }
+        assert_eq!(observing.at_work(), 2);
+        observing.interrupt();
+        assert_eq!(observing.at_work(), 0);
+        turn();
+        observing.resume();
+        // Holds the first one between taking the digest and being shown at work on it.
+        let held = lock(&watching[0].blueprint);
+        std::thread::scope(|scope| {
+            let next = scope.spawn(|| digest(&watching[0], &observing).unwrap());
+            while !next.is_finished() && !lock(&watching[0].state).waiting.is_empty() {
+                std::thread::yield_now();
+            }
+            let at_work = observing.at_work();
+            drop(held);
+            assert_eq!(at_work, 2);
+        });
     }
 
     /// However often the Provider refuses an observer, no request to it holds more than the
