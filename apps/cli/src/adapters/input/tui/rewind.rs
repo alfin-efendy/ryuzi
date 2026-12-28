@@ -291,6 +291,12 @@ impl Picker {
         }
     }
 
+    /// Whether a context stands in the field that has the focus.
+    pub fn filled(&self) -> bool {
+        let field = (self.option).is_some_and(|i| matches!(self.options()[i], From | Until));
+        field && !self.context.is_empty()
+    }
+
     pub fn paste(&mut self, text: &str) {
         if !self.pending
             && self
