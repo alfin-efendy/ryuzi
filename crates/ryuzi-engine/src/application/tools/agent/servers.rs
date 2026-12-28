@@ -418,8 +418,8 @@ mod tests {
     }
 
     /// Of two tools with one name the first stands: the Session's where the sub-agent has it, and
-    /// the definition's own where its list leaves the Session's out (inline-same-name; the
-    /// second is read from source, chunk-4zpg8dzx.js).
+    /// the definition's own where its list leaves the Session's out (inline-same-name and
+    /// inline-same-name-listed).
     #[test]
     fn a_definitions_server_with_the_name_of_the_sessions_gives_what_the_list_leaves_out() {
         for client in [Entrypoint::Print, Entrypoint::Shell] {

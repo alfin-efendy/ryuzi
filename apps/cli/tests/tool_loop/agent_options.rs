@@ -1261,8 +1261,9 @@ fn a_server_a_definition_names_is_offered_on_the_sessions_connection() {
 /// Ticket 77 (AC3): a sub-agent of a type without a tools list finds the tools of the Session's
 /// servers by ToolSearch, whatever type it is; one whose list does not name them has none, and
 /// `disallowedTools`, by the tool's or the server's name, and the Session's deny rules take them
-/// away. Beside an own server of the same name it calls the Session's, and is told what its own
-/// says of the tools, if that says anything (inline-same-name).
+/// away. Beside an own server of the same name it calls the Session's, or its own where its list
+/// leaves the Session's out, and is told what its own says of the tools, if that says anything
+/// (inline-same-name).
 #[test]
 fn a_sub_agent_without_a_list_has_the_sessions_servers() {
     for (name, agent) in [
@@ -1276,6 +1277,7 @@ fn a_sub_agent_without_a_list_has_the_sessions_servers() {
         ("session-deny", "reviewer"),
         ("inline-same-name", "reviewer"),
         ("inline-same-name-silent", "reviewer"),
+        ("inline-same-name-listed", "reviewer"),
     ] {
         assert_served(name, agent);
     }

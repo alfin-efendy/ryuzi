@@ -20,7 +20,7 @@
   "tool": "f12_77_mock.py, with a queue for the main conversation and one for each type of sub-agent",
   "targetModel": "claude-opus-5-5"
  },
- "summary": "A definition's own (inline) servers start at the launch of its sub-agent, all at once, and its first request waits for them. Their tools are offered after the tools of the definition's list, not deferred, without being named in that list; a definition without a list has them behind ToolSearch. The Session's rules and mode hold for a call: a deny rule leaves the tool in the offer and stops the call. The definition's disallowedTools take a tool out of the offer. The server's input is closed and its process gone as soon as the sub-agent ended, before the main conversation's next request; two sub-agents of the type at once share one process, a resumed one gets a new one, and an inner sub-agent has the outer's servers, one of the same type by the same process. Of two servers with one name the sub-agent is told what the definition's own says of its tools, and calls the Session's; where its own says nothing, it is told what the Session's says. A name in mcpServers means a server of the user's, the project's or the local scope: its tools are offered the same way, on the Session's own connection, which stays. A name of a --mcp-config server, or of a project server the settings disable, gives nothing, without a word; with --strict-mcp-config every name is skipped with a notification record. A sub-agent of a type without a tools list has the Session's servers' tools too, behind ToolSearch, also those the main conversation has loaded; one whose list does not name them has not. What the type of the conversation that starts a sub-agent leaves out is not kept from it: neither the denials of a sub-agent's type nor the list of the type that --agent runs. A launch in the background answers at once, whether the servers start or not; the sub-agent's side waits for them. A server that does not start leaves its tools out without a word, and a launch that is left without a tool is refused as one without servers is, or fails the same way in the background. --strict-mcp-config leaves a definition's own servers alone. Under --agent they are servers of the Session, with the source agent. Plan mode refuses the main conversation's call of a server's tool with the words a sub-agent's gets, also where a rule allows the tool; one that says it only reads is judged by the rules as in the default mode.",
+ "summary": "A definition's own (inline) servers start at the launch of its sub-agent, all at once, and its first request waits for them. Their tools are offered after the tools of the definition's list, not deferred, without being named in that list; a definition without a list has them behind ToolSearch. The Session's rules and mode hold for a call: a deny rule leaves the tool in the offer and stops the call. The definition's disallowedTools take a tool out of the offer. The server's input is closed and its process gone as soon as the sub-agent ended, before the main conversation's next request; two sub-agents of the type at once share one process, a resumed one gets a new one, and an inner sub-agent has the outer's servers, one of the same type by the same process. Of two servers with one name the sub-agent is told what the definition's own says of its tools, and calls the Session's, or its own where its type's list leaves the Session's out; where its own says nothing, it is told what the Session's says. A name in mcpServers means a server of the user's, the project's or the local scope: its tools are offered the same way, on the Session's own connection, which stays. A name of a --mcp-config server, or of a project server the settings disable, gives nothing, without a word; with --strict-mcp-config every name is skipped with a notification record. A sub-agent of a type without a tools list has the Session's servers' tools too, behind ToolSearch, also those the main conversation has loaded; one whose list does not name them has not. What the type of the conversation that starts a sub-agent leaves out is not kept from it: neither the denials of a sub-agent's type nor the list of the type that --agent runs. A launch in the background answers at once, whether the servers start or not; the sub-agent's side waits for them. A server that does not start leaves its tools out without a word, and a launch that is left without a tool is refused as one without servers is, or fails the same way in the background. --strict-mcp-config leaves a definition's own servers alone. Under --agent they are servers of the Session, with the source agent. Plan mode refuses the main conversation's call of a server's tool with the words a sub-agent's gets, also where a rule allows the tool; one that says it only reads is judged by the rules as in the default mode.",
  "cases": [
   {
    "name": "inline-call",
@@ -1000,6 +1000,111 @@
       "initialize",
       "notifications/initialized",
       "tools/list"
+     ],
+     "started": "before the sub-agent's first request",
+     "subAgentRequestsBefore": 0,
+     "requestsAfterItsInputEnded": [
+      "main"
+     ]
+    }
+   ],
+   "initServers": [
+    {
+     "name": "probe",
+     "status": "connected",
+     "source": "dynamic"
+    }
+   ]
+  },
+  {
+   "name": "inline-same-name-listed",
+   "given": {
+    "agents": {
+     "reviewer": {
+      "description": "DESC_REVIEWER_PROMPT",
+      "prompt": "REVIEWER_PROMPT",
+      "tools": [
+       "Read"
+      ],
+      "mcpServers": [
+       {
+        "probe": "{server PROBE}"
+       }
+      ]
+     }
+    },
+    "mcpConfig": {
+     "probe": "{server SESSION}"
+    },
+    "permissions": {
+     "allow": [
+      "mcp__probe__echo"
+     ]
+    }
+   },
+   "main": {
+    "first": {
+     "offered": [
+      "ToolSearch"
+     ],
+     "deferred": [
+      "mcp__probe__echo",
+      "mcp__probe__second"
+     ]
+    },
+    "instructions": {
+     "request": 1,
+     "SESSION": {
+      "message": 2,
+      "of": 2,
+      "role": "system"
+     }
+    }
+   },
+   "sub-agent": {
+    "first": {
+     "offered": [
+      "Read",
+      "mcp__probe__echo",
+      "mcp__probe__second"
+     ]
+    },
+    "instructions": {
+     "request": 2,
+     "PROBE": {
+      "message": 5,
+      "of": 5,
+      "role": "system"
+     }
+    },
+    "results": [
+     {
+      "tool": "mcp__probe__echo",
+      "text": "ANSWER:PROBE:echo:hello"
+     }
+    ]
+   },
+   "processes": [
+    {
+     "marker": "SESSION",
+     "received": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list"
+     ],
+     "started": "before the sub-agent's first request",
+     "subAgentRequestsBefore": 0,
+     "requestsAfterItsInputEnded": []
+    },
+    {
+     "marker": "PROBE",
+     "received": [
+      "server/discover",
+      "initialize",
+      "notifications/initialized",
+      "tools/list",
+      "tools/call"
      ],
      "started": "before the sub-agent's first request",
      "subAgentRequestsBefore": 0,
