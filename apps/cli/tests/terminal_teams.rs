@@ -1047,6 +1047,55 @@ fn escape_in_a_teammates_view_interrupts_its_turn() {
     assert_eq!(told[0].get("result"), None, "{told:?}");
 }
 
+/// t-escape-tool: Escape while a command of a teammate's runs ends the command with the Turn. Its
+/// result says that it was stopped, no text of an interrupt follows, and the view says once that
+/// the Turn was interrupted: in the rows of the call, whose seconds the comparator counts on.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn escape_in_a_teammates_view_stops_its_command() {
+    let command = "ping -n 60 127.0.0.1 > /dev/null; echo NEVER_97";
+    let input = json!({"command": command, "description": "Wait"});
+    let shell = Team::new(&[
+        lead(spawn("toolu_a", "MATE_ALPHA", "alpha")),
+        lead(say("SPAWNED")),
+        mate("MATE_ALPHA", 0, call("toolu_cmd", "Bash", input)),
+        lead(say("NOTED-ONE")),
+        mate("MATE_ALPHA", 500, say("ALPHA-TWO")),
+        lead(say("NOTED-TWO")),
+    ]);
+    let mut steps = Vec::new();
+    steps.extend(submit("go", "Run the team probe."));
+    steps.push(wait_for_within("started", "◯ alpha", WAIT));
+    steps.extend(view("Running 1 shell command"));
+    steps.push(keys("drop", &["Escape"]));
+    steps.push(wait_for("dropped", "? for shortcuts"));
+    steps.push(keys("escape", &["Escape"]));
+    steps.push(wait_for("interrupted", "Interrupted ·"));
+    steps.push(wait_for("idle", "  idle"));
+    steps.extend(submit("typed", "TYPED_97"));
+    steps.push(wait_for_within("answered", "● ALPHA-TWO", WAIT));
+    steps.extend(back());
+    steps.push(wait_for_within("noted2", "NOTED-TWO", WAIT));
+    let (capture, bodies, _probe) = shell.run_with(&["--allowedTools", "Bash"], steps);
+
+    let idle = screen(&capture, "idle");
+    let row = "Interrupted · What should Ryuzi do instead?";
+    let told = idle.iter().filter(|shown| shown.ends_with(row)).count();
+    assert_eq!(told, 1, "{idle:#?}");
+    lacks(&capture, "idle", "Running 1 shell command");
+    let alpha = mate_requests(&bodies, "MATE_ALPHA");
+    assert_eq!(alpha.len(), 2);
+    let (result, failed) = result(&bodies, "toolu_cmd");
+    let refused = "The user doesn't want to proceed with this tool use.";
+    assert!(failed && result.starts_with(refused), "{result}");
+    let texts = said(alpha[1], "user").join("\u{1f}");
+    assert!(texts.ends_with("TYPED_97"), "{texts:?}");
+    assert!(
+        !texts.contains("[Request interrupted by user]"),
+        "{texts:?}"
+    );
+}
+
 /// t-compact-view: a line typed to a teammate whose last reply reported a history past the limit
 /// waits for the summary of that history, under it and with no spinner row; then the view starts
 /// at the summary, and the request holds the summary and the line alone.
