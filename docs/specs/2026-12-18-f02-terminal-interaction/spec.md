@@ -4,8 +4,8 @@ spec_id: f02-terminal-interaction
 status: approved
 size: standard
 created: 2026-12-18
-approved: "2026-12-24 by alfin-efendy (delegated to the orchestrator: R43 now says 'in; Deviates: ADR 0095', written by F12's image-resize hot fix de56c58f; no other content changed)"
-approved_digest: "sha256:a6c80045854fa433c5d7c50fd34c7424a0302fa7e957ac8a59a791f70746db22"
+approved: "2026-12-29 by alfin-efendy (delegated to the orchestrator: R32, R48, R57, R59, R60, R80 and R81 say what was recorded and built; the current state is short, 2026-12-29)"
+approved_digest: "sha256:26784456401e27e26aa76de0d034896bf0f48c5c26d0d772e626588194c51e66"
 language: id
 published: []
 tickets: ""
@@ -71,7 +71,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R29** | `subagentStatusLine` draws a custom status line for each sub-agent row of the agent panel. | chunk-w5hzhzjk.js: "Custom per-subagent status line shown in the agent panel" | in |
 | **R30** | The footer shows the mode row and `? for shortcuts`, opens the shortcuts panel on `?` in an empty draft, shows the badges that `footerLinksRegexes` match, and lets the user move to and open its items. | chunk-7efwbsvy.js: "? for shortcuts"; research/register.md, the footer rows | in |
 | **R31** | `/color` sets the prompt bar colour for the Session. | chunk-apeq4vjx.js: "name:"color",description:"Set the prompt bar color for this session"" | in |
-| **R32** | The terminal title shows the product and the Session's topic, follows `/rename` when `terminalTitleFromRename` allows, is cleared at exit and is left alone when the title variable turns it off. | chunk-w5hzhzjk.js: "describe("Whether /rename updates the terminal tab title" | in |
+| **R32** | The terminal title shows the product and the Session's topic, follows `/rename` when `terminalTitleFromRename` allows, is cleared at exit and is left alone when the title variable turns it off. | chunk-w5hzhzjk.js: "describe("Whether /rename updates the terminal tab title" | in; Deviates: ADR 0082 |
 | **R33** | `terminalProgressBarEnabled` writes OSC 9;4 progress sequences during long operations. | chunk-w5hzhzjk.js: "describe("Emit OSC 9;4 progress sequences during long operations" | in |
 | **R34** | Pasted and sent images appear as text in the composer and transcript even when the reference image variable is set. Neither writes graphics sequences. | `tests/fixtures/terminal/image-paste-120x40.json` (`coverage`), chunk-cj49k6cx.js: "forced:r.CLAUDE_CODE_FORCE_TERMINAL_IMAGES" | in |
 | **R35** | A desktop notification or a bell is sent through the channel `preferredNotifChannel` names (iTerm2, iTerm2 with bell, kitty, ghostty, the terminal bell or none). | chunk-apeq4vjx.js: "case"iterm2_with_bell":case"kitty":case"ghostty":case"terminal_bell"" | in |
@@ -87,7 +87,7 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R45** | Ctrl+R opens a search over the prompt history that filters as the user types, cycles matches and scope, and accepts, runs or cancels the match. | chunk-z0vtgbmd.js: ""ctrl+r":"history:search""; research/register.md, the Ctrl+R history search row | in |
 | **R46** | Ctrl+S stashes the draft and brings it back after the next submit. | chunk-z0vtgbmd.js: ""ctrl+s":"chat:stash""; research/register.md, the draft stash rows | in |
 | **R47** | Ctrl+_ undoes the draft's edits one step at a time. | chunk-z0vtgbmd.js: ""ctrl+_":"chat:undo""; research/register.md, the undo row | in |
-| **R48** | Ctrl+L clears the draft, Esc twice clears it into the history, and Cmd+K clears the screen. | chunk-z0vtgbmd.js: ""ctrl+l":"chat:clearInput","cmd+k":"chat:clearScreen"" | in |
+| **R48** | Ctrl+L and Cmd+K draw the whole screen again and keep the draft, and Esc twice clears the draft into the history. | chunk-z0vtgbmd.js: ""ctrl+l":"chat:clearInput","cmd+k":"chat:clearScreen"" | in |
 | **R49** | Ctrl+G edits the draft in the external editor that `VISUAL` or `EDITOR` names, and the newline hint names that editor as the reference names it. | chunk-z0vtgbmd.js: ""ctrl+g":"chat:externalEditor""; research/register.md, the editor name rows | in |
 | **R50** | With `editorMode` set to `vim`, the draft supports INSERT, NORMAL, VISUAL and VISUAL LINE, their indicator, `vimInsertModeRemaps`, motions, operators, text objects, registers, repeat and undo. | chunk-d3cxpte3.js: "onDotRepeat"; chunk-w5hzhzjk.js: "Vim INSERT-mode key-sequence remaps" | in |
 | **R51** | The text of the `--prefill` and `--prefill-b64` root options is put in the draft at launch without being submitted. | chunk-ht86dyvc.js: "new wi("--prefill <text>","Pre-fill the prompt input with text without submitting it"" | in |
@@ -96,10 +96,10 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R54** | The hidden-characters variable reveals invisible characters on the recorded transcript spans. It leaves the draft unmarked and changes no prompt text. | chunk-wt4btwz5.js: "r.CLAUDE_CODE_SHOW_HIDDEN_CHARACTERS", `hidden-characters-120x40.json` (unset, 1 and 0 in ticket 43) | in |
 | **R55** | While a Turn runs, Enter queues the draft, Up edits the queued messages, and Ctrl+X Enter and Ctrl+X Ctrl+S queue or send at once. | chunk-7efwbsvy.js: "Press up to edit queued messages, Enter to send them now"; chunk-z0vtgbmd.js: ""ctrl+x enter":"chat:queueSubmit","ctrl+x ctrl+s":"chat:sendNow"" | in |
 | **R56** | Keys are read as the reference reads them: a lone Esc waits for a following key, Esc and a key within the wait are Alt and that key, and AltGr text and the terminals' key encodings are decoded. | chunk-ajg1nr7c.js: "let t=e.CLAUDE_CODE_ALTGR_AS_TEXT;if(Ie(t))return"force""; research/register.md, the lone Esc and Esc pair rows | in |
-| **R57** | Each keybinding action has its default keys. A press runs at most one action, trying the focused context first. With background work running, `chat:killAgents` asks for confirmation and a second chord within the window stops the work. | chunk-z0vtgbmd.js: "context:"Global",bindings:{"ctrl+c":"app:interrupt""; chunk-7efwbsvy.js: "again to stop background agents" | in |
+| **R57** | Each keybinding action has its default keys. A press runs at most one action, trying the focused context first. With a background agent running, `chat:killAgents` asks for confirmation and a second chord within the window stops the agents; with a background shell alone it says that no background agents run. | chunk-z0vtgbmd.js: "context:"Global",bindings:{"ctrl+c":"app:interrupt""; chunk-7efwbsvy.js: "again to stop background agents" | in |
 | **R58** | `/keybindings` creates and opens the user's keybindings file. Its blocks rebind, unbind (`null`) and chord actions per context with a 3-second chord timeout. Invalid entries produce diagnostics. A binding for Ctrl+C or Ctrl+D produces a diagnostic but takes effect. Pressing the rebound key twice runs the binding without exiting. | chunk-apeq4vjx.js: "Open your keyboard shortcuts file", chunk-b91r404j.js: "[keybindings] Chord timeout - cancelling", research/register.md, the Ctrl+T and `/keybindings` row, ticket 05’s `keybindings-file-120x40.json` (`expected.ctrlC`, `ctrlD`, `ctrlCPair` and `ctrlDPair`) | in |
-| **R59** | Ctrl+C or Ctrl+D pressed twice within the window exits, the first press shows `Press Ctrl-C again to exit` until it expires, and Esc after an armed exit acts on the draft. | chunk-95xxf733.js: "Press ${u} again to exit"; research/register.md, the Ctrl+C rows | in |
-| **R60** | `/exit` and `/quit` end the Session and exit. | chunk-apeq4vjx.js: "name:"exit",aliases:["quit"]"; research/register.md, the exit paths row | in |
+| **R59** | Ctrl+C or Ctrl+D pressed twice within the window exits, or asks first where background work still runs (f12/R31) or the Session has a worktree to keep or remove (f12/R58). The first press shows `Press Ctrl-C again to exit` until it expires, and Esc after an armed exit acts on the draft. | chunk-95xxf733.js: "Press ${u} again to exit"; research/register.md, the Ctrl+C rows | in |
+| **R60** | `/exit` and `/quit` end the Session and exit, after the same questions as Ctrl+C pressed twice (R59). | chunk-apeq4vjx.js: "name:"exit",aliases:["quit"]"; research/register.md, the exit paths row | in |
 | **R61** | Exit, an error and a forced kill leave the terminal usable: the console modes and the cursor are restored, the title is cleared, the alternate screen is left and the shell's scrollback is kept. | chunk-jejvrp4j.js: "this.restoreConsole="; research/register.md, the console mode and forced kill rows | in |
 | **R62** | A resize rewraps the draft and the transcript, keeps the cursor at its place and redraws an open panel. | chunk-d49htyb6.js: "process.stdout.on("resize",k)"; research/register.md, the resize with a draft row | in |
 | **R63** | `/terminal-setup` installs the terminal's newline key binding and the related terminal settings, with the terminal's own wording. | chunk-apeq4vjx.js: "type:"local-jsx",name:"terminal-setup"" | in |
@@ -119,8 +119,8 @@ The owner's words on the rewrite (2026-12-17): "tetap fokus kita rewrite claude 
 | **R77** | The row above the composer (row 35 at 120x40) shows effort and key notices for their recorded lifetimes and restores the effort indicator when a key notice ends. | chunk-7efwbsvy.js: "/effort"; `tests/fixtures/terminal/prompt-bar-colour-120x40.json` | in |
 | **R78** | On Enter the composer cleans invisible characters from the prompt and pasted text, preserving the script exceptions. It reports removals and holds the cleaned draft for review when required. An empty result sends nothing. | chunk-7efwbsvy.js: "prompt-invisible-removed", chunk-19h2agpx.js: "function DFn", chunk-sgwgm3b0.js: "Removed 1 invisible character" | in |
 | **R79** | The grouped tool row classifies Bash commands by what they do. A command that only reads or searches contributes to the read or search count. | chunk-apeq4vjx.js: "isSearchOrReadCommand(e)", chunk-d6s07s7y.js: "shell command" | in |
-| **R80** | In fullscreen a click opens an expandable tool result or grouped row in place and another closes it. | chunk-95501bc6.js: "function Xx" (click); chunk-95501bc6.js: "onItemClick:xw,isItemClickable:Cs,isItemExpanded:ki" (sE). Nothing recorded yet. | in |
-| **R81** | In fullscreen a click in the draft moves the cursor to the corresponding position in the text. | chunk-7efwbsvy.js: "onClick:O1" (ZRt); chunk-7efwbsvy.js: "aXe.getTypingOffset" (Jk). Nothing recorded yet. | in |
+| **R80** | In fullscreen a click opens an expandable tool result or grouped row in place and another closes it. | chunk-95501bc6.js: "function Xx" (click); chunk-95501bc6.js: "onItemClick:xw,isItemClickable:Cs,isItemExpanded:ki" (sE); `tests/fixtures/terminal/result-clicks-120x40.json`; `tests/fixtures/terminal/result-kinds-120x40.json` | in |
+| **R81** | In fullscreen a click in the draft moves the cursor to the corresponding position in the text. | chunk-7efwbsvy.js: "onClick:O1" (ZRt); chunk-7efwbsvy.js: "aXe.getTypingOffset" (Jk); `tests/fixtures/terminal/screen-selection-120x40.json` | in |
 | **R82** | Outside screen-reader mode, the terminal draws supported Mermaid fences in replies in fullscreen and classic, while screen-reader mode keeps the original source and the next Turn sends the original reply to the Provider in all modes. | chunk-916hpqcv.js: "renderMermaid:()=>xe,withDiagrams:()=>Fe" (Ke, ae, Vm in chunk-74vjqhew.js); `tests/fixtures/terminal/mermaid-fences-120x40.json`; [Mermaid fences](research/mermaid-fences.md), sections 1, 2 and 7 | in; Deviates: ADR 0090 |
 | **R83** | An unsupported, malformed, unfinished or over-limit Mermaid fence stays in the ordinary reply renderer with the surrounding paragraphs and other fences in order. | chunk-916hpqcv.js: "var Xe=20000,je=300" (Ke, Fe, xe, Ue, qe); `tests/fixtures/terminal/mermaid-fences-120x40.json`; [Mermaid fences](research/mermaid-fences.md), sections 1 and 3 | in |
 | **R84** | A supported flowchart shows its labelled boxes, edge styles, arrows, return paths and subgraph summaries in the recorded order and spacing. | chunk-916hpqcv.js: "function Ft" (Ie, Re, O, _e); `tests/fixtures/terminal/mermaid-fences-120x40.json`; [Mermaid fences](research/mermaid-fences.md), sections 1 and 4 | in |
@@ -146,12 +146,10 @@ Notes on the rows:
 
 ## Current state
 
-The survey of 2026-12-17 traced 61 capabilities over F02 and F03 (notes in the run's research folder of the main checkout, `ref-f02-f03.md` and its detail file). For F02:
+[ledger.md](ledger.md) holds the state of each row. In short:
 
-- The screen, its two renderers, the header, the composer's editing and paste rules, the Esc hold and the exit paths are characterized on conhost by about 150 terminal fixtures, and most of them are compared by `apps/cli/tests/terminal_composer.rs`, `apps/cli/tests/terminal_default_renderer.rs`, `apps/cli/tests/terminal_exit.rs` and the unit tests under `apps/cli/src/adapters/input/tui/`.
-- Ryuzi parses a fixed set of keys (`apps/cli/src/adapters/input/tui/keys.rs`) and has no keybinding action table and no keybindings file. The reference's action list has 187 names, bound in its context blocks.
-- Ryuzi has no theme, status line, Vim mode, history search, draft stash, undo, image paste, notifications or screen-reader output. It knows the names of their settings only.
-- Ryuzi lists `/theme`, `/focus`, `/keybindings`, `/statusline`, `/terminal-setup`, `/scroll-speed` and `/color` and does nothing on Enter for them. `/tui` and `/exit` run.
+- The screen, its two renderers, the header, the composer, the keybinding table with the keybindings file, the themes, Vim mode, history search, the stash, undo, image paste, notifications and the screen-reader output are built. They are compared with the recordings under `tests/fixtures/terminal/` by the terminal tests under `apps/cli/tests/` and the unit tests under `apps/cli/src/adapters/input/tui/`.
+- Not built are the setup of the status line by `/statusline` (R28), brief mode (R19) and the diff sidebar (R74). Their tickets are drafts.
 - The verbatim register part of this family is [research/register.md](research/register.md), and the interaction contract part is [research/interaction-contract.md](research/interaction-contract.md).
 
 ## Constraints
@@ -188,7 +186,7 @@ The survey of 2026-12-17 traced 61 capabilities over F02 and F03 (notes in the r
 
 ## Behaviour, edge cases and errors
 
-- A command Ryuzi lists but does not run (such as `/theme`) leaves the draft and the screen unchanged on Enter until its row is delivered. The reference runs it; the ledger row states the gap.
+- A command Ryuzi lists but does not run (such as `/statusline`) leaves the draft and the screen unchanged on Enter until its row is delivered. The reference runs it; the ledger row states the gap.
 - A setting key Ryuzi knows only by name is ignored, not refused, until its row is delivered.
 - A key the reference binds and Ryuzi does not is passed to the draft or ignored as Ryuzi does today; the ledger row of R57 states the gap.
 - A fixture that records a case no Ryuzi test compares leaves its row `partial` or `measured`, with the fixture named in the gap.
@@ -260,4 +258,4 @@ None.
 - Root spec: [product-parity](../2026-12-17-product-parity/spec.md)
 - Ledger: [ledger.md](ledger.md); surface list: [research/surface.md](research/surface.md)
 - Register part: [research/register.md](research/register.md); interaction contract part: [research/interaction-contract.md](research/interaction-contract.md)
-- ADRs: [0001](../../adr/0001-parity-contract.md), [0004](../../adr/0004-own-profile-and-environment-namespace.md), [0030](../../adr/0030-close-p03s-m1-scope-in-the-default-renderer.md), [0051](../../adr/0051-keep-absolute-rows-below-a-combining-header-on-conhost.md)
+- ADRs: [0001](../../adr/0001-parity-contract.md), [0004](../../adr/0004-own-profile-and-environment-namespace.md), [0030](../../adr/0030-close-p03s-m1-scope-in-the-default-renderer.md), [0051](../../adr/0051-keep-absolute-rows-below-a-combining-header-on-conhost.md), [0082](../../adr/0082-write-ryuzis-own-glyph-in-the-terminal-title.md)
