@@ -126,7 +126,10 @@ fn plan_questions() {
             MockProvider::start_with(&root, &args.iter().map(String::as_str).collect::<Vec<_>>());
         let mut steps = vec![wait_for("composer", &format!("{PRODUCT} v{VERSION}"))];
         for (i, key) in entry["keys"].array().iter().enumerate() {
-            steps.push(keys(&format!("cycle-{i}"), &[key.str()]));
+            let label = format!("cycle-{i}");
+            let shown = footer(entry["footers"].array()[i + 1].str());
+            steps.push(acting(keys(&label, &[key.str()])));
+            steps.push(wait_for(&label, shown));
         }
         steps.extend([
             wait_for("plan", "plan mode on"),
