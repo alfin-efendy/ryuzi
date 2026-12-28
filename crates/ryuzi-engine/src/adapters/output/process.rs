@@ -77,6 +77,123 @@ pub fn report_interrupt_read(arrived: std::time::Instant, held: std::time::Durat
     let _ = (arrived, held);
 }
 
+/// The test build appends to the file `INPUT_PROGRESS_LOG` names, when it is set,
+/// `<pid> read <n> <units>` for each text of `units` UTF-16 units read from the console, and
+/// `<pid> done <n> <ms> <idle>` once the shell has handled it, drawn what it did and waits for
+/// more: `ms` milliseconds after the first read it says so of, in which the machine's processors
+/// were idle for `idle` percent. `n` is the nanoseconds from the first read to this one. By it
+/// tools/conpty-capture tells a shell that is still busy with a key from one the key said nothing
+/// to, and the terminal tests one that is busy by its own work from one that gets no processor.
+/// Any other build does nothing.
+pub fn report_input_read(read: std::time::Instant, text: &str) {
+    #[cfg(feature = "testing")]
+    progress::report("read", read, Some(text.encode_utf16().count()));
+    #[cfg(not(feature = "testing"))]
+    let _ = (read, text);
+}
+
+/// The shell waits for input and has handled what it took from the console at `taken` and before
+/// ([`report_input_read`]).
+pub fn report_input_done(taken: std::time::Instant) {
+    #[cfg(feature = "testing")]
+    progress::report("done", taken, None);
+    #[cfg(not(feature = "testing"))]
+    let _ = taken;
+}
+
+/// The test build takes each text the console sent `INPUT_TAKEN_LATE_MS` milliseconds late, when
+/// that is set, as a shell on a busy machine does. Any other build does nothing.
+pub fn take_input_late() {
+    #[cfg(feature = "testing")]
+    if let Some(late) = std::env::var("INPUT_TAKEN_LATE_MS")
+        .ok()
+        .and_then(|late| late.parse().ok())
+    {
+        std::thread::sleep(std::time::Duration::from_millis(late));
+    }
+}
+
+#[cfg(feature = "testing")]
+mod progress {
+    use std::fs::File;
+    use std::io::Write;
+    use std::sync::{Mutex, OnceLock};
+    use std::time::Instant;
+
+    struct Log {
+        file: File,
+        first: Option<Instant>,
+        done: Option<Instant>,
+        /// The first read not handled yet, and the processors' times at it.
+        waiting: Option<(Instant, [u64; 2])>,
+    }
+
+    /// For how long the machine's processors were idle, and for how long they ran in all.
+    #[cfg(windows)]
+    fn processors() -> [u64; 2] {
+        use windows_sys::Win32::Foundation::FILETIME;
+        use windows_sys::Win32::System::Threading::GetSystemTimes;
+        let zero = FILETIME {
+            dwLowDateTime: 0,
+            dwHighDateTime: 0,
+        };
+        let mut times = [zero; 3];
+        let [idle, kernel, user] = &mut times;
+        // SAFETY: three writable times; the kernel's holds the idle time too.
+        unsafe { GetSystemTimes(idle, kernel, user) };
+        let [idle, kernel, user] =
+            times.map(|time| u64::from(time.dwHighDateTime) << 32 | u64::from(time.dwLowDateTime));
+        [idle, kernel + user]
+    }
+
+    #[cfg(not(windows))]
+    fn processors() -> [u64; 2] {
+        [0, 0]
+    }
+
+    pub(super) fn report(what: &str, at: Instant, units: Option<usize>) {
+        static LOG: OnceLock<Option<Mutex<Log>>> = OnceLock::new();
+        let log = LOG.get_or_init(|| {
+            let path = std::env::var_os("INPUT_PROGRESS_LOG")?;
+            let mut options = std::fs::OpenOptions::new();
+            let file = options.create(true).append(true).open(path).ok()?;
+            Some(Mutex::new(Log {
+                file,
+                first: None,
+                done: None,
+                waiting: None,
+            }))
+        });
+        let Some(log) = log else { return };
+        let mut log = log.lock().unwrap();
+        if what == "read" {
+            log.first.get_or_insert(at);
+            log.waiting.get_or_insert_with(|| (at, processors()));
+        } else if log.first.is_none_or(|first| at < first) || log.done == Some(at) {
+            // Nothing was read since the last time.
+            return;
+        } else {
+            log.done = Some(at);
+        }
+        let first = log.first.unwrap_or(at);
+        let nanos = at.saturating_duration_since(first).as_nanos();
+        // One write for the line: the shell's reader and its main thread both report.
+        let more = match (units, log.waiting) {
+            (Some(units), _) => units.to_string(),
+            (None, Some((read, before))) => {
+                // A read after `at` waits still: from now on, near enough.
+                log.waiting = None;
+                let [idle, all] = processors();
+                let idle = (idle - before[0]) * 100 / (all - before[1]).max(1);
+                format!("{} {idle}", read.elapsed().as_millis())
+            }
+            (None, None) => "0 0".into(),
+        };
+        let line = format!("{} {what} {nanos} {more}\n", std::process::id());
+        let _ = log.file.write_all(line.as_bytes());
+    }
+}
+
 /// The user explicitly selected the clipboard in the export dialog, or copied a mouse selection.
 /// The test build writes to the synthetic clipboard `CLIPBOARD_STAND_IN_LOG` names, when it is
 /// set, one JSON line per write in the form of tools/clipboard-stand-in's log.

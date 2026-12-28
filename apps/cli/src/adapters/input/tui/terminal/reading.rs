@@ -29,8 +29,9 @@ pub(super) enum Received {
     #[cfg_attr(unix, allow(dead_code))] // Unix reports the focus in the text.
     Focus(bool, Instant),
     Boundary,
+    /// The console's size changed, and when the reader learnt it.
     #[cfg_attr(unix, allow(dead_code))] // Unix reports resizes through SIGWINCH.
-    Resize,
+    Resize(Instant),
     Wake,
     Closed,
 }
@@ -60,6 +61,12 @@ impl Read {
     /// The read of input that woke the reader at `woke`.
     pub(super) fn since(mut self, woke: Instant) -> Self {
         self.waited = self.at.saturating_duration_since(woke);
+        self
+    }
+
+    /// Tells the test's harness of this read of `text`, before the shell gets it.
+    pub(super) fn reported(self, text: &str) -> Self {
+        process::report_input_read(self.at, text);
         self
     }
 
@@ -136,6 +143,8 @@ pub struct Console {
     /// When the last text was taken from the console. Input that came in while the read was held
     /// back is in it, so silence starts here.
     pub(super) taken: Instant,
+    /// When the reader learnt of the last change of size that was taken up.
+    resized: Option<Instant>,
     /// The first Ctrl+C of a start-up dialog, and whether its hint is still shown. The hint goes
     /// with the exit window, but a second press that arrived inside it can still be held back.
     pub(in super::super) dialog_interrupt: Option<(Instant, bool)>,
@@ -186,6 +195,7 @@ impl Console {
             frame: 0,
             last_read: Instant::now(),
             taken: Instant::now(),
+            resized: None,
             dialog_interrupt: None,
         };
         write(&format!("{}{SHELL_MODES}\x1b[?25l", title(COMMAND)))?;
@@ -223,6 +233,11 @@ impl Console {
                     || !self.parser.pasting()
             });
             let until = hold.into_iter().chain(deadline).min();
+            if self.held.is_none() && self.buffered.is_empty() && self.following.is_none() {
+                process::report_input_done(
+                    self.resized.map_or(self.taken, |at| at.max(self.taken)),
+                );
+            }
             let received = match (
                 self.buffered.pop_front().or_else(|| self.following.take()),
                 until,
@@ -240,6 +255,7 @@ impl Console {
             match received {
                 Ok(Received::Boundary) => unreachable!("consumed when the question arrived"),
                 Ok(Received::Text(frame, mut text, read)) => {
+                    process::take_input_late();
                     let at = read.at;
                     let partial = read.partial;
                     let arrived = read.arrived();
@@ -427,7 +443,10 @@ impl Console {
                     }
                 }
                 Ok(Received::Focus(gained, at)) => self.parser.focus(gained, at),
-                Ok(Received::Resize) => return Ok(Some(Event::Resize)),
+                Ok(Received::Resize(at)) => {
+                    self.resized = Some(at);
+                    return Ok(Some(Event::Resize));
+                }
                 Ok(Received::Wake) => return Ok(None),
                 Err(RecvTimeoutError::Timeout) => {
                     let now = Instant::now();
@@ -775,6 +794,7 @@ pub(super) fn console() -> Console {
         frame: 0,
         last_read: Instant::now(),
         taken: Instant::now(),
+        resized: None,
         dialog_interrupt: None,
     }
 }

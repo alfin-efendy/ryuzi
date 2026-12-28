@@ -11,7 +11,7 @@ mod screen;
 use std::collections::BTreeMap;
 use std::env;
 use std::fs::{self, File};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -173,6 +173,13 @@ struct Runner {
     last_output: Instant,
     /// When this step last sent input.
     last_input: Option<Instant>,
+    /// Scenario field `settle.inputLog`.
+    progress: Option<Progress>,
+    /// What the program had read before the step's last input.
+    read_before: usize,
+    /// The units it had read then, and with those of the text the step wrote.
+    units_before: usize,
+    units_written: Option<usize>,
     output_closed: bool,
     exit: Option<(u32, u64)>,
     observe: Vec<(String, PathBuf)>,
@@ -188,11 +195,109 @@ struct Runner {
     last_scrolled: u64,
 }
 
+/// The input the program says it read and handled, line by line in the file `settle.inputLog`
+/// names: `<pid> read <n>` and `<pid> done <n>`.
+struct Progress {
+    path: PathBuf,
+    file: Option<File>,
+    line: Vec<u8>,
+    /// The process that read last. What another one left unhandled no longer matters.
+    pid: u32,
+    /// The texts read so far.
+    count: usize,
+    /// Their UTF-16 units, where the program says how many.
+    units: usize,
+    read: u64,
+    done: Option<u64>,
+    /// When the last `done` was seen.
+    done_at: Option<Instant>,
+}
+
+impl Progress {
+    fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            file: None,
+            line: Vec::new(),
+            pid: 0,
+            count: 0,
+            units: 0,
+            read: 0,
+            done: None,
+            done_at: None,
+        }
+    }
+
+    /// Takes the lines written since the last call.
+    fn follow(&mut self) {
+        if self.file.is_none() {
+            self.file = File::open(&self.path).ok();
+        }
+        let Some(file) = &mut self.file else { return };
+        let mut new = Vec::new();
+        if file.read_to_end(&mut new).is_err() {
+            return;
+        }
+        for byte in new {
+            if byte != b'\n' {
+                self.line.push(byte);
+                continue;
+            }
+            let line = String::from_utf8_lossy(&std::mem::take(&mut self.line)).into_owned();
+            self.take(&line);
+        }
+    }
+
+    fn take(&mut self, line: &str) {
+        let fields: Vec<&str> = line.split(' ').collect();
+        let &[pid, what, at, ref units @ ..] = &fields[..] else {
+            return;
+        };
+        let units = units.first();
+        let (Ok(pid), Ok(at)) = (pid.parse(), at.parse()) else {
+            return;
+        };
+        match what {
+            "read" => {
+                if pid != self.pid {
+                    self.pid = pid;
+                    self.done = None;
+                }
+                self.count += 1;
+                self.units += units.and_then(|units| units.parse().ok()).unwrap_or(0);
+                self.read = at;
+            }
+            "done" if pid == self.pid => {
+                self.done = Some(at);
+                self.done_at = Some(Instant::now());
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether the program has read input that it has not handled yet.
+    fn busy(&self) -> bool {
+        self.count > 0 && self.done.is_none_or(|done| done < self.read)
+    }
+}
+
+/// How long a settle waits for a program that is busy with input: longer than a loaded machine
+/// takes, the limit only ends a hang.
+const BUSY_MAX_MS: u64 = 60_000;
+
+/// How long a program that was terminated or lost its console has to end: longer than a loaded
+/// machine takes, the limit only ends a hang.
+const END_MAX_MS: u64 = 60_000;
+
+/// The quiet window while the program, which reports what it reads, has not read the step's
+/// input, or only a part of its text.
+const UNREAD_MS: u64 = 10_000;
+
 /// The longest quiet window a settle needs after the program exited, with `fastAfterExit`.
 const AFTER_EXIT_QUIET_MS: u64 = 50;
 
 /// The step actions, as `timing.jsonl` names a step's kind.
-const ACTIONS: [&str; 18] = [
+const ACTIONS: [&str; 19] = [
     "keys",
     "text",
     "paste",
@@ -207,6 +312,7 @@ const ACTIONS: [&str; 18] = [
     "waitForTitleChange",
     "waitForTitle",
     "waitForGone",
+    "waitForUnderlined",
     "waitExit",
     "terminate",
     "closeConsole",
@@ -277,20 +383,55 @@ impl Runner {
         Ok(())
     }
 
+    /// Whether the running program is busy with input it read ([`Progress`]), and when it had
+    /// handled the last of it, `begin` at the earliest.
+    fn handled(&mut self, begin: Instant) -> (bool, Instant) {
+        let Some(progress) = &mut self.progress else {
+            return (false, begin);
+        };
+        progress.follow();
+        let from = begin.max(progress.done_at.unwrap_or(begin));
+        (self.exit.is_none() && progress.busy(), from)
+    }
+
+    /// Whether a program that reports its input has read none since the last one was written.
+    fn unread(&self) -> bool {
+        (self.progress.as_ref())
+            .is_some_and(|read| read.count > 0 && read.count == self.read_before)
+    }
+
     fn settle(&mut self, quiet: u64, max: u64) -> Result<&'static str> {
         let begin = Instant::now();
         loop {
+            // The program answers from the end of its work on, not from the input on.
+            let (busy, from) = self.handled(begin);
+            let unread = self.unread();
+            // It can read a text in parts, and answer each.
+            let parts = self.progress.as_ref().zip(self.units_written);
+            let partly = parts.is_some_and(|(read, written)| {
+                read.units > self.units_before && read.units < written
+            });
+            if busy {
+                if begin.elapsed() >= Duration::from_millis(BUSY_MAX_MS) {
+                    return Ok("busy");
+                }
+                self.pump_once(Duration::from_millis(10))?;
+                continue;
+            }
             let unanswered = (self.last_input).is_some_and(|input| self.last_output < input);
+            let unread = partly || unread && unanswered;
             let quiet = match (self.hurry(), unanswered) {
                 (true, _) => quiet.min(AFTER_EXIT_QUIET_MS),
+                _ if unread => quiet.max(UNREAD_MS),
                 (false, true) => quiet.max(self.unanswered_ms),
                 (false, false) => quiet,
             };
-            let since = self.last_output.max(begin);
+            let since = self.last_output.max(from);
             if since.elapsed() >= Duration::from_millis(quiet) {
                 return Ok("quiet");
             }
-            if begin.elapsed() >= Duration::from_millis(max) {
+            let max = if unread { max.max(UNREAD_MS) } else { max };
+            if from.elapsed() >= Duration::from_millis(max) {
                 return Ok("max");
             }
             if self.output_closed && self.exit.is_some() {
@@ -309,13 +450,28 @@ impl Runner {
             .join("\n")
     }
 
+    /// The underlined words of the last row that starts with `start`; none without such a row.
+    fn underlined(&self, start: &str) -> Option<Vec<String>> {
+        let line = (self.screen.visible().iter()).rfind(|line| line.text().starts_with(start))?;
+        let runs = line.cells.split(|cell| !cell.attrs.underline);
+        let words = runs.map(|run| run.iter().map(|cell| cell.text.as_str()).collect());
+        Some(words.filter(|word: &String| !word.is_empty()).collect())
+    }
+
+    /// Waits up to `timeout` milliseconds until `done`. They count from when a program that
+    /// reports its input has handled all of it: until then it may still be about to answer.
     fn wait_until(&mut self, timeout: u64, mut done: impl FnMut(&Runner) -> bool) -> Result<bool> {
         let begin = Instant::now();
         loop {
             if done(self) {
                 return Ok(true);
             }
-            if begin.elapsed() >= Duration::from_millis(timeout) {
+            let (busy, from) = self.handled(begin);
+            let limit = match busy {
+                true => timeout.max(BUSY_MAX_MS),
+                false => timeout,
+            };
+            if from.elapsed() >= Duration::from_millis(limit) {
                 return Ok(false);
             }
             if self.output_closed && self.exit.is_some() {
@@ -357,7 +513,7 @@ impl Runner {
     fn send(&mut self, data: &str, origin: &str) -> Result<()> {
         let at = self.ms();
         if origin != "reply" {
-            self.last_input = Some(Instant::now());
+            self.note_input();
         }
         let written = self.session.write(data.as_bytes());
         writeln!(
@@ -441,6 +597,71 @@ impl Runner {
         Ok(record)
     }
 
+    /// Presses `keys`, each followed by `gap` milliseconds.
+    fn press(&mut self, keys: &[Value], gap: u64) -> Result<()> {
+        for key in keys {
+            let spec = key.as_str().ok_or("keys must be strings")?;
+            let encoded = keys::encode_key(spec, self.win32(), self.screen.dec(1))?;
+            self.send(&encoded, &format!("key:{spec}"))?;
+            if !self.hurry() {
+                self.pump_for(gap)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// [`Runner::wait_until`] for a wait step. While it is not met, the input of the step's
+    /// `again` is written every `everyMs`, counted as that wait counts: for a key whose answer
+    /// shows, or that means something, only for a moment, which a busy program can let pass.
+    fn wait(
+        &mut self,
+        step: &Value,
+        timeout: u64,
+        mut done: impl FnMut(&Runner) -> bool,
+    ) -> Result<bool> {
+        let Some(again) = step.get("again") else {
+            return self.wait_until(timeout, done);
+        };
+        let every = u64_field(again, "everyMs", 1000);
+        let begin = Instant::now();
+        loop {
+            let left = timeout.saturating_sub(begin.elapsed().as_millis() as u64);
+            if self.wait_until(every.min(left), &mut done)? {
+                return Ok(true);
+            }
+            if left <= every || self.exit.is_some() {
+                return Ok(false);
+            }
+            // The last press can still be answered: another would come on top of its answer.
+            let pending = Duration::from_millis(UNREAD_MS);
+            if self.unread()
+                && self
+                    .last_input
+                    .is_some_and(|input| input.elapsed() < pending)
+            {
+                continue;
+            }
+            if let Some(keys) = again.get("keys").and_then(Value::as_array) {
+                self.press(keys, u64_field(again, "gapMs", 60))?;
+            } else {
+                self.send(
+                    str_field(again, "raw").ok_or("again needs keys or raw")?,
+                    "raw",
+                )?;
+            }
+        }
+    }
+
+    /// What the program reads from now on answers this input.
+    fn note_input(&mut self) {
+        self.last_input = Some(Instant::now());
+        if let Some(progress) = &mut self.progress {
+            progress.follow();
+            self.read_before = progress.count;
+            self.units_before = progress.units;
+        }
+    }
+
     fn step(&mut self, step: &Value) -> Result<Value> {
         let label = str_field(step, "label").unwrap_or("").to_string();
         let mut outcome = Map::new();
@@ -449,20 +670,15 @@ impl Runner {
         let mut settle = true;
         let begin = self.ms();
         self.last_input = None;
+        self.units_written = None;
         if let Some(keys) = step.get("keys").and_then(Value::as_array) {
-            for key in keys {
-                let spec = key.as_str().ok_or("keys must be strings")?;
-                let encoded = keys::encode_key(spec, self.win32(), self.screen.dec(1))?;
-                self.send(&encoded, &format!("key:{spec}"))?;
-                if !self.hurry() {
-                    self.pump_for(gap)?;
-                }
-            }
+            self.press(keys, gap)?;
         } else if let Some(text) = str_field(step, "text") {
             let char_gap = u64_field(step, "charGapMs", 0);
             if char_gap == 0 {
                 let encoded = keys::encode_text(text, self.win32());
                 self.send(&encoded, "text")?;
+                self.units_written = Some(self.units_before + text.encode_utf16().count());
             } else {
                 for c in text.chars() {
                     let encoded = keys::encode_text(&c.to_string(), self.win32());
@@ -496,6 +712,7 @@ impl Runner {
             if columns < 2 || rows < 1 {
                 return Err("resize needs columns and rows".into());
             }
+            self.note_input();
             self.screen.resize(columns, rows);
             self.session
                 .resize(columns as u16, rows as u16)
@@ -515,7 +732,7 @@ impl Runner {
                     .collect(),
                 _ => return Err("waitFor must be a string or array".into()),
             };
-            let found = self.wait_until(timeout, |r| {
+            let found = self.wait(step, timeout, |r| {
                 let screen = r.screen_text();
                 texts.iter().any(|t| screen.contains(t.as_str()))
             })?;
@@ -523,7 +740,7 @@ impl Runner {
         } else if let Some(cell) = step.get("waitForInverse") {
             let [row, column]: [usize; 2] = serde_json::from_value(cell.clone())
                 .map_err(|_| "waitForInverse needs [row, column]")?;
-            let found = self.wait_until(timeout, |r| {
+            let found = self.wait(step, timeout, |r| {
                 r.screen
                     .visible()
                     .get(row)
@@ -534,7 +751,7 @@ impl Runner {
         } else if let Some(cell) = step.get("waitForNotInverse") {
             let [row, column]: [usize; 2] = serde_json::from_value(cell.clone())
                 .map_err(|_| "waitForNotInverse needs [row, column]")?;
-            let found = self.wait_until(timeout, |r| {
+            let found = self.wait(step, timeout, |r| {
                 !r.screen
                     .visible()
                     .get(row)
@@ -542,11 +759,19 @@ impl Runner {
                     .is_some_and(|cell| cell.attrs.inverse)
             })?;
             outcome.insert("matched".into(), json!(found));
+        } else if let Some(want) = step.get("waitForUnderlined") {
+            let start = str_field(want, "row").ok_or("waitForUnderlined needs row")?;
+            let words: Vec<String> = serde_json::from_value(want["words"].clone())
+                .map_err(|_| "waitForUnderlined needs words")?;
+            let found = self.wait(step, timeout, |r| {
+                r.underlined(start).is_some_and(|shown| shown == words)
+            })?;
+            outcome.insert("matched".into(), json!(found));
         } else if let Some(cell) = step.get("waitForBackground") {
             let (row, column, colour): (usize, usize, String) =
                 serde_json::from_value(cell.clone())
                     .map_err(|_| "waitForBackground needs [row, column, colour]")?;
-            let found = self.wait_until(timeout, |r| {
+            let found = self.wait(step, timeout, |r| {
                 r.screen
                     .visible()
                     .get(row)
@@ -556,18 +781,18 @@ impl Runner {
             outcome.insert("matched".into(), json!(found));
         } else if step.get("waitForTitleChange").is_some() {
             let title = self.screen.title.clone();
-            let changed = self.wait_until(timeout, |r| r.screen.title != title)?;
+            let changed = self.wait(step, timeout, |r| r.screen.title != title)?;
             outcome.insert("matched".into(), json!(changed));
         } else if let Some(title) = str_field(step, "waitForTitle") {
             let title = title.to_string();
-            let found = self.wait_until(timeout, |r| r.screen.title.contains(title.as_str()))?;
+            let found = self.wait(step, timeout, |r| r.screen.title.contains(title.as_str()))?;
             outcome.insert("matched".into(), json!(found));
         } else if let Some(gone) = str_field(step, "waitForGone") {
             let gone = gone.to_string();
-            let cleared = self.wait_until(timeout, |r| !r.screen_text().contains(gone.as_str()))?;
+            let cleared = self.wait(step, timeout, |r| !r.screen_text().contains(gone.as_str()))?;
             outcome.insert("matched".into(), json!(cleared));
         } else if step.get("waitExit").is_some() {
-            let exited = self.wait_until(timeout, |r| r.exit.is_some())?;
+            let exited = self.wait(step, timeout, |r| r.exit.is_some())?;
             outcome.insert("matched".into(), json!(exited));
         } else if let Some(code) = step.get("terminate").and_then(Value::as_u64) {
             if let Some(pattern) = str_field(step, "whenRaw") {
@@ -582,8 +807,10 @@ impl Runner {
                 json!(self.screen.dec(2026)),
             );
             self.session.terminate(code as u32);
+            self.wait_until(END_MAX_MS, |r| r.exit.is_some())?;
         } else if step.get("closeConsole").is_some() {
             self.session.close_console();
+            self.wait_until(END_MAX_MS, |r| r.exit.is_some())?;
         } else if step.get("snapshot").is_none() {
             return Err(format!("step has no action: {step}"));
         }
@@ -732,6 +959,10 @@ fn run(scenario_path: &Path, out_dir: &Path) -> Result<()> {
         start,
         last_output: start,
         last_input: None,
+        progress: str_field(&settle, "inputLog").map(|path| Progress::new(path.into())),
+        read_before: 0,
+        units_before: 0,
+        units_written: None,
         output_closed: false,
         exit: None,
         observe,
@@ -1132,14 +1363,39 @@ mod tests {
     /// Types a key to PowerShell, which answers it a second later, and returns the screen the key's
     /// step took with `settle`.
     fn screen_of_a_late_answer(name: &str, settle: serde_json::Value) -> String {
+        let answer = "Start-Sleep -Milliseconds 1000;[Console]::Write(' late')";
+        screen_of_an_answer(name, answer, settle)
+    }
+
+    /// Types a key to PowerShell, which then runs `answer`, and returns the screen the key's step
+    /// took with `settle`.
+    fn screen_of_an_answer(name: &str, answer: &str, settle: serde_json::Value) -> String {
+        screen_after(name, answer, settle, &[])
+    }
+
+    /// As [`screen_of_an_answer`], with `more` steps after the key's, whose last screen it returns.
+    fn screen_after(
+        name: &str,
+        answer: &str,
+        settle: serde_json::Value,
+        more: &[serde_json::Value],
+    ) -> String {
         let dir =
             std::env::temp_dir().join(format!("conpty-capture-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
         let powershell = format!(r"{system_root}\System32\WindowsPowerShell\v1.0\powershell.exe");
-        let script = "[Console]::Write('ready');$null=[Console]::ReadKey($true);\
-                      Start-Sleep -Milliseconds 1000;[Console]::Write(' late');Start-Sleep 10";
+        let script = format!(
+            "[Console]::Write('ready');$null=[Console]::ReadKey($true);{answer};Start-Sleep 10"
+        );
+        let mut steps = vec![
+            serde_json::json!({
+                "label": "ready", "waitFor": "ready", "timeoutMs": 20000, "required": true
+            }),
+            serde_json::json!({ "label": "typed", "text": "a" }),
+        ];
+        steps.extend_from_slice(more);
         let scenario = serde_json::json!({
             "executable": powershell,
             "args": ["-NoProfile", "-NoLogo", "-Command", script],
@@ -1147,10 +1403,7 @@ mod tests {
             "inheritEnv": ["SystemRoot"],
             "size": { "columns": 80, "rows": 24 },
             "settle": settle,
-            "steps": [
-                { "label": "ready", "waitFor": "ready", "timeoutMs": 20000, "required": true },
-                { "label": "typed", "text": "a" }
-            ]
+            "steps": steps
         });
         let scenario_path = dir.join("scenario.json");
         std::fs::write(&scenario_path, scenario.to_string()).unwrap();
@@ -1158,7 +1411,7 @@ mod tests {
         super::run(&scenario_path, &out).unwrap();
         let records = lines(&out.join("steps.jsonl"));
         let _ = std::fs::remove_dir_all(&dir);
-        let row = &records[1]["screen"]["rows"][0];
+        let row = &records[1 + more.len()]["screen"]["rows"][0];
         row.as_str().unwrap().trim_end().to_owned()
     }
 
@@ -1168,6 +1421,137 @@ mod tests {
         assert_eq!(screen_of_a_late_answer("early", quiet), "ready");
         let answered = serde_json::json!({ "quietMs": 100, "unansweredMs": 3500 });
         assert_eq!(screen_of_a_late_answer("late", answered), "ready late");
+    }
+
+    /// A program that reports what it reads is waited for until it has handled the key, however
+    /// long that takes: longer than every quiet window and than `maxMs`.
+    #[test]
+    fn a_settle_waits_for_a_program_that_reports_it_is_busy() {
+        let log = std::env::temp_dir().join(format!("conpty-input-{}.log", std::process::id()));
+        let _ = std::fs::remove_file(&log);
+        let report = |what: &str| {
+            let path = log.to_string_lossy().replace('\'', "''");
+            format!("[IO.File]::AppendAllText('{path}', \"1 {what} 5`n\")")
+        };
+        let answer = format!(
+            "{};Start-Sleep -Milliseconds 2500;[Console]::Write(' late');{}",
+            report("read"),
+            report("done")
+        );
+        let settle = serde_json::json!({ "quietMs": 100, "unansweredMs": 1500, "maxMs": 1500 });
+        assert_eq!(
+            screen_of_an_answer("busy-unseen", &answer, settle.clone()),
+            "ready"
+        );
+        let _ = std::fs::remove_file(&log);
+        let mut followed = settle;
+        followed["inputLog"] = log.to_string_lossy().into();
+        assert_eq!(screen_of_an_answer("busy", &answer, followed), "ready late");
+        let _ = std::fs::remove_file(&log);
+    }
+
+    /// A program that has read only the first character of a text, and answered it, is waited for
+    /// until it has read the others.
+    #[test]
+    fn a_settle_waits_for_the_rest_of_a_text() {
+        let log = std::env::temp_dir().join(format!("conpty-parts-{}.log", std::process::id()));
+        let path = log.to_string_lossy().replace('\'', "''");
+        let read = |at: u32, units: u32| {
+            let key = "$null=[Console]::ReadKey($true);".repeat(units as usize);
+            let line = format!("1 read {at} {units}`n1 done {at}`n");
+            format!("{key}[IO.File]::AppendAllText('{path}', \"{line}\");")
+        };
+        // The key of the step before was read by the script's own first line.
+        let answer = format!(
+            "[IO.File]::AppendAllText('{path}', \"1 read 1 1`n1 done 1`n\");{}\
+             [Console]::Write(' b');Start-Sleep -Milliseconds 1500;{}[Console]::Write(' cd')",
+            read(2, 1),
+            read(3, 2)
+        );
+        let text = serde_json::json!({ "label": "text", "text": "bcd" });
+        let mut settle = serde_json::json!({ "quietMs": 200, "unansweredMs": 1000 });
+        let steps = std::slice::from_ref(&text);
+        assert_eq!(
+            screen_after("parts-unseen", &answer, settle.clone(), steps),
+            "ready b"
+        );
+        let _ = std::fs::remove_file(&log);
+        settle["inputLog"] = log.to_string_lossy().into();
+        assert_eq!(screen_after("parts", &answer, settle, steps), "ready b cd");
+        let _ = std::fs::remove_file(&log);
+    }
+
+    /// A wait writes the keys of its `again` until it is met.
+    #[test]
+    fn a_wait_presses_its_keys_again() {
+        let answer = "$null=[Console]::ReadKey($true);$null=[Console]::ReadKey($true);\
+                      [Console]::Write(' third')";
+        let again = serde_json::json!({ "keys": ["b"], "everyMs": 300 });
+        let waits = |again: Option<&serde_json::Value>| {
+            let mut wait = serde_json::json!({
+                "label": "wait", "waitFor": "third", "timeoutMs": 3000
+            });
+            if let Some(again) = again {
+                wait["again"] = again.clone();
+            }
+            let settle = serde_json::json!({ "quietMs": 100 });
+            screen_after("again", answer, settle, &[wait])
+        };
+        assert_eq!(waits(None), "ready");
+        assert_eq!(waits(Some(&again)), "ready third");
+    }
+
+    /// It does not while the program has yet to read the last ones.
+    #[test]
+    fn a_wait_does_not_press_again_before_the_last_press_is_read() {
+        let log = std::env::temp_dir().join(format!("conpty-late-{}.log", std::process::id()));
+        let path = log.to_string_lossy().replace('\'', "''");
+        let line = |line: &str| format!("[IO.File]::AppendAllText('{path}', \"{line}`n\");");
+        // The first key is read 1.5 s late, then the ones that came until then are counted.
+        let answer = format!(
+            "{}{}Start-Sleep -Milliseconds 1500;$n=0;\
+             while([Console]::KeyAvailable){{$null=[Console]::ReadKey($true);$n++}};\
+             {}{}[Console]::Write(\" taken $n\")",
+            line("1 read 1 1"),
+            line("1 done 1"),
+            line("1 read 2 1"),
+            line("1 done 2")
+        );
+        let steps = [
+            serde_json::json!({ "label": "key", "keys": ["a"], "settle": false }),
+            serde_json::json!({
+                "label": "wait", "waitFor": "taken", "timeoutMs": 5000,
+                "again": { "keys": ["b"], "everyMs": 300 }
+            }),
+        ];
+        let settle = serde_json::json!({
+            "quietMs": 100, "unansweredMs": 100, "inputLog": log.to_string_lossy()
+        });
+        let _ = std::fs::remove_file(&log);
+        assert_eq!(
+            screen_after("late", &answer, settle, &steps),
+            "ready taken 1"
+        );
+        let _ = std::fs::remove_file(&log);
+    }
+
+    #[test]
+    fn progress_counts_the_process_that_read_last() {
+        let mut progress = super::Progress::new("unused".into());
+        assert!(!progress.busy());
+        for (line, busy) in [
+            ("1 read 0", true),
+            ("1 done 0", false),
+            ("1 read 7 12", true),
+            ("2 done 9", true),
+            ("2 read 0", true),
+            ("1 done 7", true),
+            ("2 done 0", false),
+        ] {
+            progress.take(line);
+            assert_eq!(progress.busy(), busy, "{line}");
+        }
+        assert_eq!(progress.count, 3);
     }
 
     /// Runs a program that exits at once, then two keys 300 ms apart after its exit, with
