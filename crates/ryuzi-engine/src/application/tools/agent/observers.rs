@@ -686,6 +686,10 @@ impl Pairing {
         worker.judgement = judgement.clone();
         worker.agents = blueprint.runner.for_worker();
         worker.agents.live = Some(blueprint.live.clone());
+        // Held to the narrower of the mode it was armed in and the Session's now, for the whole of
+        // the delivery (chunk-6mffxqnw.js, `spawnFirstRun`; chunk-r8434nwf.js, `Bo`; read from
+        // source).
+        worker.judged().hold_mode();
         worker.agents.observing = Some(observing.clone());
         worker.agents.watching = Some(self.clone());
         worker.session.clone_from(&blueprint.session);
@@ -1048,6 +1052,7 @@ fn blueprint<E: Effects>(actions: &Actions<E>, name: &str, kind: Kind<'_>) -> Bl
     child.foreground_child = false;
     child.active_agent = Some(name.to_owned());
     child.observer = true;
+    child.hold_mode();
     child.mcp_tools.clear();
     child.untold_guidance.clear();
     child.agent_exclusions.extend([
@@ -1477,7 +1482,7 @@ mod tests {
     use super::*;
     use crate::application::tools::agent::Switches;
     use crate::application::tools::tests::{call, places, reply, Memory};
-    use crate::application::tools::{Answer, Grant};
+    use crate::application::tools::{Answer, Check, Grant, Mode};
     use crate::domain::agent::agent;
     use crate::domain::turn::Reply;
     use std::sync::mpsc::{channel, Receiver};
@@ -1713,6 +1718,133 @@ mod tests {
         assert!(anew
             .iter()
             .all(|new| watching.iter().all(|old| old.id != new.id)));
+    }
+
+    /// An observer runs in the mode it was armed in where the Session's allows more since, and in
+    /// the Session's where that allows less; what a delivery begins in, it does not go beyond.
+    /// The one that watches a sub-agent with the conversation that started it was armed when that
+    /// one was (chunk-1rt1r4f8.js, `W`; chunk-6mffxqnw.js, `spawnFirstRun`; chunk-r8434nwf.js,
+    /// `Bo`; chunk-4zpg8dzx.js, `es`; read from source, not measured).
+    #[test]
+    fn an_observer_goes_beyond_neither_the_mode_it_was_armed_in_nor_the_sessions() {
+        let modes = [
+            Mode::Default,
+            Mode::AcceptEdits,
+            Mode::Plan,
+            Mode::DontAsk,
+            Mode::BypassPermissions,
+        ];
+        let narrower = |held: Mode, now: Mode| if held.widens(now) { now } else { held };
+        for shell in [false, true] {
+            let change = |actions: &mut Actions<&mut Memory>, mode| match shell {
+                true => actions.set_shell_mode(mode),
+                false => actions.set_mode(mode),
+            };
+            for armed in modes {
+                let mut memory = Memory::default();
+                let (mut actions, observing, _deliveries) = lead(&mut memory);
+                actions.judged().policy.bypass_available = true;
+                if shell {
+                    actions.judged().entrypoint = Entrypoint::Shell;
+                }
+                change(&mut actions, armed);
+                actions.observed_turn_begins(&Message::User("Task".into()), true);
+                let main = actions.tap.as_ref().unwrap().observers[0].clone();
+                change(&mut actions, Mode::AcceptEdits);
+                let shared = watch_sub_agent(&actions, None, "worker", "a1", "worker").unwrap();
+                for observer in [main, shared.observers[0].clone()] {
+                    for (now, then) in modes.iter().flat_map(|now| modes.map(|then| (*now, then))) {
+                        change(&mut actions, now);
+                        let segment = Segment {
+                            items: Vec::new(),
+                            prompt: Some("Task".into()),
+                            opens: true,
+                        };
+                        observing.post(&observer, segment);
+                        let mut other = Memory::default();
+                        let (worker, ..) = observer.next(&observing, &mut other, home).unwrap();
+                        let what = format!("{shell}: {} armed in {armed:?}", observer.observed);
+                        let begun = narrower(armed, now);
+                        assert_eq!(worker.mode(), begun, "{what}, {now:?}");
+                        change(&mut actions, then);
+                        let mode = narrower(begun, then);
+                        assert_eq!(worker.mode(), mode, "{what}, {now:?}, then {then:?}");
+                        assert_eq!(actions.mode(), then, "the Session's own mode stays");
+                    }
+                }
+            }
+        }
+    }
+
+    /// What becomes of an observer's Write in the Workspace: one armed in the default mode does
+    /// not write once the Session accepts edits, nor does one armed in accept edits once the
+    /// Session is back in the default mode.
+    #[test]
+    fn an_observer_writes_only_where_both_modes_let_it() {
+        for shell in [false, true] {
+            for (armed, now, runs) in [
+                (Mode::Default, Mode::AcceptEdits, false),
+                (Mode::AcceptEdits, Mode::Default, false),
+                (Mode::Plan, Mode::BypassPermissions, false),
+                (Mode::AcceptEdits, Mode::AcceptEdits, true),
+                (Mode::AcceptEdits, Mode::BypassPermissions, true),
+            ] {
+                let mut memory = Memory::default();
+                let (mut actions, observing, _deliveries) = lead(&mut memory);
+                if shell {
+                    actions.judged().entrypoint = Entrypoint::Shell;
+                }
+                let change = |actions: &mut Actions<&mut Memory>, mode| match shell {
+                    true => actions.set_shell_mode(mode),
+                    false => actions.set_mode(mode),
+                };
+                change(&mut actions, armed);
+                actions.observed_turn_begins(&Message::User("Task".into()), true);
+                let observer = actions.tap.as_ref().unwrap().observers[0].clone();
+                change(&mut actions, now);
+                let segment = Segment {
+                    items: Vec::new(),
+                    prompt: Some("Task".into()),
+                    opens: true,
+                };
+                observing.post(&observer, segment);
+                let mut other = Memory::default();
+                let (mut worker, ..) = observer.next(&observing, &mut other, home).unwrap();
+                worker.judged().agents = Scope::Child(vec!["Write"]);
+                let input = r#"{"file_path":"D:\\p\\ws\\a.txt","content":"x"}"#;
+                let check = worker.check(&call("w", "Write", input));
+                let what = format!("{shell}: armed in {armed:?}, {now:?}: {check:?}");
+                assert_eq!(matches!(check, Check::Run(_)), runs, "{what}");
+            }
+        }
+    }
+
+    /// One armed in dontAsk asks nobody when the Session goes on to plan while a delivery runs, as
+    /// a sub-agent whose definition names dontAsk (chunk-4zpg8dzx.js, `es`; read from source).
+    #[test]
+    fn an_observer_that_asks_nobody_asks_nobody_once_the_session_plans() {
+        let mut memory = Memory::default();
+        let (mut actions, observing, _deliveries) = lead(&mut memory);
+        actions.judged().entrypoint = Entrypoint::Shell;
+        actions.set_shell_mode(Mode::DontAsk);
+        actions.observed_turn_begins(&Message::User("Task".into()), true);
+        let observer = actions.tap.as_ref().unwrap().observers[0].clone();
+        let segment = Segment {
+            items: Vec::new(),
+            prompt: Some("Task".into()),
+            opens: true,
+        };
+        observing.post(&observer, segment);
+        let mut other = Memory::default();
+        let (mut worker, ..) = observer.next(&observing, &mut other, home).unwrap();
+        worker.judged().agents = Scope::Child(vec!["Write"]);
+        actions.set_shell_mode(Mode::Plan);
+        let input = r#"{"file_path":"D:\\p\\ws\\a.txt","content":"x"}"#;
+        let Check::ModeDenied(refused) = worker.check(&call("w", "Write", input)) else {
+            panic!("the Write is not refused");
+        };
+        let expected = "Permission to use Write has been denied. ";
+        assert!(refused.content.starts_with(expected), "{}", refused.content);
     }
 
     /// Leaving the Session stops its observers: a delivery that runs is cut, what waits for them

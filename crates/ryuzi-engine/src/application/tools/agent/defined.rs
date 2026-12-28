@@ -143,6 +143,20 @@ impl Judgement {
         let modes = std::mem::take(&mut self.declared_modes);
         modes.iter().for_each(|declared| self.enter(*declared));
         self.declared_modes = modes;
+        if let Some(held) = self.held_to {
+            let current = self.shell_mode();
+            match held.widens(current) {
+                true => self.asks_nobody |= held == Mode::DontAsk && current == Mode::Plan,
+                false => self.change_to(held),
+            }
+        }
+    }
+
+    /// Holds this observer to the mode it is in now, from here on: where the Session's allows
+    /// more, it stays in this one (chunk-4zpg8dzx.js, `es`; chunk-4z78tg5j.js, `W_`; read from
+    /// source).
+    pub(super) fn hold_mode(&mut self) {
+        self.held_to = Some(self.shell_mode());
     }
 
     /// The rules stay the Session's own in every mode (chunk-4zpg8dzx.js, `es`; chunk-apeq4vjx.js,
@@ -150,16 +164,22 @@ impl Judgement {
     fn enter(&mut self, declared: DeclaredMode) {
         let current = self.shell_mode();
         let mode = declared.within(current);
+        // One in plan mode whose definition names dontAsk plans on, and asks nobody.
+        let silent = declared == DeclaredMode::Mode(Mode::DontAsk);
+        self.asks_nobody |= silent && mode == Mode::Plan;
+        self.change_to(mode);
+    }
+
+    fn change_to(&mut self, mode: Mode) {
         if mode == Mode::Plan {
             // Another Session it writes to does not take it for one that could bypass
             // ([`crate::domain::cross_session::Class`]).
             self.policy.bypass_available = false;
         }
-        if mode == current {
-            // One in plan mode whose definition names dontAsk plans on, and asks nobody.
-            let silent = declared == DeclaredMode::Mode(Mode::DontAsk);
-            self.asks_nobody |= silent && mode == Mode::Plan;
-        } else if mode == Mode::Plan && self.entrypoint == Entrypoint::Shell {
+        if mode == self.shell_mode() {
+            return;
+        }
+        if mode == Mode::Plan && self.entrypoint == Entrypoint::Shell {
             // As the shell plans (ADR 0041), with no plan file: that one is the Session's.
             self.plan = Default::default();
             self.plan.active = true;
