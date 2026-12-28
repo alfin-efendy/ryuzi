@@ -926,7 +926,7 @@ mod tests {
             wait_for_peer_within(Duration::from_secs(20), || Path::new("go").exists());
             return;
         }
-        if mode == "stuck" && Path::new("requests").exists() {
+        if mode == "stuck" && Path::new("requests").exists() && !Path::new("go").exists() {
             // Started again: it answers nothing, and the end of its input does not end it.
             fs::write("again", std::process::id().to_string()).unwrap();
             thread::sleep(Duration::from_secs(60));
@@ -1723,7 +1723,8 @@ mod tests {
 
     /// A call that finds its server closed starts it again apart, so that the other conversations
     /// can use the client meanwhile. Another call that needs the server waits for the same start
-    /// up to its own cancel, and starts the server itself when the first call is cancelled.
+    /// up to its own cancel, and starts the server itself when the first call is cancelled: the
+    /// first call's cancel takes no answer from it.
     #[test]
     fn a_server_that_is_started_again_holds_up_nobody_else() {
         use crate::application::tools::{mcp::Mcp, Cancel};
@@ -1731,7 +1732,7 @@ mod tests {
         let mut client = probe_client("stuck", &scratch);
         assert!(answer_apart(&mut client, "t1").is_ok());
         assert!(answer_apart(&mut client, "t2").is_err());
-        let cancels = [(); 3].map(|()| Cancel::default());
+        let cancels = [(); 4].map(|()| Cancel::default());
         let mut start = |id, cancel| {
             let began = Instant::now();
             let call = echo_call(id);
@@ -1752,9 +1753,13 @@ mod tests {
         wait_for_peer(|| process::gone(server));
         let server = started_again(&scratch);
         assert!(third.try_recv().is_err());
+        let fourth = start("t6", &cancels[3]);
+        fs::write(scratch.0.join("go"), "").unwrap();
         cancels[2].cancel();
         assert_eq!(done(next(&third)).unwrap_err(), "MCP call cancelled");
         wait_for_peer(|| process::gone(server));
+        let answer = fourth.recv_timeout(Duration::from_secs(20));
+        assert!(done(answer.expect("an answer")).is_ok());
     }
 
     /// Calls that need a closed server at the same time start it again once, and the calls after
