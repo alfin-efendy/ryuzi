@@ -698,6 +698,48 @@ fn a_start_up_dialog_allows_nothing_in_one_go_with_a_lost_key() {
     }
 }
 
+/// Up leads from No to Yes. The one before it was lost, and an Enter in one go with either does
+/// not trust the folder.
+#[test]
+fn a_start_up_dialog_counts_the_pause_from_the_last_key() {
+    let dialog = Dialog::Trust {
+        workspace: Path::new("folder"),
+        root: &TrustRoot::Folder,
+        sets_environment: false,
+    };
+    let mut console = console();
+    let lost = console.last_read;
+    console.lost = Some(lost);
+    let mut focus = dialog.first_focus();
+    let mut press = |ms: u64, key: Key| {
+        console.last_read = lost + Duration::from_millis(ms);
+        dialog_key(&dialog, key, &mut focus, &mut console)
+    };
+    assert!(press(1200, Key::Up).is_none());
+    assert!(press(2400, Key::Enter).is_none());
+    let answer = press(1200 + PAUSED, Key::Enter);
+    assert!(matches!(answer, Some(Answer::Proceed)));
+}
+
+/// An arrow that came on another size of screen than the dialog was drawn for is lost.
+#[test]
+fn a_start_up_dialog_counts_the_keys_it_drops() {
+    for (ms, sends) in [(1400, false), (500 + PAUSED, true)] {
+        let mut console = console();
+        let start = Instant::now();
+        console.history_frame_time = Some(start);
+        for (frame, after, key) in [(1, 400, "\x1b[A"), (2, 500, "\x1b[A"), (2, ms, "\r")] {
+            let at = start + Duration::from_millis(after);
+            send_at(&console, frame, key, at);
+        }
+        console.wake.send(Received::Closed).unwrap();
+        let sizes = Resizing(Size::new(120, 40), Size::new(119, 40), Rc::default());
+        let mut terminal = Terminal::new(sizes).unwrap();
+        let answer = ask_on(&mut console, &Dialog::Transfer("openai"), &mut terminal);
+        assert_eq!(matches!(answer, Ok(Answer::Proceed)), sends, "{ms}");
+    }
+}
+
 /// A key that was parsed but not yet taken when a dialog opens is lost with those still unread.
 #[test]
 fn a_key_left_in_the_queue_of_an_opening_dialog_counts_as_lost() {

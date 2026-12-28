@@ -1577,6 +1577,7 @@ fn turn_keys_frame_launch_clipped() {
             ask_on(&mut console, &Dialog::Transfer("openai"), &mut terminal),
             Ok(Answer::Erase(ending)) if ending.code == 1
         ));
+        assert!(console.lost_in_one_go());
     }
 }
 

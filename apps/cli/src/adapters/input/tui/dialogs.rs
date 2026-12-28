@@ -355,15 +355,18 @@ fn ask_transfer(
             history_size = None;
             drawn = None;
             if !matches!(&event, Some(Event::Input(input)) if input.cancels()) {
+                drop_event(console, &event);
                 continue;
             }
         }
         let key = match event {
-            None => continue,
             Some(Event::Input(Input::Key(key))) if fits || matches!(key, Key::Esc | Key::CtrlC) => {
                 key
             }
-            Some(_) => continue,
+            _ => {
+                drop_event(console, &event);
+                continue;
+            }
         };
         if let Some(answer) = dialog_key(dialog, key, &mut focus, console) {
             break answer;
@@ -373,6 +376,13 @@ fn ask_transfer(
     Ok(answer)
 }
 
+/// A key that the dialog could not take counts as lost.
+fn drop_event(console: &mut Console, event: &Option<Event>) {
+    if matches!(event, Some(Event::Input(input)) if input.types()) {
+        console.lost = Some(console.last_read);
+    }
+}
+
 pub(super) fn dialog_key(
     dialog: &Dialog,
     key: Key,
@@ -380,7 +390,12 @@ pub(super) fn dialog_key(
     console: &mut Console,
 ) -> Option<Answer> {
     let choices = dialog.choices();
-    match key.unbound() {
+    let key = key.unbound();
+    if key != Key::Enter && console.lost_in_one_go() {
+        // Typed on in one go with the lost key: the pause after it has not begun.
+        console.lost = Some(console.last_read);
+    }
+    match key {
         // Focus wraps from either end to the other.
         Key::Up => *focus = (*focus + choices - 1) % choices,
         Key::Down => *focus = (*focus + 1) % choices,
