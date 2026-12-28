@@ -112,6 +112,11 @@ fn replay(id: &str) {
         let draft = shown("37").replacen(' ', "\u{a0}", 1);
         steps.push(quick(wait_for("held-draft", &draft)));
         steps.push(quick(wait_for("held", &shown("39"))));
+    } else if let Some(mode) = case["steps"].array().last().unwrap()["rows"].get("39") {
+        // Without those rows the last screen names the mode.
+        if mode.str().contains(" on (shift+tab to cycle)") {
+            steps.push(quick(wait_for("mode", mode.str().trim())));
+        }
     }
     steps.push(quick(post(
         "release",
@@ -125,7 +130,11 @@ fn replay(id: &str) {
             steps.push(quick(sleep("delay", delay(step) as u64)));
         }
         if let Some(key) = step.get("key") {
-            steps.push(quick(keys(&format!("{label}-key"), &[key.str()])));
+            let press = keys(&format!("{label}-key"), &[key.str()]);
+            // The steps below that wait for a text wait for the key's answer. The others take
+            // the screen a time after the key, which counts from when the shell has handled it.
+            let awaited = matches!(label, "question" | "write" | "done" | "panel");
+            steps.push(if awaited { quick(press) } else { press });
         }
         // A key the recording presses after a time follows the question's first frame. One it
         // names no time for waits until the shell has drawn that frame and reads keys again.
