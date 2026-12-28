@@ -16,6 +16,9 @@ pub const ESCAPE_HOLD: Duration = Duration::from_millis(50);
 /// permission prompt back for as long after the last key typed into the draft
 /// (chunk-7efwbsvy.js `UG`).
 pub const ONE_GO: Duration = Duration::from_millis(1500);
+/// Longer than the time between two repeats of a held key, of which the first comes half a second
+/// after the press unless the system is set otherwise.
+pub const REPEAT: Duration = Duration::from_millis(600);
 
 /// A key the shell can act on. A decoded key with no key of its own here is [`Key::Other`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

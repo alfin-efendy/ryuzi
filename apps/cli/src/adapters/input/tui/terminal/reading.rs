@@ -7,7 +7,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use super::super::keys::{Input, Key, Parser, ESCAPE_HOLD, ONE_GO};
+use super::super::keys::{Input, Key, Parser, ESCAPE_HOLD, ONE_GO, REPEAT};
 use super::super::view::{COMMAND, PRODUCT};
 use super::{
     mode, mouse, progress, reader, title, write, HISTORY_QUIET, PASTE_IDLE, RESET_MOUSE,
@@ -600,6 +600,12 @@ impl Console {
     /// Whether a key typed in one go with the last one reached no screen.
     pub fn lost_in_one_go(&self) -> bool {
         self.lost.is_some_and(|at| self.last_read < at + ONE_GO)
+    }
+
+    /// The last key was an answer that was not taken so: held down, it makes no pause.
+    pub fn held_back(&mut self) {
+        let lost = (self.last_read + REPEAT).checked_sub(ONE_GO);
+        self.lost = self.lost.max(lost);
     }
 
     /// Whether keys read together with the last one are still waiting, as when text is typed in

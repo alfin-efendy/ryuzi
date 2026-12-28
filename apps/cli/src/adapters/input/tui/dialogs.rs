@@ -124,6 +124,15 @@ impl Dialog<'_> {
         }
     }
 
+    /// Whether Enter on the choice `focus` allows or starts something. The settings dialog opens on
+    /// the offer to have the file fixed.
+    fn allows(&self, focus: usize) -> bool {
+        match self {
+            Dialog::Settings(_) => focus != 1,
+            _ => focus != self.first_focus(),
+        }
+    }
+
     /// What Enter on the focused choice does.
     fn choose(&self, focus: usize) -> Answer {
         match (self, focus) {
@@ -401,7 +410,7 @@ pub(super) fn dialog_key(
         Key::Down => *focus = (*focus + 1) % choices,
         // A key typed in one go with this one was lost: the focus may stand elsewhere than the
         // person left it.
-        Key::Enter if *focus != dialog.first_focus() && console.lost_in_one_go() => {}
+        Key::Enter if dialog.allows(*focus) && console.lost_in_one_go() => console.held_back(),
         Key::Enter => return Some(dialog.choose(*focus)),
         Key::Esc => return Some(dialog.escape()),
         Key::CtrlC if second_press(console) => return Some(dialog.interrupt()),

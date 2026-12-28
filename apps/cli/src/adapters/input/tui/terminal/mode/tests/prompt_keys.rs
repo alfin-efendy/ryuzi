@@ -675,8 +675,7 @@ fn a_start_up_dialog_keeps_the_focus_where_the_person_put_it() {
     }
 }
 
-/// Every start-up dialog opens on a choice that allows nothing, and its others are not taken in
-/// one go with a lost key.
+/// In one go with a lost key, every start-up dialog takes the one choice that allows nothing.
 #[test]
 fn a_start_up_dialog_allows_nothing_in_one_go_with_a_lost_key() {
     let folder = Path::new("folder");
@@ -695,27 +694,29 @@ fn a_start_up_dialog_allows_nothing_in_one_go_with_a_lost_key() {
         Dialog::AddDirectory(folder),
         Dialog::ExternalImports(&[]),
         Dialog::ProjectMcp("example"),
+        Dialog::Settings(&[]),
     ] {
         let mut console = console();
         console.lost = Some(console.last_read);
+        let mut taken = 0;
         for mut focus in 0..dialog.choices() {
             let row = dialog.rows(120, focus, false).join("\n");
-            let opens = focus == dialog.first_focus();
-            match dialog_key(&dialog, Key::Enter, &mut focus, &mut console) {
-                None => assert!(!opens, "{row}"),
-                Some(answer) => assert!(
-                    opens
-                        && matches!(
-                            answer,
-                            Answer::End(_)
-                                | Answer::Erase(_)
-                                | Answer::Approve(false)
-                                | Answer::Mcp(McpChoice::Continue)
-                        ),
-                    "{row}"
+            let Some(answer) = dialog_key(&dialog, Key::Enter, &mut focus, &mut console) else {
+                continue;
+            };
+            taken += 1;
+            assert!(
+                matches!(
+                    answer,
+                    Answer::End(_)
+                        | Answer::Erase(_)
+                        | Answer::Approve(false)
+                        | Answer::Mcp(McpChoice::Continue)
                 ),
-            }
+                "{row}"
+            );
         }
+        assert_eq!(taken, 1, "{}", dialog.rows(120, 0, false).join("\n"));
     }
 }
 
@@ -737,8 +738,10 @@ fn a_start_up_dialog_counts_the_pause_from_the_last_key() {
         dialog_key(&dialog, key, &mut focus, &mut console)
     };
     assert!(press(1200, Key::Up).is_none());
+    // Held down: the first repeat comes half a second after the press.
     assert!(press(2400, Key::Enter).is_none());
-    let answer = press(1200 + PAUSED, Key::Enter);
+    assert!(press(2900, Key::Enter).is_none());
+    let answer = press(2900 + 601, Key::Enter);
     assert!(matches!(answer, Some(Answer::Proceed)));
 }
 

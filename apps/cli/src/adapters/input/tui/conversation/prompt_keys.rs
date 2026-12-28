@@ -3,12 +3,8 @@
 //! earlier key went past the prompt, no key typed in one go with it approves anything: the focus
 //! may not stand where the person put it.
 
-use super::super::keys::{Input, ONE_GO};
+use super::super::keys::{Input, ONE_GO, REPEAT};
 use super::*;
-
-/// Longer than the time between two repeats of a held key, of which the first comes half a second
-/// after the press unless the system is set otherwise.
-const REPEAT: Duration = Duration::from_millis(600);
 
 /// When a key was read, by the frames of the open prompt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
