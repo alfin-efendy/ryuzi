@@ -7,11 +7,14 @@
 //! types, the words of a result that say what was done, the errors and the records follow the
 //! recording word for word.
 
-use super::{feed, state_file, trust_record, FreshDirs, MockProvider, DUMMY_KEY};
+use super::{state_file, trust_record, FreshDirs, MockProvider, DUMMY_KEY};
 use crate::common::mock::{text_script, tool_use_script};
 use crate::common::OFFERED;
 use serde_json::{json, Value};
 use std::fs;
+use std::path::Path;
+use std::process::Stdio;
+use std::time::{Duration, Instant};
 
 const MODEL: &str = "claude-opus-5-5";
 const STREAM: [&str; 3] = ["--output-format", "stream-json", "--verbose"];
@@ -33,6 +36,48 @@ fn case(file: &str, name: &str) -> Value {
     cases.into_iter().find(|case| case["name"] == name).unwrap()
 }
 
+/// The bodies of the main Model's requests so far.
+fn main_requests(mock: &MockProvider) -> Vec<Value> {
+    let log = mock.log();
+    log.iter()
+        .filter(|record| record["type"].str() == "request")
+        .map(|request| serde_json::from_str::<Value>(request["bodyUtf8"].str()).unwrap())
+        .filter(|body| body["model"] == MODEL && body.get("tools").is_some())
+        .collect()
+}
+
+/// When the wake-up of a run comes: after how many requests of the main Model it is all the run
+/// waits for, once stderr holds this too.
+type Wakes<'a> = (usize, &'a str);
+
+/// Stands in for the minute or two that a run waits for its wake-up: moves the run's `clock` to
+/// half a minute before that, which brings no request, and then past it.
+fn passes(mock: &MockProvider, clock: &Path, errors: &Path, (before, told): Wakes<'_>) {
+    let began = Instant::now();
+    let requests = loop {
+        let requests = main_requests(mock);
+        let errors = fs::read_to_string(errors).unwrap_or_default();
+        if requests.len() >= before && errors.contains(told) {
+            break requests;
+        }
+        assert!(
+            began.elapsed() < Duration::from_secs(60),
+            "{} requests: {errors}",
+            requests.len()
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let last = requests.last().unwrap()["messages"].to_string();
+    let (_, result) = last.rsplit_once("Next wakeup scheduled for ").unwrap();
+    let (_, wait) = result.split_once(" (in ").unwrap();
+    let wait: u64 = wait.split_once("s)").unwrap().0.parse().unwrap();
+    assert!(wait >= 60, "{wait}");
+    fs::write(clock, (wait - 30).to_string()).unwrap();
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(main_requests(mock).len(), before, "the wake-up came early");
+    fs::write(clock, (wait + 1).to_string()).unwrap();
+}
+
 /// One finished run of a recorded case: its output, and the bodies of the main Model's requests.
 struct Run {
     stdout: String,
@@ -43,13 +88,14 @@ impl Run {
     /// Runs the recorded case `case` with its prompt, the arguments `args` after it, its
     /// environment, its local settings and its loop.md files; stderr stays empty.
     fn of(case: &Value, args: &[&str]) -> Run {
-        let (run, stderr) = Run::launch(case, args);
+        let (run, stderr) = Run::launch(case, args, None);
         assert_eq!(stderr, "");
         run
     }
 
-    /// [`Run::of`] with what the run wrote to stderr.
-    fn launch(case: &Value, args: &[&str]) -> (Run, String) {
+    /// [`Run::of`] with what the run wrote to stderr, for a run that waits for a wake-up where
+    /// `wakes` says so ([`passes`]).
+    fn launch(case: &Value, args: &[&str], wakes: Option<Wakes<'_>>) -> (Run, String) {
         let dirs = FreshDirs::new();
         if case.get("trusted") != Some(&json!(false)) {
             fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
@@ -123,8 +169,24 @@ impl Run {
             let key = key.replacen("CLAUDE_CODE_", "RYUZI_", 1);
             command.env(key, value.as_str().unwrap());
         }
-        let output = feed(&mut command, "");
-        assert_eq!(output.status.code(), Some(0));
+        let (clock, errors) = (dirs.harness().join("clock"), dirs.harness().join("stderr"));
+        let mut child = command
+            .env("RYUZI_TEST_CLOCK", &clock)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(fs::File::create(&errors).unwrap())
+            .spawn()
+            .expect("launch the packaged binary");
+        drop(child.stdin.take());
+        let output = std::thread::scope(|scope| {
+            let run = scope.spawn(|| child.wait_with_output());
+            if let Some(wakes) = wakes {
+                passes(&mock, &clock, &errors, wakes);
+            }
+            run.join().unwrap().unwrap()
+        });
+        let stderr = fs::read_to_string(&errors).unwrap();
+        assert_eq!(output.status.code(), Some(0), "{stderr}");
         let bodies = mock
             .finish()
             .iter()
@@ -135,7 +197,7 @@ impl Run {
             stdout: String::from_utf8(output.stdout).unwrap(),
             bodies,
         };
-        (run, String::from_utf8(output.stderr).unwrap())
+        (run, stderr)
     }
 
     fn stream(case: &Value) -> Run {
@@ -461,12 +523,14 @@ fn cron_list_shows_the_pending_wake_up() {
     );
 }
 
-/// wakeup-print.json, print-fire: a run whose Turn ends with a wake-up pending waits for it and
-/// runs its prompt as a new Turn, in text output as well, whose answer it gives.
+/// wakeup-print.json, print-fire: a run whose Turn ends with a wake-up pending waits for it, no
+/// less than the wait it named, and runs its prompt as a new Turn, in text output as well, whose
+/// answer it gives.
 #[test]
 fn a_print_run_waits_for_its_wake_up() {
     let recorded = case("wakeup", "print-fire");
-    let run = Run::stream(&recorded);
+    let (run, stderr) = Run::launch(&recorded, &STREAM, Some((2, "")));
+    assert_eq!(stderr, "");
     assert_eq!(run.bodies.len(), 3);
     assert_eq!(run.last_texts(3), ["check the build"]);
     let results = (run.records().into_iter())
@@ -485,7 +549,8 @@ fn a_print_run_waits_for_its_wake_up() {
         .into_iter()
         .filter(|record| record["subtype"] == "init");
     assert_eq!(inits.count(), 2);
-    let text = Run::of(&recorded, &[]);
+    let (text, stderr) = Run::launch(&recorded, &[], Some((2, "")));
+    assert_eq!(stderr, "");
     assert_eq!(text.stdout, "FIRED-IN-PRINT\n");
 }
 
@@ -512,7 +577,7 @@ fn a_pending_wake_up_outlives_the_wait_ceiling() {
             {"text": "WOKEN"},
         ],
     });
-    let (run, stderr) = Run::launch(&watched, &STREAM);
+    let (run, stderr) = Run::launch(&watched, &STREAM, Some((4, "stopping them.")));
     assert!(
         stderr.starts_with("Background tasks still running ")
             && stderr.contains("(monitor \"watch\"); stopping them."),
