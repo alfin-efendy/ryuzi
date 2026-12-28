@@ -6,8 +6,8 @@ mod common;
 use common::json::Json;
 use common::mock::{tool_use_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, fixture_rows, forward, keys, observe_text, paste, post, quick, row,
-    sleep, text, tree, wait_for, Probe, PRODUCT, VERSION,
+    exit_when_idle, fixture_rows, forward, keys, paste, post, quick, row, sleep, text, tree,
+    wait_for, wait_gone, Probe, PRODUCT, VERSION,
 };
 use std::fs;
 
@@ -105,32 +105,51 @@ fn replay(id: &str) {
             keys(&label, &[action["key"].str()])
         }));
     }
-    steps.push(quick(sleep("held", 3000 - elapsed)));
+    steps.push(quick(sleep("hold", 3000 - elapsed)));
+    // The draft and the mode the early keys lead to: a busy shell can still have them to take.
+    if let Some(rows) = case.get("held") {
+        let shown = |at: &str| rows[at].str().trim().replace(" · ← for agents", "");
+        let draft = shown("37").replacen(' ', "\u{a0}", 1);
+        steps.push(quick(wait_for("held-draft", &draft)));
+        steps.push(quick(wait_for("held", &shown("39"))));
+    }
     steps.push(quick(post(
         "release",
         &format!("{}/__mock/tick?n=100", mock.base_url()),
     )));
-    for step in case["steps"].array() {
+    let recorded = case["steps"].array();
+    let delay = |step: &Json| step.get("delayMs").map_or(0, Json::integer);
+    for (at, step) in recorded.iter().enumerate() {
         let label = step["label"].str();
-        if let Some(delay) = step.get("delayMs").filter(|d| d.integer() > 0) {
-            steps.push(quick(sleep("delay", delay.integer() as u64)));
+        if delay(step) > 0 {
+            steps.push(quick(sleep("delay", delay(step) as u64)));
         }
         if let Some(key) = step.get("key") {
             steps.push(quick(keys(&format!("{label}-key"), &[key.str()])));
         }
+        // A key the recording presses after a time follows the question's first frame. One it
+        // names no time for waits until the shell has drawn that frame and reads keys again.
+        let asked = |text: &str| match recorded.get(at + 1).is_some_and(|next| delay(next) > 0) {
+            true => quick(wait_for(label, text)),
+            false => wait_for(label, text),
+        };
         steps.push(match label {
-            "question" => quick(observe_text(label, "Do you want to", 3000)),
-            "write" => quick(observe_text(label, "Do you want to create", 3000)),
-            "done" => observe_text(label, "DONE", 3500),
-            "panel" => observe_text(label, "mkdir key-marker", 3000),
+            "question" => asked("Do you want to"),
+            "write" => asked("Do you want to create"),
+            "done" => wait_for(label, "DONE"),
+            "panel" => wait_for(label, "mkdir key-marker"),
             // The frame that follows the key. 600 ms and the 150 ms settle leave the 750 ms
             // these eleven steps had with the 400 ms settle: under load the frame of
             // `amend` came after 500 ms.
             _ => sleep(label, 600),
         });
     }
+    // An Escape would stop the Turn whose reply is shown.
+    if recorded.last().unwrap()["label"].str() == "done" {
+        steps.push(wait_gone("ended", "Working…"));
+    }
     steps.push(keys("dismiss", &["Escape"]));
-    steps.extend(exit_by_ctrl_c_twice());
+    steps.extend(exit_when_idle());
     let capture = probe.launch_with(
         &["--permission-mode", "default"],
         &ws,

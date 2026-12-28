@@ -278,7 +278,10 @@ fn mcp_interrupt_start_ends_both_trees() {
     let ws = workspace(&probe, &["--stall-list"]);
     probe.seed_profile(&[&ws]);
     add_peer(&ws, &[], true);
-    let mut steps = vec![sleep("started", 1500)];
+    let mut steps = vec![
+        wait_for("started", &composer()),
+        sleep("servers-start", 1500),
+    ];
     steps.extend(exit_by_ctrl_c_twice());
     let cap = check_peers_at(&probe, &ws, ARGS, steps, [], || {
         assert_eq!(stopped(&ws).last().unwrap()["msg"]["method"], "tools/list");
@@ -295,8 +298,9 @@ fn mcp_interrupt_start_ends_both_trees() {
         }
     });
     assert_eq!(cap.exit_code(), 0);
-    assert!((0..40).any(|i| row(cap.screen("started"), i).contains(&composer())));
-    assert!(cap.snapshot_time("exit") < 8000);
+    // From when the shell took the last press up, whenever that was.
+    let took = cap.snapshot_time("exit") - cap.last_interrupt();
+    assert!(took < 6000, "{took}");
 }
 
 #[test]
