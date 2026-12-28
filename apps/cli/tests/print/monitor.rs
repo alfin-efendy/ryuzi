@@ -10,6 +10,7 @@ use crate::common::mock::{text_script, tool_use_script};
 use serde_json::{json, Value};
 use std::fs;
 use std::io::{BufRead, BufReader};
+use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -209,14 +210,14 @@ fn launch(dirs: &FreshDirs, argv: &[String], mock: &[&str], queue: &[String]) ->
 /// One run of `argv` in `dirs` against a mock of its own that answers with `queue` in order and
 /// holds every streamed event (`--manual-ticks`). The events are released one at a time until a
 /// request arrives whose body holds `marker`; `held` then gets that request's body while its
-/// reply is held, at most one event of it released, with the stdout so far, and after it
-/// everything is released.
+/// reply is held, at most one event of it released, with the stdout so far and the mock, and after
+/// it everything is released.
 fn launch_held<T>(
     dirs: &FreshDirs,
     argv: &[String],
     queue: &[String],
     marker: &str,
-    held: impl FnOnce(&Value, &Mutex<String>) -> T,
+    held: impl FnOnce(&Value, &Mutex<String>, &MockProvider) -> T,
 ) -> (Run, T) {
     let mock = provider(dirs, &["--manual-ticks"], queue);
     let shown = Mutex::default();
@@ -246,7 +247,7 @@ fn launch_held<T>(
             }
             std::thread::sleep(Duration::from_millis(5));
         };
-        let seen = held(&body, &shown);
+        let seen = held(&body, &shown, &mock);
         mock.tick(100_000);
         (run.join().expect("the run"), seen)
     });
@@ -431,9 +432,34 @@ impl Known<'_> {
     }
 }
 
+/// The reply `text` as [`text_script`], each letter an event of its own.
+fn by_letter(message: &str, text: &str) -> String {
+    let whole = text_script(message, text);
+    let events: Vec<&str> = whole.split_inclusive("\n\n").collect();
+    let delta = (events.iter()).position(|event| event.contains("text_delta"));
+    let (before, rest) = events.split_at(delta.expect("the text's event"));
+    let quoted = |text: &str| json!(text).to_string();
+    let letters = text
+        .chars()
+        .map(|letter| rest[0].replace(&quoted(text), &quoted(&letter.to_string())));
+    before.concat() + &letters.collect::<String>() + &rest[1..].concat()
+}
+
+/// Whether a file below `folder` holds `text`.
+fn printed(folder: &Path, text: &str) -> bool {
+    fs::read_dir(folder).into_iter().flatten().any(|entry| {
+        let path = entry.expect("an entry").path();
+        match path.is_dir() {
+            true => printed(&path, text),
+            false => fs::read_to_string(path).is_ok_and(|content| content.contains(text)),
+        }
+    })
+}
+
 /// bg-monitor-print.json: the recorded queue, argv and allow rules. The command's three lines
 /// come 0.4 s apart instead of 1 s and the mock holds the reply to the request after its start
-/// until the command's end is on stdout, as the recording's 7 s delay let it. Stdout
+/// until the command has printed them, then sends it letter by letter until the command's end is
+/// on stdout: a run tells an end with the next part of a reply. Stdout
 /// has the recorded records in the recorded order, the start's result is the recorded text and
 /// its object the recorded one, in the user record and in the journal, each line is an event
 /// whose notice starts a Turn of its own after the Turn, the end's notification comes last,
@@ -453,19 +479,29 @@ fn print_replays_the_recorded_monitor() {
                 let (id, name) = (call["id"].as_str().unwrap(), call["name"].as_str().unwrap());
                 tool_use_script(&message, id, name, &input)
             }
+            None if n == 2 => by_letter(&message, entry["text"].as_str().unwrap()),
             None => text_script(&message, entry["text"].as_str().unwrap()),
         }
     });
     let queue: Vec<String> = scripts.collect();
     let call = entries[1]["queuedToolUse"]["id"].as_str().unwrap();
     let dirs = workspace(seeded["permissions"].clone());
-    let ended = |_: &Value, shown: &Mutex<String>| {
+    let ended = |_: &Value, shown: &Mutex<String>, mock: &MockProvider| {
+        let waited = Instant::now();
+        let until = |met: &dyn Fn() -> bool, limit: u64| {
+            let from = Instant::now();
+            while !met() && from.elapsed() < Duration::from_secs(limit) {
+                assert!(waited.elapsed() < Duration::from_secs(60), "{shown:?}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        until(&|| printed(dirs.dir("temp"), "MON_3"), 60);
         // The start and the end each change the background tasks.
         let changed = r#""subtype":"background_tasks_changed""#;
-        let waited = Instant::now();
-        while shown.lock().unwrap().matches(changed).count() < 2 {
-            assert!(waited.elapsed() < Duration::from_secs(60), "{shown:?}");
-            std::thread::sleep(Duration::from_millis(5));
+        let told = || shown.lock().unwrap().matches(changed).count() == 2;
+        while !told() {
+            mock.tick(1);
+            until(&told, 1);
         }
     };
     let argv = strings(&recorded["argv"]);
@@ -846,7 +882,9 @@ fn print_stops_a_monitor_at_its_timeout_while_a_reply_is_held() {
     let command = "echo EX_1; sleep 6; touch late.txt; echo LA''TE; sleep 30";
     let queue = watching(monitor(command, 3000));
     let dirs = workspace(json!({"allow": ["Monitor"]}));
-    let hold = |_: &Value, _: &Mutex<String>| std::thread::sleep(Duration::from_secs(9));
+    let hold = |_: &Value, _: &Mutex<String>, _: &MockProvider| {
+        std::thread::sleep(Duration::from_secs(9));
+    };
     let (run, ()) = launch_held(&dirs, &argv(&STREAM), &queue, "Monitor started (task", hold);
 
     assert!(!dirs.workspace.join("late.txt").exists());
@@ -880,7 +918,7 @@ fn print_keeps_a_monitors_output_in_its_file_until_the_run_ends() {
     let command = "for i in 1 2 3; do echo MON_$i; sleep 0.4; done";
     let queue = watching(monitor(command, 10000));
     let dirs = workspace(json!({"allow": ["Monitor"]}));
-    let read = |body: &Value, _: &Mutex<String>| {
+    let read = |body: &Value, _: &Mutex<String>, _: &MockProvider| {
         let file = tag(last_text(body), "output-file").expect("the file's path");
         (file.to_owned(), fs::read_to_string(file).expect("the file"))
     };
