@@ -85,7 +85,8 @@ impl Prompt {
         self.drawn.is_some_and(|drawn| read < drawn)
     }
 
-    /// Whether something read at `read`, or up to `late` after, came too soon, which makes the question wait anew.
+    /// Whether something read at `read`, or up to `late` after, came too soon, which makes the
+    /// question wait anew.
     fn refuses(&mut self, read: Instant, late: Duration) -> bool {
         let refused = self.refuses_until.is_some_and(|until| read < until);
         if refused {
