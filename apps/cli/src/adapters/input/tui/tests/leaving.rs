@@ -152,6 +152,24 @@ fn left_moves_the_cursor_in_a_draft() {
     assert_eq!(shell.transcript, []);
 }
 
+/// A press that the reader found after it was held up can have come at any time meanwhile. The
+/// second after which another press no longer waits starts at the latest of them, so a key held
+/// down leaves no work behind.
+#[test]
+fn the_second_of_a_left_that_waits_starts_no_sooner_than_its_press() {
+    for (after, leaves) in [(1030, false), (2000, true)] {
+        let mut boot = Boot::default();
+        let (mut shell, _, _release) = released(&mut boot);
+        shell.enter("HELD_PROMPT");
+        let start = Instant::now();
+        shell.conversation.read_late = Duration::from_secs(1);
+        shell.leave_for_agents(start);
+        shell.conversation.read_late = Duration::ZERO;
+        shell.leave_for_agents(start + Duration::from_millis(after));
+        assert_eq!(shell.conversation.modal(), leaves, "{after} ms");
+    }
+}
+
 /// `waits` and `words`: a Turn that waits for its reply is waited for, so that the reply goes
 /// along and is asked for once. While its words come in the shell is left at once, and the
 /// background Session asks again.

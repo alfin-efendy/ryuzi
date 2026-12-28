@@ -1,5 +1,5 @@
 use super::super::reader::decode_utf8;
-use super::super::reading::{console, Read, Received};
+use super::super::reading::{console, Arrival, Read, Received};
 use super::super::*;
 use crate::adapters::input::tui::dialogs::{ask_on, ask_with, Answer, Dialog};
 use crate::adapters::input::tui::keys::{Input, Key, MouseAction, ESCAPE_HOLD};

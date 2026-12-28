@@ -71,7 +71,7 @@ impl Conversation {
         };
         let went_past = typed != Typed::After || !taken;
         if input.types() && (went_past || self.in_one_go(at) && !self.approves(input)) {
-            self.key_went_past(at);
+            self.key_went_past(at + self.read_late);
         }
         if taken {
             return true;
@@ -88,7 +88,7 @@ impl Conversation {
         deferred
     }
 
-    /// `input`, read at `at`, did not reach the dialog on the screen.
+    /// `input`, read by `at`, did not reach the dialog on the screen.
     pub fn input_went_past(&mut self, input: &Input, at: Instant) {
         if input.types() {
             self.key_went_past(at);
@@ -123,9 +123,9 @@ impl Conversation {
         let filled = matches!(&self.panel, Some(Panel::Rewind(picker)) if picker.filled());
         let held = self.in_one_go(at) && self.approves(input) && !filled;
         if held && (*input == Input::Key(Key::Enter) || self.held_back.as_ref() == Some(input)) {
-            self.one_go = self.one_go.max(Some(at + REPEAT));
+            self.one_go = self.one_go.max(Some(at + self.read_late + REPEAT));
         } else if held {
-            self.key_went_past(at);
+            self.key_went_past(at + self.read_late);
             self.held_back = Some(input.clone());
         }
         held
