@@ -369,6 +369,8 @@ fn replay(choice: &str) -> Capture {
                 &unsafe_text,
             ],
         )
+    } else if choice == "plan-reads" {
+        workspace(&probe, &["--read-only"])
     } else {
         workspace(&probe, &[])
     };
@@ -381,8 +383,13 @@ fn replay(choice: &str) -> Capture {
     if choice == "ask" {
         probe.write_settings(&json!({"permissions":{"ask":[NAME]}}).to_string());
     }
+    let plans = choice.starts_with("plan");
+    let saves = choice.ends_with("save");
+    if plans && !saves {
+        probe.write_settings(&json!({"permissions":{"allow":[NAME]}}).to_string());
+    }
     let (id, value) = match choice {
-        "save" => ("toolu_m2_c2_1", "first"),
+        _ if saves => ("toolu_m2_c2_1", "first"),
         "unsafe" => ("unsafe", unsafe_text.as_str()),
         _ => ("toolu_mc_tc_1", "one"),
     };
@@ -390,7 +397,7 @@ fn replay(choice: &str) -> Capture {
         echo(id, value),
         text_script(
             "msg_2",
-            if choice == "save" {
+            if saves {
                 "ECHO1_DONE"
             } else {
                 "ECHO_CALL_DONE"
@@ -401,6 +408,9 @@ fn replay(choice: &str) -> Capture {
     ];
     let mock = scripted_provider(&probe.dir("mock"), &scripts, choice == "unsafe");
     let mut argv = ARGS.to_vec();
+    if plans {
+        argv[1] = "plan";
+    }
     let mut steps = vec![
         wait_for("ready", &composer()),
         text("prompt", "Call echo."),
@@ -412,22 +422,22 @@ fn replay(choice: &str) -> Capture {
     }
     if choice == "deny" {
         argv.extend(["--disallowedTools", NAME]);
-    } else {
+    } else if choice != "plan-reads" {
         steps.push(wait_for("question", "Do you want to proceed?"));
-        if choice == "save" {
+        if saves {
             steps.extend([keys("select", &["Down"]), sleep("selected", 300)]);
         }
         steps.push(keys(
             "decision",
             match choice {
-                "no" => &["Down", "Down", "Enter"],
+                "no" | "plan-no" => &["Down", "Down", "Enter"],
                 "ask" => &["Down", "Enter"],
                 "escape" => &["Esc"],
                 _ => &["Enter"],
             },
         ));
     }
-    let rejected = matches!(choice, "no" | "escape" | "ask");
+    let rejected = matches!(choice, "no" | "escape" | "ask" | "plan-no");
     if choice == "unsafe" {
         steps.extend([wait_for("result", "Called probe"), tick("reply")]);
     }
@@ -438,13 +448,18 @@ fn replay(choice: &str) -> Capture {
             keys("enter", &["Enter"]),
         ]);
     }
-    if choice == "save" {
+    if saves {
         steps.extend([
             wait_for("first", "ECHO1_DONE"),
             text("next", "Call echo again."),
             keys("enter", &["Enter"]),
-            wait_for("done", "ECHO2_DONE"),
         ]);
+        // The saved rule runs no call in plan mode.
+        if plans {
+            steps.push(wait_for("asked again", "Do you want to proceed?"));
+            steps.push(keys("yes", &["Enter"]));
+        }
+        steps.push(wait_for("done", "ECHO2_DONE"));
     } else {
         steps.push(wait_for("done", "ECHO_CALL_DONE"));
     }
@@ -485,8 +500,8 @@ fn replay(choice: &str) -> Capture {
         .filter(|r| r["msg"]["method"] == "tools/call")
         .collect();
     let saved = ws.join(".ryuzi/settings.local.json");
-    assert_eq!(saved.exists(), choice == "save");
-    assert_eq!(requests.len(), if choice == "save" { 4 } else { 2 });
+    assert_eq!(saved.exists(), saves);
+    assert_eq!(requests.len(), if saves { 4 } else { 2 });
     let result = &requests[1]["messages"].as_array().unwrap().last().unwrap()["content"][0];
     assert_eq!(result["tool_use_id"], id);
     if rejected || choice == "deny" {
@@ -522,7 +537,7 @@ fn replay(choice: &str) -> Capture {
                 json!([{"type":"text","text":"echo: one"}])
             );
         }
-        if choice == "save" {
+        if saves {
             let settings: Value = serde_json::from_slice(&fs::read(saved).unwrap()).unwrap();
             assert_eq!(settings, json!({"permissions":{"allow":[NAME]}}));
             assert_eq!(calls.len(), 2);
@@ -743,6 +758,63 @@ fn mcp_ask_rule_cannot_save() {
         .join("\n");
     assert!(rows.contains("1. Yes") && rows.contains("2. No"));
     assert!(!rows.contains("don't ask again"));
+}
+
+/// In plan mode an allow rule does not run a server's tool: the person is asked, and only a yes
+/// runs it, also after a yes that saved its rule. One the server says only reads is judged by the
+/// rules, as in the default mode
+/// (background/agent-mcp-servers-print.json, session-plan-allowed and
+/// session-plan-readonly-allowed; the shell's question is read from chunk-apeq4vjx.js, `BVt`).
+#[test]
+#[ignore = "pseudo-console lane"]
+fn mcp_plan_asks_over_an_allow_rule() {
+    for choice in ["plan-yes", "plan-no", "plan-save", "plan-reads"] {
+        replay(choice);
+    }
+}
+
+/// `--agent`: the main conversation has the server's tool that its agent's list names, in the
+/// place of the entry, though the shell starts the servers after it took up the list. Print mode
+/// has it from the start.
+#[test]
+#[ignore = "pseudo-console lane"]
+fn mcp_main_agents_list_gives_the_tool() {
+    let probe = Probe::new();
+    let ws = workspace(&probe, &["--delay-list"]);
+    probe.seed_profile(&[&ws]);
+    let agents = ws.join(".ryuzi").join("agents");
+    fs::create_dir_all(&agents).unwrap();
+    fs::write(
+        agents.join("lister.md"),
+        format!("---\nname: lister\ndescription: Lists.\ntools: {NAME}, Read\n---\nLIST_ALL.\n"),
+    )
+    .unwrap();
+    let scripts = [
+        echo("toolu_listed", "one"),
+        text_script("msg_2", "ECHO_CALL_DONE"),
+    ];
+    let mock = scripted_provider(&probe.dir("mock"), &scripts, false);
+    let mut argv = ARGS.to_vec();
+    argv.extend(["--agent", "lister"]);
+    let mut steps = vec![
+        wait_for("ready", &composer()),
+        text("prompt", "Call echo."),
+        keys("submit", &["Enter"]),
+        wait_for("question", "Do you want to proceed?"),
+        keys("yes", &["Enter"]),
+        wait_for("done", "ECHO_CALL_DONE"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let extra = [("ANTHROPIC_BASE_URL", mock.base_url())];
+    let cap = probe.launch_with(&argv, &ws, (120, 40), &steps, &extra);
+    assert_eq!(cap.exit_code(), 0);
+    let requests = model_requests(mock);
+    let tools = requests[0]["tools"].as_array().unwrap().iter();
+    let tools: Vec<&str> = tools.map(|tool| tool["name"].as_str().unwrap()).collect();
+    assert_eq!(tools, [NAME, "Read"]);
+    let result = &requests[1]["messages"].as_array().unwrap().last().unwrap()["content"][0];
+    assert_eq!(result["content"], "echo: one");
+    stopped(&ws);
 }
 
 #[test]

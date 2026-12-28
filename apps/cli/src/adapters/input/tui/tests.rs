@@ -502,6 +502,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
     Shell {
         first_composer: true,
         announcement_layout: None,
+        held_layout: None,
         printed_errors: 0,
         detailed_rows: 0,
         session_data: None,

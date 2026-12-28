@@ -99,6 +99,8 @@ impl Team {
             text,
             shutdown: true,
         });
+        // As a message does (team-interrupt-120x40.json, t-retry-shutdown).
+        member.cancel.interrupt.wake();
         roster.asked.push((request.clone(), target.clone()));
         Some((target, request))
     }

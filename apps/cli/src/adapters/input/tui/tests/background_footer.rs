@@ -505,6 +505,201 @@ fn stop_task() {
     assert_eq!(record.provider.requests().len(), 2);
 }
 
+/// What each completion row among `rows` ends with of what still runs.
+fn tails(rows: &[String]) -> Vec<Option<&str>> {
+    let rows = rows.iter().filter(|row| row.starts_with("✻ Worked for "));
+    rows.map(|row| {
+        let (_, tail) = row.rsplit_once(" · ")?;
+        tail.strip_suffix(" still running")
+    })
+    .collect()
+}
+
+/// Several shells are counted in the completion row too (two-shells-120x40.json, turn1;
+/// exit-dialog-kinds-120x40.json, long-words), and the row follows the count: stopping one leaves
+/// the other, as one of two moved calls does (mcp-move-servers-120x40.json, stdio-stop-one; not
+/// recorded with shells).
+#[test]
+fn the_completion_row_counts_down_the_shells() {
+    let mut boot = Boot::default();
+    let (mut shell, _, steps) = replay(&mut boot, TWO);
+    let recorded = steps[0]["rows"]["12"].as_str().unwrap();
+    let recorded = recorded.replace("Sautéed", "Worked");
+    check(&shell.screen(), &serde_json::json!({"12": recorded}));
+    shell.key(Key::Down);
+    shell.key(Key::Enter);
+    assert_eq!(tails(&shell.screen()), [Some("2 shells")]);
+    shell.key(Key::Enter);
+    shell.key(Key::Char('x'));
+    assert_eq!(tails(&shell.screen()), [Some("1 shell")]);
+    shell.enter("/tasks");
+    shell.key(Key::Char('x'));
+    assert_eq!(tails(&shell.screen()), [None]);
+}
+
+/// Only a completion row that nothing follows counts what runs: a later prompt takes the count
+/// from it (shell-turn-footer-120x40.json, turn-running), a prompt taken back gives it back, and
+/// the later Turn's own row counts the shell that an earlier Turn started (idle-draft;
+/// exit-dialog-kinds-120x40.json, busy-slash-stay and busy-queued-stay).
+#[test]
+fn only_the_last_completion_row_counts_what_runs() {
+    let mut boot = Boot::default();
+    let (mut shell, record, release) = started(&mut boot, 1);
+    assert_eq!(tails(&shell.screen()), [Some("1 shell")]);
+    shell.enter("Wait for second turn.");
+    assert_eq!(tails(&shell.screen()), [None]);
+    shell.wait(|_| record.provider.requests().len() == 3);
+    assert_eq!(tails(&shell.screen()), [None]);
+    shell.key(Key::Esc);
+    assert_eq!(tails(&shell.screen()), [Some("1 shell")]);
+    drop(release);
+    shell.key(Key::Enter);
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(tails(&shell.screen()), [None, Some("1 shell")]);
+    // A job's Turn shows no prompt: its row takes nothing away, its interruption does.
+    let fired = view::Entry::Row("∷ Running scheduled task (Jan 1 9:00am)".into());
+    shell.transcript.push(fired);
+    shell.tick(Instant::now());
+    assert_eq!(tails(&shell.screen()), [None, Some("1 shell")]);
+    let interrupted = format!("∷ {}", conversation::INTERRUPTION);
+    shell.transcript.push(view::Entry::Row(interrupted));
+    shell.tick(Instant::now());
+    assert_eq!(tails(&shell.screen()), [None, None]);
+}
+
+/// The rows the classic renderer wrote, with what it can still redraw at their end.
+struct Printed {
+    drawing: Drawing,
+    size: (usize, usize),
+    rows: Vec<String>,
+}
+
+impl Printed {
+    fn new(shell: &mut Shell) -> Self {
+        shell.composer.set_renderer(Renderer::Classic);
+        shell.conversation.set_classic(true);
+        let drawing = Drawing {
+            screen: Screen::Classic(0),
+            message: None,
+            shown: None,
+            printed: 0,
+        };
+        Self {
+            drawing,
+            size: (WIDTH, HEIGHT),
+            rows: Vec::new(),
+        }
+    }
+
+    /// Draws `shell` and returns what its completion rows end with.
+    fn draw(&mut self, shell: &mut Shell) -> Vec<Option<&str>> {
+        let (size, all) = (self.size, &mut self.rows);
+        let write = |drawn: &mut usize, printed: &[String], rows: &[String]| {
+            all.truncate(all.len() - *drawn);
+            all.extend(printed.iter().chain(rows).cloned());
+            // What is above the screen is out of the next draw's reach.
+            assert!(rows.len() < size.1, "{rows:#?}");
+            *drawn = rows.len();
+            Ok(())
+        };
+        let drawn = shell.draw_with(&mut self.drawing, || Ok(size), write);
+        drawn.unwrap();
+        tails(&self.rows)
+    }
+
+    fn count(&self, row: &str) -> usize {
+        let shown = self.rows.iter().filter(|shown| shown.contains(row));
+        shown.count()
+    }
+}
+
+/// The classic renderer redraws the count of its last completion row, above `/exit` too while the
+/// question is open (exit-dialog-kinds-120x40.json, classic-idle), and prints each entry once.
+#[test]
+fn the_classic_completion_row_follows_the_count() {
+    let mut boot = Boot::default();
+    let (mut shell, _, _release) = started(&mut boot, 2);
+    let mut screen = Printed::new(&mut shell);
+    assert_eq!(screen.draw(&mut shell), [Some("2 shells")]);
+    shell.enter("/tasks");
+    assert_eq!(screen.draw(&mut shell), [Some("2 shells")]);
+    shell.key(Key::Enter);
+    shell.key(Key::Char('x'));
+    assert_eq!(screen.draw(&mut shell), [Some("1 shell")]);
+    assert_eq!(shell.enter("/exit").last(), Some(&Effect::Exit));
+    assert!(shell.leave(Some("/exit".into()), WIDTH).is_none());
+    assert_eq!(screen.draw(&mut shell), [Some("1 shell")]);
+    assert_eq!(screen.count("❯ /exit"), 1);
+    shell.key(Key::Esc);
+    assert_eq!(screen.draw(&mut shell), [None]);
+    assert_eq!(screen.count("❯ /exit"), 1);
+    assert_eq!(screen.count("● Started."), 1);
+    shell.enter("Wait for second turn.");
+    assert_eq!(screen.draw(&mut shell), [None]);
+    assert_eq!(screen.count("❯ /exit"), 1);
+}
+
+/// A command typed in shell mode is not under the completion row yet while it runs: the row keeps
+/// its count (exit-dialog-kinds-120x40.json, shell-mode), also once the command was stopped
+/// (shell-mode-ctrlc, press-c-asked-1), in the classic renderer too. One that ended follows it.
+#[test]
+fn a_running_shell_mode_command_leaves_the_count() {
+    for classic in [false, true] {
+        let mut boot = Boot::default();
+        let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let turns = vec![background_calls(1), text("Started."), text("Seen.")];
+        let held = Some(("wait", release.clone()));
+        let (mut shell, record) = tool_shell(&mut boot, turns, allow_bash(), held);
+        shell.prompt("Start background work.");
+        let mut printed = classic.then(|| Printed::new(&mut shell));
+        let mut shown = |shell: &mut Shell| match &mut printed {
+            Some(printed) => {
+                printed.draw(shell);
+                printed.rows.clone()
+            }
+            None => shell.screen(),
+        };
+        let typed = |rows: &[String]| rows.iter().filter(|row| *row == "! wait").count();
+        assert_eq!(tails(&shown(&mut shell)), [Some("1 shell")]);
+        for runs in [2, 3] {
+            shell.key(Key::Char('!'));
+            shell.enter("wait");
+            shell.wait(|_| record.ran().len() == runs);
+            let rows = shown(&mut shell);
+            assert_eq!(tails(&rows), [Some("1 shell")], "classic {classic}");
+            assert_eq!(typed(&rows), 1);
+            if runs == 2 {
+                shell.key(Key::Esc);
+                shell.wait(|shell| !shell.conversation.busy());
+                let rows = shown(&mut shell);
+                assert_eq!(tails(&rows), [Some("1 shell")], "classic {classic}");
+                for _ in 0.."wait".len() + 1 {
+                    shell.key(Key::Backspace);
+                }
+            }
+        }
+        release.store(true, std::sync::atomic::Ordering::SeqCst);
+        shell.wait(|shell| !shell.conversation.busy());
+        let rows = shown(&mut shell);
+        assert_eq!(tails(&rows)[0], None, "classic {classic}");
+        assert_eq!(typed(&rows), 1, "classic {classic}");
+    }
+}
+
+/// A completion row with no room above the classic frame is printed for good, so without a count
+/// that would go stale.
+#[test]
+fn a_classic_completion_row_out_of_reach_names_no_count() {
+    let mut boot = Boot::default();
+    let (mut shell, _, _release) = started(&mut boot, 1);
+    let mut screen = Printed::new(&mut shell);
+    screen.size.1 = 6;
+    assert_eq!(screen.draw(&mut shell), [None]);
+    screen.size.1 = HEIGHT;
+    shell.key(Key::Char('a'));
+    assert_eq!(screen.draw(&mut shell), [None]);
+}
+
 /// The Model's TaskStop in a later Turn, of the background command an earlier Turn started, is
 /// shown as the panel's stop is (stop_task above): while the Turn still runs, no shell is left in
 /// the footer nor to manage, and the earlier Turn's completion row loses its tail; the stopped
@@ -848,7 +1043,7 @@ fn monitor_call(id: &str) -> Content {
 }
 
 /// A shell that runs commands and Monitors unasked.
-fn monitoring<'a>(boot: &'a mut Boot, provider: Recording) -> (Shell<'a>, ToolRecord) {
+pub(super) fn monitoring<'a>(boot: &'a mut Boot, provider: Recording) -> (Shell<'a>, ToolRecord) {
     let launch = permission::Launch {
         allow: ["Bash", "Monitor"].map(|r| Rule::parse(r).unwrap()).into(),
         ..permission::Launch::default()
@@ -930,8 +1125,8 @@ fn a_task_that_ends_within_its_turn_leaves_the_footer() {
 
 /// Commands and Monitors are named beside each other (exit-dialog-kinds-120x40.json, move-mix; the
 /// plurals chunk-jg1bzv5f.js, `LAn`, read from source).
-/// The completion row loses the count once one of them ended, as one of several tasks does
-/// (bg-mcp-task-tty-120x40.json, two).
+/// The completion row loses the count once the Turn that tells of an end follows it, as with one of
+/// several moved calls (bg-mcp-task-tty-120x40.json, two).
 #[test]
 fn monitors_are_counted_beside_the_shells() {
     for (shells, monitors, said) in [
@@ -962,7 +1157,7 @@ fn monitors_are_counted_beside_the_shells() {
 /// told of its end (bg-monitor-tty-120x40.json, MON_T4).
 #[test]
 fn the_completion_row_leaves_out_a_task_that_ended_within_the_turn() {
-    for (shells, left) in [(0, None), (1, Some(" · 1 monitor still running"))] {
+    for (shells, left) in [(0, None), (1, Some("1 monitor"))] {
         let mut boot = Boot::default();
         let mut calls = background_calls(1);
         calls.truncate(shells);
@@ -973,12 +1168,10 @@ fn the_completion_row_leaves_out_a_task_that_ended_within_the_turn() {
         shell.enter("Start it.");
         shell.wait(|_| record.provider.requests().len() == 2);
         record.end_task(TASK, 0);
-        // The text, its block's end and the message's end: the notification's own Turn is held.
-        for _ in 0..3 {
-            release.send(()).unwrap();
-        }
-        shell.wait(|_| record.provider.requests().len() == 3);
-        assert_eq!(tail(&shell).as_deref(), left);
+        drop(release);
+        // The notification's own Turn follows at once, and its row is the one that counts.
+        shell.wait(|shell| tails(&shell.screen()).len() == 2);
+        assert_eq!(tails(&shell.screen()), [None, left]);
     }
 }
 

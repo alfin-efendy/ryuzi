@@ -22,16 +22,16 @@ use super::{
     ToolResult, ToolSpec, ToolUse, TurnError, TurnRequest,
 };
 use crate::application::chat::elsewhere::{Denial, Elsewhere};
-use crate::application::chat::{AgentTurn, Outgoing, Request};
+use crate::application::chat::{condensing, AgentTurn, Outgoing, Request, USER_INTERRUPT};
 use crate::application::driver::launcher::Transcript;
 use crate::application::retry::Interrupt;
-use crate::domain::action::Content;
+use crate::domain::action::{Content, Outcome};
 use crate::domain::agent::{normalized, tool_name, Agent, Definition, Tools};
-use crate::domain::context::{attribution_reminder, Context};
+use crate::domain::context::{attribution_reminder, rewind_summary, Context};
 use crate::domain::model::ModelRef;
 use crate::domain::permission::{parsed_entry, DeclaredMode, Mode, Policy};
 use crate::domain::release::Picked;
-use crate::domain::session::Entrypoint;
+use crate::domain::session::{ContextAnchor, Entrypoint};
 use crate::domain::teammate;
 use crate::domain::turn::{failure, reminder, Unfinished, Usage};
 use crate::domain::worktree;
@@ -700,6 +700,8 @@ pub struct Runner {
     /// The progress summaries of the background sub-agents, when print mode has them on
     /// ([`Actions::set_progress_summaries`]).
     summaries: Option<Summaries>,
+    /// Whether the history of the teammate these Actions run is summarized before its next Turn.
+    condenses: Option<Condenses>,
     /// This worker's sub-agent where it runs, once [`Actions::isolate_agent`] moved it there.
     ready: Option<Ready>,
     /// What print mode keeps of each sub-agent's run ([`Actions::keep_agents`]).
@@ -1256,7 +1258,9 @@ impl<E: Effects> Actions<E> {
         run_launched(
             self,
             &mut |request| match request {
-                TurnRequest::Isolated(request, agent, _) => send(request, agent, &cancel.interrupt),
+                TurnRequest::Isolated(request, agent, _) => {
+                    send(request, agent, &cancel.of_turn().interrupt)
+                }
                 _ => unreachable!("isolated agent"),
             },
             cancel,
@@ -1359,6 +1363,11 @@ struct Child {
     /// The tool servers the definition of its type names, if any.
     servers: Option<Box<servers::Wanted>>,
 }
+
+/// Whether the history of a teammate, whose last reply reported its size, is summarized before its
+/// next Turn ([`Outgoing::condenses`](crate::application::chat::Outgoing::condenses)).
+pub(in crate::application) type Condenses =
+    Arc<dyn Fn(&AgentTurn, &[Message], ContextAnchor) -> bool + Send + Sync>;
 
 /// Makes what a Client keeps of the run of a sub-agent, for its task, if it keeps anything.
 pub type KeepRun = Arc<dyn Fn(&Background) -> Option<Box<dyn Transcript>> + Send + Sync>;
@@ -1954,6 +1963,19 @@ impl<E: Effects> Actions<E> {
         }
         Ok(())
     }
+
+    /// Gives the main conversation what the list of the type it runs as ([`Actions::run_as`])
+    /// names of the tool servers that are there now: the shell starts them after it.
+    pub(super) fn declare_servers(&mut self) {
+        let main = self.agents.main.as_ref();
+        let Some(Tools::Only(declared)) = main.map(|agent| agent.tools.clone()) else {
+            return;
+        };
+        let shell = self.has_shell();
+        let mut judged = self.judged();
+        judged.agent_tools = None;
+        declare(&mut judged, &declared, shell);
+    }
 }
 
 impl super::Judgement {
@@ -2318,15 +2340,22 @@ fn find_under<'a>(
     }
 }
 
-/// The tools a declared list gives a sub-agent, in declared order and each once: the entries
-/// whose tool name, rule content aside, is one of `inventory`, the tools a sub-agent of this
-/// Session can have.
-fn resolve(declared: &[String], inventory: &[&'static str]) -> Vec<&'static str> {
+/// The tools a declared list gives the conversation `child`, in declared order and each once: of
+/// `inventory`, the tools it can have, those that an entry names, rule content aside, or whose
+/// server it names as a whole (agent-mcp-servers-print.json, session-listed, session-listed-server
+/// and session-listed-star).
+fn resolve(
+    child: &super::Judgement,
+    declared: &[String],
+    inventory: &[&'static str],
+) -> Vec<&'static str> {
     let mut tools = Vec::new();
     for entry in declared {
         let name = tool_name(entry);
-        if let Some(tool) = inventory.iter().find(|tool| **tool == name) {
-            if !tools.contains(tool) {
+        let server = whole_server(name);
+        for tool in inventory {
+            let given = *tool == name || server.is_some() && child.server_of(tool) == server;
+            if given && !tools.contains(tool) {
                 tools.push(*tool);
             }
         }
@@ -2334,17 +2363,51 @@ fn resolve(declared: &[String], inventory: &[&'static str]) -> Vec<&'static str>
     tools
 }
 
+/// The server that the list entry `name` names as a whole, by its name or by its star. A name
+/// that holds `__` is one tool's, so that a server whose name holds it takes the star.
+fn whole_server(name: &str) -> Option<&str> {
+    let rest = name.strip_prefix("mcp__")?;
+    let server = match rest.strip_suffix("__*") {
+        Some(server) => server,
+        None if rest.contains("__") => return None,
+        None => rest,
+    };
+    (!server.is_empty() && !server.contains('*')).then_some(server)
+}
+
+/// Whether the `disallowedTools` entry `denial`, one without rule content, names `tool` of a
+/// `tools` list: by the same name, or by the whole of the server it is of or names (ADR 0094).
+fn denial_names(child: &super::Judgement, denial: &str, tool: &str) -> bool {
+    let server = || {
+        let written = || tool.strip_prefix("mcp__")?.split_once("__");
+        (child.server_of(tool))
+            .or_else(|| whole_server(tool))
+            .or_else(|| written().map(|(server, _)| server))
+    };
+    denial == tool
+        || match whole_server(denial) {
+            Some(denied) => server() == Some(denied),
+            None => ["mcp__*", "mcp__*__*"].contains(&denial) && server().is_some(),
+        }
+}
+
 /// The refusal of `agent`, whose tools list came to nothing for `entries`. One whose tool is in
-/// `pool`, the tools before its denials, was taken by a rule with content.
+/// `pool`, the tools before its denials, was taken by a rule with content, or by a pattern over a
+/// server's tools. One that names a whole server is understood, though the server gives nothing.
 fn zero_tools(agent: &Agent, entries: &[String], pool: &[&str]) -> String {
-    let (unavailable, unrecognized): (Vec<_>, Vec<_>) =
-        entries.iter().map(String::as_str).partition(|entry| {
-            let name = tool_name(entry);
-            name == SPEC.name || agent.disallows(name) && pool.contains(&name)
-        });
+    let entries = entries.iter().map(String::as_str);
+    let (unavailable, left): (Vec<_>, Vec<_>) = entries.partition(|entry| {
+        let name = tool_name(entry);
+        let denied = agent.disallows(name) || name.starts_with("mcp__");
+        name == SPEC.name || denied && pool.contains(&name)
+    });
+    let (empty, unrecognized): (Vec<_>, Vec<_>) = left
+        .into_iter()
+        .partition(|entry| whole_server(tool_name(entry)).is_some());
     let reasons = [
         ("unrecognized", unrecognized),
         ("not available to subagents", unavailable),
+        ("tool servers without a tool here", empty),
     ]
     .into_iter()
     .filter(|(_, entries)| !entries.is_empty())
@@ -2357,16 +2420,27 @@ fn zero_tools(agent: &Agent, entries: &[String], pool: &[&str]) -> String {
     )
 }
 
+/// The names of the tools that `child` has, those behind ToolSearch included.
+fn names(child: &super::Judgement, shell: bool) -> Vec<&'static str> {
+    let (offered, pool) = (child.offered(shell), child.pool());
+    offered.iter().chain(&pool).map(|tool| tool.name).collect()
+}
+
+/// Leaves `child` those of its tools that the `tools` list `declared` of its type names.
+fn declare(child: &mut super::Judgement, declared: &[String], shell: bool) {
+    // A sub-agent's declared Agent resolves to nothing, as before it was offered one (ADR 0066).
+    let child_agent = |name: &&str| *name == SPEC.name && matches!(child.agents, Scope::Child(_));
+    let mut inventory = names(child, shell);
+    inventory.retain(|name| !child_agent(name));
+    child.agent_tools = Some(resolve(child, declared, &inventory));
+}
+
 /// Narrows `child` to the tools the `tools` and `disallowedTools` of `file` leave it. A tools
 /// list that leaves none refuses the launch, naming the entries whose tool no denial without rule
 /// content names (chunk-4zpg8dzx.js `WBt` and `sW`). When there is no such entry, and without a
 /// tools list, the sub-agent runs without tools (ADR 0094).
 fn restrict(child: &mut super::Judgement, file: &Agent, shell: bool) -> Result<(), String> {
-    let tools = |child: &super::Judgement| -> Vec<&'static str> {
-        let (offered, pool) = (child.offered(shell), child.pool());
-        offered.iter().chain(&pool).map(|tool| tool.name).collect()
-    };
-    let pool = tools(child);
+    let pool = names(child, shell);
     for tool in &super::TOOLS {
         if file.disallows(tool.name) && !child.agent_exclusions.contains(&tool.name) {
             child.agent_exclusions.push(tool.name);
@@ -2377,15 +2451,7 @@ fn restrict(child: &mut super::Judgement, file: &Agent, shell: bool) -> Result<(
         Tools::All => return Ok(()),
         Tools::Invalid(text) => return Err(zero_tools(file, std::slice::from_ref(text), &[])),
         Tools::Only(declared) => {
-            // A sub-agent's declared Agent resolves to nothing, as before it was offered one
-            // (ADR 0066).
-            let child_agent =
-                |name: &&str| *name == SPEC.name && matches!(child.agents, Scope::Child(_));
-            let mut inventory = tools(child);
-            // Neither does an entry for a server's tool (ADR 0066), which gives it in the
-            // comparator (agent-mcp-servers-print.json, session-listed).
-            inventory.retain(|name| !child_agent(name) && !name.starts_with("mcp__"));
-            child.agent_tools = Some(resolve(declared, &inventory));
+            declare(child, declared, shell);
             declared
         }
     };
@@ -2395,7 +2461,7 @@ fn restrict(child: &mut super::Judgement, file: &Agent, shell: bool) -> Result<(
             let tool = parsed_entry(entry).0.trim();
             (file.disallowed_tools.iter()).any(|denial| {
                 let (name, content) = parsed_entry(denial);
-                content.is_none() && name.trim() == tool
+                content.is_none() && denial_names(child, name.trim(), tool)
             })
         };
         let kept = declared.iter().filter(|entry| !named(entry));
@@ -2813,6 +2879,12 @@ fn prepare<E: Effects>(
     }
     let mut child = actions.judged().clone();
     child.agents = Scope::Child(Vec::new());
+    // What a definition leaves the conversation that starts it is that conversation's alone
+    // (agent-mcp-servers-print.json, session-main-listed and session-nested-disallowed). The
+    // person's rules and `--disallowedTools` are in the policy, which it keeps.
+    child.agent_tools = None;
+    child.agent_exclusions.clear();
+    child.server_exclusions.clear();
     // A sub-agent loads for itself what the conversation that starts it has loaded
     // (agent-mcp-servers-print.json, session-loaded), SendMessage too
     // (list-agents-and-send-message-120x40.json, expected.requests.tools).
@@ -3682,6 +3754,16 @@ pub(super) struct Owner {
 
 type Ask<'a> = dyn FnMut(&ToolUse, super::Inquiry<'_>) -> Answer + 'a;
 
+/// Whether `message` holds the result of a call that did not run.
+fn was_refused(message: &Message) -> bool {
+    let Message::UserBlocks(blocks) = message else {
+        return false;
+    };
+    blocks.iter().any(
+        |block| matches!(block, Content::ToolResult(result) if result.outcome == Outcome::NotRun),
+    )
+}
+
 /// Runs `child`, which the Agent call `call` started, to its end through the Turn loop, on the
 /// Actions with the child's judgement in the place of the main conversation's, and counts how it
 /// ended. `apart` says that it runs on its own worker. Within a call of the shell's main
@@ -3788,6 +3870,14 @@ fn drive<E: Effects>(
         (None, None) => child.opening.clone(),
     };
     let team = actions.agents.team.clone();
+    // What each Turn of a teammate starts with, for its view alone: a Client that cannot keep it
+    // says so at the Turn's next message.
+    if let (Some(_), Some(prompt)) = (&child.mate, messages.last()) {
+        let _ = record(prompt, None);
+    }
+    let kept = child.resumed.as_ref().map(|resumed| &resumed.condensed);
+    let mut condensed = kept.cloned().unwrap_or_default();
+    let mut context = condensed.restored(&child.context);
     // The conversation as last sent: what a run without a last reply is kept as, and the history
     // a teammate's failed Turn leaves. A teammate starts each Turn with none.
     let mut sent = Vec::new();
@@ -3799,12 +3889,49 @@ fn drive<E: Effects>(
         || (structured.as_ref()).is_some_and(|structured| structured.outcome().is_some());
     let mut refused = 0;
     let result = loop {
-        if let (Some(_), Some(prompt)) = (&child.mate, messages.last()) {
-            // What each Turn starts with, for the teammate's view alone: a Client that cannot
-            // keep it says so at the Turn's next message.
-            let _ = record(prompt, None);
+        // Before its first Turn too, when it was started again (team-interrupt-120x40.json,
+        // t-compact and t-compact-again).
+        if let Some(prompt) = child.mate.as_ref().and_then(|_| messages.pop()) {
+            let condenses = actions.agents.condenses.as_ref();
+            let condenses = condenses.filter(|_| !messages.is_empty());
+            if condenses.is_some_and(|is_due| is_due(&child.turn, &messages, condensed.reported)) {
+                // It rests until the summary has come (t-compact-view and t-compact-escape).
+                team.rests(&child.turn.id);
+                let request = condensing(Request {
+                    model: String::new(),
+                    messages: messages.clone(),
+                    tools: judged(&inventory).offered(shell),
+                    context: context.clone(),
+                });
+                match send(TurnRequest::Isolated(request, Some(&child.turn), apart)) {
+                    Ok(reply) => {
+                        if let Some(summary) = rewind_summary(&reply.text, None, &messages) {
+                            condensed.reported = ContextAnchor::default();
+                            condensed.skills.collect_loads(&messages);
+                            context = condensed.restored(&child.context);
+                            messages = vec![Message::Summary(summary)];
+                            judged(&inventory).discovery.compact();
+                            actions.compact_reads();
+                            let _ = record(&messages[0], None);
+                            let _ = record(&prompt, None);
+                        }
+                    }
+                    Err(_) if cancel.of_turn().is_cancelled() => {}
+                    // It cannot go on (t-compact-fail). A message starts it again, with the one
+                    // that was not answered.
+                    Err(error) => {
+                        team.fails(&child.turn.id, &failure::reason_in(&error, true));
+                        messages.push(prompt);
+                        break Err(TurnError::Interrupted);
+                    }
+                }
+                team.works(&child.turn.id);
+            }
+            messages.push(prompt);
         }
         let listed = denials.len();
+        // A teammate's Turn is stopped by a handle of its own ([`Team::interrupt`]).
+        let turn_cancel = &cancel.of_turn();
         let result = run_with_hooks(
             actions,
             &messages,
@@ -3835,12 +3962,7 @@ fn drive<E: Effects>(
                             None => inventory.offered(shell),
                         };
                         inventory.agents = Scope::Child(tools.iter().map(|t| t.name).collect());
-                        (
-                            wire.to_vec(),
-                            tools,
-                            child.context.clone(),
-                            Some(&child.turn),
-                        )
+                        (wire.to_vec(), tools, context.clone(), Some(&child.turn))
                     }
                     TurnRequest::WebFetch(prompt) => (
                         vec![Message::User(prompt.into())],
@@ -3874,6 +3996,9 @@ fn drive<E: Effects>(
                     _ => error,
                 })?;
                 last = reply.usage.clone();
+                if conversation {
+                    condensed.reported.observe(reply.usage.context());
+                }
                 let requested = reply.content.iter().filter_map(|content| match content {
                     Content::ToolUse(tool) if conversation && print => Some(tool),
                     _ => None,
@@ -3912,7 +4037,7 @@ fn drive<E: Effects>(
                 }
                 _ => {}
             },
-            cancel,
+            turn_cancel,
             record,
             before,
             &mut refused,
@@ -3929,7 +4054,7 @@ fn drive<E: Effects>(
                 // Nor does one the output limit cut short, after its follow-up too; text alone is
                 // its result, told as cut (ADR 0039). One that owes a structured output is
                 // reminded of it below.
-                let stopped = turn.stopped || cancel.is_cancelled();
+                let stopped = turn.stopped || turn_cancel.is_cancelled();
                 if stopped || structured.is_some() || !turn.reply.at_limit() {
                     return Ok(turn);
                 }
@@ -3952,11 +4077,13 @@ fn drive<E: Effects>(
         // this conversation (team-in-process-120x40.json, t-life). A failed request ends the
         // Turn alone, whose calls and results stay (chunk-azkw7jhh.js, `dt`).
         if child.mate.is_some() {
+            let interrupted = turn_cancel.is_cancelled() && !cancel.is_cancelled();
             let wrote = match &result {
                 Err(_) => team::written_last(sent.get(messages.len()..).unwrap_or_default()),
                 Ok(_) => String::new(),
             };
             let outcome = match &result {
+                _ if interrupted => Ok(""),
                 Ok(turn) if !cancel.is_cancelled() => Ok(turn.reply.text.as_str()),
                 Err(TurnError::Failed(reason) | TurnError::Invalid(reason)) => {
                     let wrote = &wrote;
@@ -3964,17 +4091,33 @@ fn drive<E: Effects>(
                 }
                 _ => break result,
             };
-            team.turn_ended(&child.turn.id, outcome);
+            let line = Message::User(USER_INTERRUPT.into());
+            if interrupted {
+                // As a Turn's own record, for the teammate's view, before the teammate rests.
+                let _ = record(&line, None);
+                team.turn_interrupted(&child.turn.id);
+            } else {
+                team.turn_ended(&child.turn.id, outcome);
+            }
+            // The result of a call it stopped says so already (team-interrupt-120x40.json,
+            // t-escape-tool).
+            let refused_call = (result.as_ref())
+                .is_ok_and(|turn| turn.stopped && turn.messages.last().is_some_and(was_refused));
             let sent = std::mem::take(&mut sent);
             match result {
                 Ok(turn) => messages.extend(turn.messages),
                 Err(_) if sent.is_empty() => {}
                 Err(_) => messages = sent,
             }
+            if interrupted && !refused_call {
+                messages.push(line);
+            }
             let Some(prompt) = team.wait(&child.turn.id, cancel) else {
                 break Err(TurnError::Interrupted);
             };
-            messages.push(Message::User(prompt));
+            let prompt = Message::User(prompt);
+            let _ = record(&prompt, None);
+            messages.push(prompt);
             refused = 0;
             continue;
         }
@@ -4083,6 +4226,7 @@ fn drive<E: Effects>(
             reads: own_reads,
             calls,
             tap: watched,
+            condensed,
         });
     }
     // A resumed run is not counted again (agent-resume-print.json, subagentStats).
@@ -4125,7 +4269,7 @@ fn spawn<E: Effects>(
     );
     child.turn.id.clone_from(&id);
     judged(&child.judgement).teammate = Some(name.clone());
-    let cancel = Cancel::default();
+    let cancel = Cancel::for_teammate();
     child.mate = Some(cancel.clone());
     // It goes on by its mail and, once it left the team, by [`Actions::rejoining`].
     child.resumable = false;

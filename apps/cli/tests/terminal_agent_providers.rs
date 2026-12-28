@@ -733,6 +733,79 @@ fn a_workflow_asks_nothing_after_the_logout() {
     assert!(!got.contains("The user chose not to send"), "{got}");
 }
 
+/// What a run left whose conversation `empties` emptied while a workflow was between its two agents,
+/// the second of which gets the first one's answer. `/model` then named OpenAI, `answer` was pressed,
+/// and a prompt followed.
+fn emptied_beside_a_workflow(empties: &[Step], answer: &str) -> Left {
+    let script = "export const meta = { name: 'two', description: 'Two reviewers' };\n\
+                  const one = await agent('EARLIER_ONE');\n\
+                  await new Promise((done) => setTimeout(done, 15000));\n\
+                  return await agent('EARLIER_TWO after ' + one);\n";
+    let mut run = Run::new();
+    run.calls("toolu_wf", "Workflow", json!({"script": script}));
+    run.says("WORKFLOW_LAUNCHED");
+    run.launch(&[], &[], |_| {
+        let mut steps = vec![wait_for_within("launched", "WORKFLOW_LAUNCHED", 60_000)];
+        steps.extend(empties.iter().cloned());
+        steps.extend([
+            sleep("emptied", 1_000),
+            text("type-model", "/model openai::gpt-mock"),
+            sleep("typed-model", 300),
+            keys("model", &["Enter"]),
+            sleep("asked", 1_000),
+            keys("answer", &[answer]),
+            sleep("answered", 500),
+            text("type-next", "NEXT_PROMPT"),
+            sleep("typed-next", 300),
+            keys("next", &["Enter"]),
+            wait_for_within(
+                "ended",
+                "Dynamic workflow \"Two reviewers\" completed",
+                60_000,
+            ),
+            sleep("told", 2_000),
+        ]);
+        asked(steps)
+    })
+}
+
+/// A workflow that goes on after the conversation was emptied takes its later agents, which can
+/// carry earlier answers, and its result to another Provider only by the yes that `/model` asks
+/// for: with a no it all stays on the first one.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_workflow_from_before_goes_elsewhere_by_a_yes_alone() {
+    let clear = [
+        text("type-clear", "/clear"),
+        sleep("typed-clear", 300),
+        keys("clear", &["Enter"]),
+    ];
+    let rewind = [
+        text("type-rewind", "/rewind"),
+        sleep("typed-rewind", 300),
+        keys("rewind", &["Enter"]),
+        sleep("points", 500),
+        keys("oldest", &["Home", "Enter"]),
+        sleep("choices", 500),
+        keys("restore", &["Enter"]),
+        sleep("restored", 500),
+        keys("emptied-draft", &["Ctrl+U"]),
+    ];
+    for empties in [&clear[..], &rewind[..]] {
+        for (answer, yes) in [("Esc", false), ("Enter", true)] {
+            let left = emptied_beside_a_workflow(empties, answer);
+            let sent = left.sent_elsewhere();
+            let sent = |words: &str| sent.iter().any(|body| body.to_string().contains(words));
+            let second = "EARLIER_TWO after NOTED";
+            assert_eq!(sent(second), yes, "{answer}");
+            assert_eq!(left.first_got().contains(second), !yes, "{answer}");
+            assert_eq!(sent("Two reviewers"), yes, "{answer}");
+            assert_eq!(sent("NEXT_PROMPT"), yes, "{answer}");
+            left.assert_shows("asked", "Switch model?");
+        }
+    }
+}
+
 /// What a run left whose reviewer waited to be sent again after a 429 while `end` was typed, which
 /// answers with `over`: OpenAI got the one request before it and none in the time after, in which
 /// the wait would have been over.

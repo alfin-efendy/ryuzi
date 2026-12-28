@@ -35,7 +35,10 @@ pub const USER_INTERRUPT: &str = "[Request interrupted by user]\n";
 /// The automatic compaction switches loaded by the settings adapter.
 #[derive(Default)]
 pub struct AutoCompact {
+    /// The person turned automatic compaction off, by a setting or a variable.
     pub disabled: bool,
+    /// A variable turned every compaction off.
+    pub never: bool,
     pub window: Option<u64>,
     pub setting_window: Option<u64>,
     pub max_context: Option<u64>,
@@ -44,9 +47,11 @@ pub struct AutoCompact {
 
 impl AutoCompact {
     fn reached(&self, limits: ModelLimits, tokens: u64) -> bool {
-        if self.disabled {
-            return false;
-        }
+        !self.disabled && self.past(limits, tokens)
+    }
+
+    /// Whether `tokens` are at the size a conversation is summarized at, whatever is turned off.
+    fn past(&self, limits: ModelLimits, tokens: u64) -> bool {
         let preferred = self.setting_window.filter(|window| *window >= 100_000);
         let configured = self.window.or(preferred);
         let Some(window) = configured.or(limits.context_window) else {
@@ -243,6 +248,18 @@ fn summary_prompt(scope: &str, instructions: &str) -> String {
     }
     prompt.push_str("\nReturn a concise <summary>...</summary> section.");
     prompt
+}
+
+/// `request` as the one that asks for the summary of its messages.
+pub(super) fn condensing(mut request: Request) -> Request {
+    request.messages.push(Message::User(summary_prompt(
+        "Condense the conversation for the next turn.",
+        "",
+    )));
+    let context = Arc::make_mut(&mut request.context);
+    context.compacting = true;
+    context.compaction_attempts = 8;
+    request
 }
 
 /// One atomic prompt for the replacement. Escape includes a marker, the
@@ -1770,16 +1787,10 @@ impl Outgoing {
         let mut request = self.request.clone();
         request.model = model.to_owned();
         request.messages = messages.to_vec();
-        request.messages.push(Message::User(summary_prompt(
-            "Condense the conversation for the next turn.",
-            "",
-        )));
         if let Some(inventory) = &self.inventory {
             request.tools = inventory.offered(model);
         }
-        let context = Arc::make_mut(&mut request.context);
-        context.compacting = true;
-        context.compaction_attempts = 8;
+        let mut request = condensing(request);
         compacting();
         Some(
             heartbeat(COMPACTING_STATUS_EVERY, &compacting, || {
@@ -1796,6 +1807,28 @@ impl Outgoing {
                 (summary, reply)
             }),
         )
+    }
+
+    /// Whether the history `messages` of the teammate `agent`, whose last reply `reported` its
+    /// size, is summarized before its next Turn, on the route that serves it. The rule is the main
+    /// conversation's, but for what turns only the automatic compaction off, which does not reach a
+    /// teammate, and for how few replies are enough (fixtures/background/
+    /// team-interrupt-120x40.json, t-compact, t-compact-off, t-compact-setting and
+    /// t-compact-disabled).
+    pub(super) fn condenses(
+        &self,
+        settings: &AutoCompact,
+        agent: &AgentTurn,
+        messages: &[Message],
+        reported: ContextAnchor,
+    ) -> bool {
+        let Some((via, _)) = self.serving(agent).filter(|_| !settings.never) else {
+            return false;
+        };
+        let model = self.agent_route(agent).model.id;
+        let limits =
+            (via.provider).compaction_limits(&model, &via.credential, settings.max_context);
+        settings.past(limits, context_size(messages, reported, 0))
     }
 
     /// A persisted boundary makes deferred tool discovery start afresh.
@@ -2193,6 +2226,8 @@ pub struct Chat {
     /// The Session's sub-agents on other Providers; another Session starts with none.
     elsewhere: Elsewhere,
     accounts: Accounts,
+    /// [`Chat::expect_reports`].
+    reports: bool,
 }
 
 impl Chat {
@@ -2217,7 +2252,25 @@ impl Chat {
             context: Arc::default(),
             removed_images: RemovedImages::default(),
             elsewhere: Elsewhere::default(),
+            reports: false,
         }
+    }
+
+    /// Whether what works for the Session has something to report yet
+    /// ([`tools::Actions::awaits_reports`]). It goes where the conversation goes, so with
+    /// `reports` an empty Session changes its Provider by consent alone, as one with history does
+    /// (ADR 0100). A Client that can ask says so before each [`Chat::choose`],
+    /// [`Chat::select_combo`] and login.
+    pub fn expect_reports(&mut self, reports: bool) {
+        self.reports = reports;
+    }
+
+    /// [`Chat::expect_reports`], or a note of the conversation waits for the next prompt: what the
+    /// person stopped, or the lines of a file that a rewind wrote back. A folder that the person
+    /// added is none.
+    fn has_reports(&self) -> bool {
+        let mut notes = self.session.notes().iter();
+        self.reports || notes.any(|note| !tools::tells_of_directories(note))
     }
 
     /// A Provider-owned helper override already resolved by the launch adapter (ADR 0042).
@@ -2574,11 +2627,11 @@ impl Chat {
                 name: name.clone(),
                 reason,
             })?;
-        let login = self.session.login(
-            provider,
-            catalog.models.as_deref(),
-            catalog.default.as_deref(),
-        );
+        // What earlier work still reports needs consent before a Provider gets it: no Default Model.
+        let default = catalog.default.as_deref().filter(|_| !self.has_reports());
+        let login = self
+            .session
+            .login(provider, catalog.models.as_deref(), default);
         self.subscriptions.retain(|(id, _)| id != provider);
         if credential.authorization.is_some() {
             self.subscriptions
@@ -2996,7 +3049,12 @@ impl Chat {
     /// An explicit selection from the shell, which can ask for consent.
     pub fn choose(&mut self, selected: &str) -> Result<Choice, Unresolved> {
         let model = self.resolve(selected)?;
-        let choice = self.session.choose_recipient(model, self.combo.is_some());
+        // With history a note adds nothing to ask about: it goes with the same next prompt.
+        let reports = match self.session.is_empty() {
+            true => self.has_reports(),
+            false => self.reports,
+        };
+        let choice = (self.session).choose_recipient(model, self.combo.is_some(), reports);
         if matches!(choice, Choice::Selected(_)) {
             self.combo = None;
         }

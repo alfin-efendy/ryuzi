@@ -117,9 +117,11 @@ impl Conversation {
     /// Whether the open dialog must not take the answer `input`, read at `at`, because a key
     /// typed in one go with it went past the dialog. The same answer counts after a pause, and a
     /// held key makes none. A digit may belong to a text that is typed on, but not one that is
-    /// given again: a person who insists is answered as with Enter.
+    /// given again: a person who insists is answered as with Enter. A context typed into the field
+    /// of /rewind shows where the focus is, so the Enter after it is not held.
     pub fn holds_back(&mut self, input: &Input, at: Instant) -> bool {
-        let held = self.in_one_go(at) && self.approves(input);
+        let filled = matches!(&self.panel, Some(Panel::Rewind(picker)) if picker.filled());
+        let held = self.in_one_go(at) && self.approves(input) && !filled;
         if held && (*input == Input::Key(Key::Enter) || self.held_back.as_ref() == Some(input)) {
             self.one_go = self.one_go.max(Some(at + self.read_late + REPEAT));
         } else if held {

@@ -17,13 +17,14 @@ use crate::domain::session::Message;
 use crate::domain::turn::{Reply, TurnError};
 use std::sync::{mpsc, Arc, Mutex};
 
+mod interrupt;
 mod lifecycle;
 mod shutdown;
 
 /// A team with one teammate `alpha`, in its first Turn, and the handle that stops it.
 fn team() -> (Team, Cancel) {
     let team = Team::default();
-    let cancel = Cancel::default();
+    let cancel = Cancel::for_teammate();
     let joining = Joining {
         name: "alpha".into(),
         id: "aalpha-0123456789abcdef".into(),
@@ -48,6 +49,27 @@ fn notices(mail: &str) -> Vec<Value> {
             serde_json::from_str(body.split_once("\n</teammate-message>")?.0).ok()
         })
         .collect()
+}
+
+/// A teammate has something to report from the message it takes up until the lead is told of the
+/// end, also while it rests for the summary of its history.
+#[test]
+fn a_teammate_that_rests_for_its_summary_still_reports() {
+    let (team, _) = team();
+    assert!(team.reports());
+    team.turn_ended(ID, Ok("ALPHA-ONE"));
+    assert!(team.reports(), "the notice waits");
+    team.take_mail().expect("the notice");
+    assert!(!team.reports());
+    assert!(team.type_to(ID, "TYPED".into()));
+    assert_eq!(team.next(ID), Next::Prompt("TYPED".into()));
+    team.rests(ID);
+    assert!(team.reports(), "it has its prompt");
+    team.works(ID);
+    assert!(team.reports());
+    team.turn_ended(ID, Ok("ALPHA-TWO"));
+    team.take_mail().expect("the notice");
+    assert!(!team.reports());
 }
 
 #[test]

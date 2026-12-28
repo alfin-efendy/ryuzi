@@ -53,6 +53,50 @@ fn an_empty_session_switches_provider_without_consent() {
     assert_eq!(session.pending(), None);
 }
 
+/// The Model the person said yes to replaces the launch's configured one: a later login to that
+/// one's Provider does not make it the Session's again.
+#[test]
+fn a_consent_ends_the_configured_model() {
+    let mut session = Session::default();
+    session.configure(unconnected("openai-default", &["openai"]), true);
+    session.restore(vec![Message::User("First prompt.".into())]);
+    let chosen = model("anthropic", "anthropic-default");
+    let asked = session.choose(chosen.clone());
+    assert!(matches!(asked, Choice::Confirm(_)), "{asked:?}");
+    assert_eq!(session.confirm(), Some(chosen.clone()));
+    assert_eq!(session.login("openai", None, None), Login::Kept);
+    assert_eq!(session.active(), Some(&chosen));
+}
+
+/// What earlier work still reports counts as content of an empty Session: another Provider, and
+/// none active yet, gets it by consent alone. Another Model of the same Provider needs none.
+#[test]
+fn an_empty_session_whose_agents_report_waits_for_consent() {
+    let mut session = Session::default();
+    let first = model("anthropic", "first");
+    let consent = |target: &ModelRef| {
+        Choice::Confirm(Consent {
+            target: target.clone(),
+            messages: 0,
+            reports: true,
+        })
+    };
+    let chosen = session.choose_recipient(first.clone(), false, true);
+    assert_eq!(chosen, consent(&first));
+    assert_eq!(session.active(), None);
+    assert_eq!(session.confirm(), Some(first));
+    let same = model("anthropic", "second");
+    let chosen = session.choose_recipient(same.clone(), false, true);
+    assert_eq!(chosen, Choice::Selected(same.clone()));
+    let other = model("openai", "openai-default");
+    let chosen = session.choose_recipient(other.clone(), false, true);
+    assert_eq!(chosen, consent(&other));
+    session.cancel();
+    assert_eq!(session.active(), Some(&same));
+    let chosen = session.choose_recipient(other.clone(), false, false);
+    assert_eq!(chosen, Choice::Selected(other));
+}
+
 #[test]
 fn a_same_provider_change_needs_no_consent_even_with_history() {
     let first = model("anthropic", "anthropic-default");
@@ -75,6 +119,7 @@ fn another_provider_with_history_waits_for_consent_and_cancel_keeps_the_selectio
         Choice::Confirm(Consent {
             target: target.clone(),
             messages: 2,
+            reports: false,
         })
     );
     // Pending: the previous selection stays and still receives requests.
@@ -172,6 +217,7 @@ fn lost_access_unsets_the_model_keeps_history_and_a_later_login_adds_access_only
         Choice::Confirm(Consent {
             target,
             messages: 2,
+            reports: false,
         })
     );
     assert!(session.cancel().is_some());
@@ -220,6 +266,7 @@ fn a_running_first_turn_is_content_so_another_provider_waits_for_its_end() {
         Choice::Confirm(Consent {
             target,
             messages: 2,
+            reports: false,
         })
     );
 }
@@ -281,6 +328,7 @@ fn a_consent_given_after_the_history_changed_selects_nothing() {
         Choice::Confirm(Consent {
             target: target.clone(),
             messages: 4,
+            reports: false,
         })
     );
     assert_eq!(session.confirm(), Some(target));
@@ -490,6 +538,7 @@ fn a_headless_reopen_keeps_the_provider_the_history_last_went_to() {
         Err(Consent {
             target: openai.clone(),
             messages: 2,
+            reports: false,
         })
     );
     assert!(session.is_empty(), "the refused history was restored");

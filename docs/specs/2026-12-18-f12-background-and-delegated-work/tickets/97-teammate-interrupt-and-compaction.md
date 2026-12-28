@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/97
 type: story
 title: "Interrupt a teammate's Turn and compact its history"
-status: ready-for-agent
+status: done
 blocked_by: [96]
 covers: [R62]
 areas: [teammate-turns]
@@ -34,11 +34,11 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference is recorded: the keys in the view of a teammate while its Turn runs and while it waits between two tries of a request, what the lead is told, the next message to it, and a teammate whose history passes the limit between two Turns. Verify: a new recording `team-interrupt-120x40.json` in `tests/fixtures/background/`. A case the harness cannot reach is named in `coverage`.
-- [ ] AC2 The recorded key stops the Turn of the viewed teammate alone. It stays in the team and takes the next message with its history. Verify: a test in `apps/cli/tests/terminal_teams.rs`.
-- [ ] AC3 A message to a teammate that waits between two tries of a request ends the wait as recorded. Verify: an engine test on a controlled clock.
-- [ ] AC4 A teammate's history is compacted between its Turns on the rule of the main conversation, and its next request holds the summary. Verify: an engine test with a small window.
-- [ ] AC5 The ledger row of R62 names the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [x] AC1 The reference is recorded: the keys in the view of a teammate while its Turn runs and while it waits between two tries of a request, what the lead is told, the next message to it, and a teammate whose history passes the limit between two Turns. Verify: a new recording `team-interrupt-120x40.json` in `tests/fixtures/background/`. A case the harness cannot reach is named in `coverage`.
+- [x] AC2 The recorded key stops the Turn of the viewed teammate alone. It stays in the team and takes the next message with its history. Verify: a test in `apps/cli/tests/terminal_teams.rs`.
+- [x] AC3 A message to a teammate that waits between two tries of a request ends the wait as recorded. Verify: an engine test on a controlled clock.
+- [x] AC4 A teammate's history is compacted between its Turns on the rule of the main conversation, and its next request holds the summary. Verify: an engine test with a small window.
+- [x] AC5 The ledger row of R62 names the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
 

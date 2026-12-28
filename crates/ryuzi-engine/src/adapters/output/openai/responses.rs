@@ -206,7 +206,7 @@ fn send_turn(
                 follow_up,
                 sinks,
                 interrupt,
-                |due| interrupt.sleep_until(due),
+                |due, woken| interrupt.sleep_between_tries(due, woken),
             )
         };
         let mut result = attempt(renewed.as_ref(), sinks);
@@ -257,7 +257,7 @@ fn attempts(
     follow_up: Option<&str>,
     sinks: &mut Sinks<'_>,
     interrupt: &Interrupt,
-    wait: impl FnMut(Instant) -> bool,
+    wait: impl FnMut(Instant, u64) -> bool,
 ) -> Result<Reply, TurnError> {
     let sinks = RefCell::new(sinks);
     let mut first = true;

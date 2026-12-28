@@ -310,6 +310,8 @@ pub enum Call<'a> {
     Mcp {
         name: &'a str,
         server: McpServer<'a>,
+        /// Whether the server says that the tool only reads. It counts in plan mode alone.
+        read_only: bool,
     },
 }
 

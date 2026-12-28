@@ -2724,12 +2724,12 @@ pub(in super::super) const MOVE_HINT: &str = "     (ctrl+b to run in background)
 /// The same in the detailed transcript, where Ctrl+B turns a page
 /// (fixtures/terminal/thinking-with-calls-120x40.json, main-worded-detail).
 pub(in super::super) const MOVE_CHORD_HINT: &str = "     (ctrl+x ctrl+b to run in background)";
-pub(super) const STILL_RUNNING: &str = " · 1 shell still running";
-pub(super) const MONITOR_RUNNING: &str = " · 1 monitor still running";
+/// How a finished Turn's completion row starts.
+pub(super) const WORKED: &str = "✻ Worked for ";
 
 /// A finished Turn's completion row: how long it ran and the local time it finished.
 pub(super) fn worked_row(elapsed: Duration, clock: &str) -> String {
-    format!("✻ Worked for {} · done {clock}", duration(elapsed))
+    format!("{WORKED}{} · done {clock}", duration(elapsed))
 }
 
 /// The rows under a ListAgents or SendMessage call named `tool` that ran (`Some(true)`) or was

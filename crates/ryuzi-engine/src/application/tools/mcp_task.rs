@@ -1347,6 +1347,7 @@ mod tests {
                 title: None,
                 description: None,
                 input_schema: json!({"type":"object"}),
+                read_only: false,
             }],
         };
         let fake = Slow {

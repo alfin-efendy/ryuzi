@@ -124,6 +124,9 @@ pub struct Tool {
     pub title: Option<String>,
     pub description: Option<String>,
     pub input_schema: Value,
+    /// Whether the server says that the tool only reads (`annotations.readOnlyHint`). It is the
+    /// server's own claim, which counts in plan mode alone.
+    pub read_only: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -203,6 +206,17 @@ impl Client {
         })
     }
 
+    /// Whether the server of the tool `name` says that it only reads, by the last list taken up.
+    fn only_reads(&self, name: &str) -> bool {
+        self.settle();
+        let client = self.lock();
+        let servers = client.as_ref().map_or(&[][..], |client| client.servers());
+        servers.iter().any(|server| {
+            let mut reading = server.tools.iter().filter(|tool| tool.read_only);
+            reading.any(|tool| server.full_name(tool) == name)
+        })
+    }
+
     /// What its connected servers say of their tools, for the Model, each with the server's name.
     pub(super) fn guidance(&self) -> Vec<(String, String)> {
         let client = self.lock();
@@ -235,6 +249,7 @@ fn sign_in_tools() -> [Tool; 2] {
             title: None,
             description: Some("Begin signing in to this MCP server and obtain the authorization address.".into()),
             input_schema: json!({"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{},"additionalProperties":false}),
+            read_only: false,
         },
         Tool {
             name: "complete_authentication".into(),
@@ -243,6 +258,7 @@ fn sign_in_tools() -> [Tool; 2] {
             input_schema: json!({"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object","properties":{
                 "callback_url":{"description":"The full callback URL from the browser address bar after authorizing, e.g. http://localhost:<port>/callback?code=...&state=...","type":"string"}
             },"required":["callback_url"],"additionalProperties":false}),
+            read_only: false,
         },
     ]
 }
@@ -620,6 +636,7 @@ impl<E: Effects> Actions<E> {
             judged.mcp_instructions = instructions.join("\n\n");
         }
         self.mcp = Clients::of_session(client);
+        self.declare_servers();
     }
 
     /// Takes up the tools that list changes added since this conversation last did, and returns
@@ -641,6 +658,19 @@ impl<E: Effects> Actions<E> {
             return None;
         }
         judged.add_mcp_tools(specs, model)
+    }
+
+    /// Whether the server of the tool `name` says that it only reads. A tool without the hint
+    /// counts as one that writes.
+    pub(super) fn only_reads(&self, name: &str) -> bool {
+        let number = {
+            let judged = self.judged();
+            let mut tools = judged.mcp_tools.iter();
+            let tool = tools.find(|tool| tool.spec.name == name);
+            tool.map(|tool| tool.client)
+        };
+        let client = number.and_then(|number| self.mcp.get(number));
+        client.is_some_and(|client| client.only_reads(name))
     }
 
     /// What the Session's client gives by `read`, the default without one.

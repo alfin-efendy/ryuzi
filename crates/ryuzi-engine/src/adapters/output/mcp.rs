@@ -1199,7 +1199,8 @@ impl Client {
 
     /// Takes up `server`'s tools listed again after a list change, through the checks of its
     /// first list ([`admit`]), and returns the full names it adds. A tool already offered keeps
-    /// its first definition, and one that is no longer listed stays offered: a call of it goes to
+    /// its first definition, but one listed without the hint that it only reads loses the hint, so
+    /// that plan mode asks again. One that is no longer listed stays offered: a call of it goes to
     /// the server, which answers it. Neither case is recorded
     /// (fixtures/protocols/mcp-http-sse-response-and-list-changed-print.json coverage); this keeps
     /// the list Ryuzi has.
@@ -1212,6 +1213,11 @@ impl Client {
         let Some(server) = self.servers.iter_mut().find(|s| s.name == server) else {
             return Vec::new();
         };
+        let writes = tools.iter().filter(|tool| !tool.read_only);
+        let writes: BTreeSet<&str> = writes.map(|tool| tool.name.as_str()).collect();
+        for held in &mut server.tools {
+            held.read_only &= !writes.contains(held.name.as_str());
+        }
         let known: BTreeSet<&str> = server.tools.iter().map(|t| t.name.as_str()).collect();
         let room = TOOL_LIMIT.saturating_sub(server.tools.len());
         let new = tools
@@ -2709,6 +2715,7 @@ impl<T: Exchange> Protocol<T> {
                 title: tool["title"].as_str().map(str::to_owned),
                 description: tool["description"].as_str().map(str::to_owned),
                 input_schema: tool["inputSchema"].clone(),
+                read_only: tool["annotations"]["readOnlyHint"] == true,
             }));
             let next = result["nextCursor"].as_str();
             let limit = if page.len() > remaining || (tools.len() == TOOLS && next.is_some()) {
@@ -3722,6 +3729,7 @@ mod tests {
             title: None,
             description: Some(description.into()),
             input_schema: json!({"type":"object"}),
+            read_only: false,
         };
         let long = "x".repeat(500_000);
         let listed = |extra: &str| {
@@ -3779,6 +3787,46 @@ mod tests {
         assert!(start.is_empty());
     }
 
+    /// A list after a change takes back that a tool only reads, and does not say it anew of one
+    /// that was admitted without it.
+    #[test]
+    fn a_relisted_tool_can_only_lose_its_read_only_hint() {
+        let tool = |name: &str, read_only| Tool {
+            name: name.into(),
+            title: None,
+            description: None,
+            input_schema: json!({"type":"object"}),
+            read_only,
+        };
+        let mut server = Server {
+            name: "probe".into(),
+            source: "dynamic",
+            display_name: Some("probe".into()),
+            instructions: None,
+            tools: Vec::new(),
+        };
+        let mut owners = Owners::new();
+        let names = ["kept", "taken-back", "unlisted", "new"];
+        let first = names.map(|name| tool(name, name != "new")).to_vec();
+        admit(&mut server, first, &mut owners, &mut Vec::new(), true);
+        let mut client = Client {
+            servers: vec![server],
+            needs_auth: Vec::new(),
+            peers: BTreeMap::new(),
+            refused: BTreeMap::new(),
+            owners,
+            added: Vec::new(),
+        };
+        let again = vec![
+            tool("kept", true),
+            tool("taken-back", false),
+            tool("new", true),
+        ];
+        assert!(client.relist("probe", again).is_empty());
+        let reads = client.servers[0].tools.iter().map(|tool| tool.read_only);
+        assert_eq!(reads.collect::<Vec<_>>(), [true, false, true, false]);
+    }
+
     /// Over a Session a server holds at most the start-up cap of tools: a list after a change of
     /// 10,001 fresh names on top of the start-up list stops there, and a later one adds nothing.
     /// A held name keeps the description and schema it was admitted with.
@@ -3789,6 +3837,7 @@ mod tests {
             title: None,
             description: Some(description.into()),
             input_schema: json!({"type":"object"}),
+            read_only: false,
         };
         let mut server = Server {
             name: "probe".into(),
@@ -3932,6 +3981,7 @@ mod tests {
             title: None,
             description: None,
             input_schema: json!({}),
+            read_only: false,
         }]);
         let cancel = Cancel::default();
         cancel.cancel();

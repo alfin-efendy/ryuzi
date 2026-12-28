@@ -194,14 +194,19 @@ fn recorded(case: &Value, label: &str) -> Vec<(usize, String)> {
 
 /// The shell's screen with `count` turns of a Provider and the server `peer` in `mode`, over
 /// stdio but in mode `http`, the shell moving after 100 ms.
-struct Moving<'a> {
-    shell: Shell<'a>,
-    record: ToolRecord,
-    dir: Scratch,
+pub(super) struct Moving<'a> {
+    pub(super) shell: Shell<'a>,
+    pub(super) record: ToolRecord,
+    pub(super) dir: Scratch,
     _shutdown: mcp::Shutdown,
 }
 
-fn moving<'a>(boot: &'a mut Boot, name: &str, mode: &str, turns: Vec<Vec<Content>>) -> Moving<'a> {
+pub(super) fn moving<'a>(
+    boot: &'a mut Boot,
+    name: &str,
+    mode: &str,
+    turns: Vec<Vec<Content>>,
+) -> Moving<'a> {
     moving_after(100, boot, name, mode, turns)
 }
 
@@ -361,7 +366,7 @@ fn timeless(row: &str) -> String {
     format!("{label}N{rest}")
 }
 
-fn slow(id: &str, text: &str) -> Vec<Content> {
+pub(super) fn slow(id: &str, text: &str) -> Vec<Content> {
     call(id, "slow", text)
 }
 
@@ -626,6 +631,36 @@ fn two_server_tasks_are_listed_newest_first() {
     assert!(rows[1].ends_with(" · 1 MCP task still running"), "{rows:?}");
     let footer = moved.footer();
     assert!(footer.ends_with(" · 1 MCP task · ↓ to manage"), "{footer}");
+}
+
+/// stdio-stop-one: x stops one of two moved calls, and the completion row counts the other.
+#[test]
+fn the_completion_row_counts_the_call_left_of_two() {
+    let recording = case("stdio-stop-one");
+    let mut boot = Boot::default();
+    let turns = vec![
+        slow("toolu_one", "one"),
+        slow("toolu_two", "two"),
+        text("Started."),
+    ];
+    let mut moved = moving(&mut boot, "stop-one", "none", turns);
+    moved.shell.prompt("Run the tools.");
+    let ends_as = |moved: &Moving, label| {
+        let recorded = recorded(&recording, label);
+        let mut rows = recorded.iter().map(|(_, row)| row);
+        let row = rows.find(|row| row.starts_with("✻ ")).unwrap();
+        let end = row.split_once("{clock}").unwrap().1;
+        assert!(end.ends_with(" still running"), "{label}: {row}");
+        let shown = moved.row("✻ ");
+        assert!(shown.ends_with(end), "{label}: {shown}");
+    };
+    ends_as(&moved, "moved");
+    moved.shell.enter("/tasks");
+    ends_as(&moved, "list");
+    moved.shell.key(Key::Char('x'));
+    ends_as(&moved, "x");
+    moved.shell.key(Key::Esc);
+    ends_as(&moved, "closed");
 }
 
 /// mixed: a background command and a moved call are counted together, listed in their own
