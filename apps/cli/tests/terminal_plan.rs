@@ -25,11 +25,13 @@ fn footer(text: &str) -> &str {
     text.trim_end_matches("{agentsSuffix}")
 }
 
-// The dialog stays open until we answer. Let it settle first, then capture the
-// marked tool row immediately, before another settle can hide the mark again.
-fn wait_for_decision(label: &str, dialog: &str, marked_tool: &str) -> [Step; 2] {
+// The dialog stays open until we answer. A key is for it only once its first frame is published,
+// which can take a loaded machine longer than a settle. The tool's mark blinks: gone and back, it
+// is on a later frame. Capture that frame immediately, before another settle can hide the mark.
+fn wait_for_decision(label: &str, dialog: &str, marked_tool: &str) -> [Step; 3] {
     [
         wait_for(&format!("{label}-dialog"), dialog),
+        quick(wait_gone(&format!("{label}-blink"), marked_tool)),
         quick(wait_for(label, marked_tool)),
     ]
 }
