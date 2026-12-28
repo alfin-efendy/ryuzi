@@ -163,12 +163,14 @@ impl Observing {
         self.hub().at_turn_end
     }
 
-    /// How many observers work: one whose delivery just ended, with nothing behind it, does not.
+    /// How many observers work: one whose delivery just ended or was stopped, with nothing behind
+    /// it, does not.
     fn at_work(&self) -> usize {
         let observers = self.hub().observers.clone();
         let works = |observer: &&Arc<Pairing>| {
             let state = lock(&observer.state);
-            state.delivering && !(state.answered && state.waiting.is_empty())
+            let over = state.answered || matches!(state.shown, Some(Shown::Stopped(_)));
+            state.delivering && !(over && state.waiting.is_empty())
         };
         observers.iter().filter(works).count()
     }
@@ -1872,7 +1874,8 @@ mod tests {
         }
     }
 
-    /// The end of a Turn counts the observers at work, not one that has just answered.
+    /// The end of a Turn counts the observers at work, not one that has just answered and not one
+    /// that was ended, whose delivery takes a moment to stop (observer-120x40.json, row-x).
     #[test]
     fn a_turns_end_counts_no_observer_that_answered() {
         let mut memory = Memory::default();
@@ -1894,6 +1897,9 @@ mod tests {
         // The digest of that end waits for the first one too, which works on.
         turn(&mut actions);
         assert_eq!(observing.at_turn_end(), 2);
+        observing.end(&watching[1].id);
+        turn(&mut actions);
+        assert_eq!(observing.at_turn_end(), 1);
     }
 
     /// However often the Provider refuses an observer, no request to it holds more than the
