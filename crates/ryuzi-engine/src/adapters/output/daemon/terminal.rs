@@ -260,7 +260,7 @@ pub(super) fn host(pipe: &str, columns: u16, rows: u16, session: &[String]) -> u
     drop(stdout);
     let reader = Arc::new(Reader::default());
     let (events, received) = mpsc::channel();
-    thread::spawn({
+    let pumped = thread::spawn({
         let reader = Arc::clone(&reader);
         let events = events.clone();
         move || {
@@ -302,6 +302,9 @@ pub(super) fn host(pipe: &str, columns: u16, rows: u16, session: &[String]) -> u
         }
     };
     drop(console);
+    // The closed console still hands over what the process wrote last. Its output ends with it, and
+    // the service reads until this worker ends.
+    let _ = pumped.join();
     code
 }
 

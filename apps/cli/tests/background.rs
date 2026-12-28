@@ -1912,6 +1912,76 @@ fn the_worker_accepts_only_one_connection_per_role_and_bounds_partial_frames() {
     owned.end();
 }
 
+/// The program ends while the service has not read all it wrote: the service had no time, and the
+/// pipe to it is full. The worker hands over the rest before it ends too.
+#[test]
+fn a_programs_last_output_reaches_a_service_that_reads_late() {
+    use std::os::windows::process::CommandExt;
+    let probe = Probe::seeded();
+    let mock = probe.mock();
+    let mut owned = Owned::new(&probe);
+    // More than the pipe to the service holds, and little enough for the program to end.
+    let mut text: String = (0..1000).map(|n| format!("{n:063}\n")).collect();
+    text.push_str("LAST-WORDS");
+    fs::write(probe.workspace.join("words.txt"), text).unwrap();
+    let pipe = format!(r"\\.\pipe\ryuzi-test-{}-last-words", std::process::id());
+    let system = std::env::var("SystemRoot").unwrap();
+    let program = format!(r"{system}\System32\cmd.exe");
+    let words = ["/d", "/c", "type", "words.txt"];
+    let mut arguments = vec!["--bg-pty-host", &pipe, "200", "50", "--", &program];
+    arguments.extend(words);
+    let mut worker = probe
+        .command(&probe.workspace, &arguments, &mock)
+        .creation_flags(8) // DETACHED_PROCESS
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let host = (worker.id(), processes::started(worker.id()).unwrap());
+    owned.recorded.push(host);
+    let mut line = String::new();
+    BufReader::new(worker.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&line).unwrap()["ready"], true);
+    let children = processes::children(host.0, host.1);
+    let typing = children
+        .iter()
+        .find(|child| child.exe == "cmd.exe")
+        .unwrap();
+    let key = fs::read_to_string(probe.profile.join("daemon/control.key")).unwrap();
+    let connect = |role: u8| {
+        let mut file = wait_for(Duration::from_secs(10), "the terminal pipe", || {
+            let mut options = fs::OpenOptions::new();
+            options.read(true).write(true).open(&pipe).ok()
+        });
+        let mut hello = vec![b'h', 33, 0, 0, 0, role];
+        hello.extend(key.as_bytes());
+        file.write_all(&hello).unwrap();
+        let mut reply = [0; 6];
+        file.read_exact(&mut reply).unwrap();
+        assert_eq!(reply, [b'h', 1, 0, 0, 0, role]);
+        file
+    };
+    let mut output = connect(b'o');
+    let _input = connect(b'i');
+    let mut control = worker.stdin.take().unwrap();
+    control.write_all(b"start\n").unwrap();
+    assert!(
+        processes::ends_within(typing.pid, typing.started, Duration::from_secs(20)),
+        "the program waits for the service"
+    );
+    // A worker that does not wait for its output ends within its next look at the program.
+    processes::ends_within(host.0, host.1, Duration::from_secs(1));
+    let mut shown = Vec::new();
+    let _ = output.read_to_end(&mut shown);
+    let end = String::from_utf8_lossy(&shown[shown.len().saturating_sub(300)..]);
+    assert!(end.contains("LAST-WORDS"), "{} bytes: {end:?}", shown.len());
+    assert!(worker.wait().unwrap().success());
+    owned.end();
+}
+
 #[test]
 fn bash_in_a_hosted_session_has_no_background_job_variable() {
     let probe = Probe::seeded();
