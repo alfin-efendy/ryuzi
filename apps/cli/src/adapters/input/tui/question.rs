@@ -16,7 +16,7 @@ use crate::application::tools::{
 use crate::domain::action::Image;
 use std::cell::Cell;
 use std::sync::mpsc::Sender;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Default)]
 struct State {
@@ -695,7 +695,7 @@ impl Dialog {
         }
         if self.on_review() {
             if self.reader.get() {
-                self.reading.review.paste(Instant::now());
+                self.reading.review.paste(Instant::now(), Duration::ZERO);
             }
             return;
         }
@@ -815,6 +815,7 @@ impl Dialog {
     pub fn key(&mut self, key: Key, size: (usize, usize), transcript: &mut Vec<Entry>) -> bool {
         let press = Press {
             read: Instant::now(),
+            late: Duration::ZERO,
             more: false,
         };
         self.press(key, press, size, transcript)
@@ -2028,7 +2029,16 @@ mod tests {
         assert_eq!(dialog.reader_lines().0, recorded("enter"));
         let mut press = |key, more, after| {
             let read = Instant::now() + std::time::Duration::from_secs(after);
-            dialog.press(key, Press { read, more }, (120, 40), &mut transcript)
+            dialog.press(
+                key,
+                Press {
+                    read,
+                    late: Duration::ZERO,
+                    more,
+                },
+                (120, 40),
+                &mut transcript,
+            )
         };
         for (key, more) in [('y', true), ('e', true), ('s', false)] {
             press(Key::Char(key), more, 1);

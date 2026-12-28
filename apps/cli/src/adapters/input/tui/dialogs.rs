@@ -388,7 +388,7 @@ fn ask_transfer(
 /// A key that the dialog could not take counts as lost.
 fn drop_event(console: &mut Console, event: &Option<Event>) {
     if matches!(event, Some(Event::Input(input)) if input.types()) {
-        console.lost = Some(console.last_read);
+        console.lost = Some(console.read_by());
     }
 }
 
@@ -402,7 +402,7 @@ pub(super) fn dialog_key(
     let key = key.unbound();
     if key != Key::Enter && console.lost_in_one_go() {
         // Typed on in one go with the lost key: the pause after it has not begun.
-        console.lost = Some(console.last_read);
+        console.lost = Some(console.read_by());
     }
     match key {
         // Focus wraps from either end to the other.

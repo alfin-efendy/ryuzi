@@ -666,12 +666,10 @@ fn a_session_whose_program_is_gone_is_given_up_with_the_reason() {
     tree.gone();
     let given_up = wait_for(DELAY + SLACK, "the failed start", || {
         let job = probe.job(&short);
-        let detail = job["detail"].as_str()?.to_owned();
-        (!detail.is_empty() && !detail.starts_with("exit 222"))
-            .then_some((job["state"].clone(), detail))
+        (job["state"] == "failed").then(|| job["detail"].clone())
     });
     let why = "Ryuzi is updating — run your command again to use the new version";
-    assert_eq!(given_up, (json!("failed"), why.to_owned()));
+    assert_eq!(given_up, why);
     worker_leaves(&probe, &short);
     owned.end();
 }

@@ -294,6 +294,9 @@ pub struct Conversation {
     panel: Option<Panel>,
     /// When the last key was read, whatever it went to.
     pub(super) last_key: Option<Instant>,
+    /// How much later than its time the key in hand can have been typed. A pause after it is
+    /// counted from there.
+    pub(super) read_late: Duration,
     /// When the frame that first showed the open prompt was published; none while the choices of
     /// a resized one stand where no frame shows them yet.
     prompt_appeared: Option<Instant>,
@@ -1783,6 +1786,7 @@ impl Conversation {
             turns,
             panel: None,
             last_key: None,
+            read_late: Duration::ZERO,
             prompt_appeared: None,
             prompt_first: None,
             one_go: None,

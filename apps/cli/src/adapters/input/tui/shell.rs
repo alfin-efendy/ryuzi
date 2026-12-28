@@ -454,9 +454,10 @@ impl Shell<'_> {
             Input::Key(Key::Mouse(_) | Key::WheelUp | Key::WheelDown)
         );
         if !pointing {
-            self.conversation.last_key = Some(read);
+            let by = read + self.conversation.read_late;
+            self.conversation.last_key = Some(by);
             if self.conversation.release_unsettled(read) {
-                self.conversation.input_went_past(&input, read);
+                self.conversation.input_went_past(&input, by);
                 return Vec::new();
             }
         }
@@ -560,13 +561,14 @@ impl Shell<'_> {
                 let Some(prompt) = (state.yes_no.as_mut()).filter(|p| !p.unseen_at(read)) else {
                     return Vec::new();
                 };
+                let late = self.conversation.read_late;
                 let answer = match input {
                     Input::Key(key) => {
                         let more = self.composer.typing();
-                        prompt.key(key, yes_no::Press { read, more })
+                        prompt.key(key, yes_no::Press { read, late, more })
                     }
                     _ => {
-                        prompt.paste(read);
+                        prompt.paste(read, late);
                         None
                     }
                 };
@@ -2672,6 +2674,7 @@ impl Shell<'_> {
     ) -> Vec<Effect> {
         let cancel = input.cancels();
         let earlier = console.before_prompt().then_some(console.input_frame);
+        self.conversation.read_late = console.read_late;
         if let Some(at) = console.lost {
             self.conversation.key_went_past(at);
         }
@@ -2687,7 +2690,7 @@ impl Shell<'_> {
                     || frame == PromptFrame::Pending
                     || (frame == PromptFrame::Clipped && !input.paging()))
             {
-                (self.conversation).input_went_past(&input, console.last_read);
+                (self.conversation).input_went_past(&input, console.read_by());
                 return Vec::new();
             }
         }
@@ -2895,7 +2898,7 @@ impl Shell<'_> {
         let now = Instant::now();
         // The keys that a consent panel drops do not come here.
         if self.conversation.history_frame().is_some() {
-            self.conversation.last_key = Some(console.last_read);
+            self.conversation.last_key = Some(console.read_by());
         }
         // A lone ESC can still cancel the summary, even if a wake or an
         // earlier key in the same read reaches us before the hold expires.
@@ -2950,7 +2953,7 @@ impl Shell<'_> {
                         && (console.take_resize()
                             || drawing.shown.as_ref().map(|s| s.size) != Some((width, height)))
                     {
-                        (shell.conversation).input_went_past(&input, console.last_read);
+                        (shell.conversation).input_went_past(&input, console.read_by());
                         drawing.invalidate()?;
                         return Ok(None);
                     }

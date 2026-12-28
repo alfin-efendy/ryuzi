@@ -1912,6 +1912,125 @@ fn the_worker_accepts_only_one_connection_per_role_and_bounds_partial_frames() {
     owned.end();
 }
 
+/// A worker whose program wrote more than the pipe to the service holds and has ended, with this
+/// test in the service's place, which has read nothing yet. The program left a process behind that
+/// keeps its console.
+struct Unread {
+    worker: std::process::Child,
+    host: (u32, u64),
+    left_behind: (u32, u64),
+    /// The service's reading and driving connections.
+    service: Option<(fs::File, fs::File)>,
+}
+
+impl Unread {
+    fn new(probe: &Probe, owned: &mut Owned, name: &str) -> Unread {
+        use std::os::windows::process::CommandExt;
+        let mock = probe.mock();
+        // Little enough for the program to end while nobody reads.
+        let mut text: String = (0..1000).map(|n| format!("{n:063}\n")).collect();
+        text.push_str("LAST-WORDS");
+        fs::write(probe.workspace.join("words.txt"), text).unwrap();
+        let pipe = format!(r"\\.\pipe\ryuzi-test-{}-{name}", std::process::id());
+        let system = std::env::var("SystemRoot").unwrap();
+        let program = format!(r"{system}\System32\cmd.exe");
+        let mut arguments = vec!["--bg-pty-host", &pipe, "200", "50", "--", &program];
+        let left = "/d /c start /b ping -n 300 127.0.0.1 >nul & type words.txt";
+        arguments.extend(left.split(' '));
+        let mut worker = probe
+            .command(&probe.workspace, &arguments, &mock)
+            .creation_flags(8) // DETACHED_PROCESS
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let host = (worker.id(), processes::started(worker.id()).unwrap());
+        owned.recorded.push(host);
+        let mut line = String::new();
+        BufReader::new(worker.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&line).unwrap()["ready"], true);
+        let child = |of: (u32, u64), exe: &str| {
+            let children = processes::children(of.0, of.1);
+            let child = children.iter().find(|child| child.exe == exe)?;
+            Some((child.pid, child.started))
+        };
+        let program = child(host, "cmd.exe").unwrap();
+        let key = fs::read_to_string(probe.profile.join("daemon/control.key")).unwrap();
+        let connect = |role: u8| {
+            let mut file = wait_for(Duration::from_secs(10), "the terminal pipe", || {
+                let mut options = fs::OpenOptions::new();
+                options.read(true).write(true).open(&pipe).ok()
+            });
+            let mut hello = vec![b'h', 33, 0, 0, 0, role];
+            hello.extend(key.as_bytes());
+            file.write_all(&hello).unwrap();
+            let mut reply = [0; 6];
+            file.read_exact(&mut reply).unwrap();
+            assert_eq!(reply, [b'h', 1, 0, 0, 0, role]);
+            file
+        };
+        let service = Some((connect(b'o'), connect(b'i')));
+        let control = worker.stdin.as_mut().unwrap();
+        control.write_all(b"start\n").unwrap();
+        let left_behind = wait_for(Duration::from_secs(20), "the process left behind", || {
+            child(program, "PING.EXE").or_else(|| child(program, "ping.exe"))
+        });
+        owned.recorded.push(left_behind);
+        assert!(
+            processes::ends_within(program.0, program.1, Duration::from_secs(20)),
+            "the program waits for the service"
+        );
+        // A worker that does not wait for its output ends within its next look at the program.
+        let ended = processes::ends_within(host.0, host.1, Duration::from_secs(1));
+        assert!(!ended, "the worker left with its output");
+        Unread {
+            worker,
+            host,
+            left_behind,
+            service,
+        }
+    }
+
+    /// Nothing holds the worker any longer, and it takes what its program left behind along.
+    fn ends(&self) -> bool {
+        let limit = Duration::from_secs(20);
+        processes::ends_within(self.host.0, self.host.1, limit)
+            && processes::ends_within(self.left_behind.0, self.left_behind.1, limit)
+    }
+}
+
+/// The program ends while the service has not read all it wrote: the service had no time, and the
+/// pipe to it is full. The worker hands over the rest before it ends too.
+#[test]
+fn a_programs_last_output_reaches_a_service_that_reads_late() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mut unread = Unread::new(&probe, &mut owned, "last-words");
+    let (output, _) = unread.service.as_mut().unwrap();
+    let mut shown = Vec::new();
+    let _ = output.read_to_end(&mut shown);
+    let end = String::from_utf8_lossy(&shown[shown.len().saturating_sub(300)..]);
+    assert!(end.contains("LAST-WORDS"), "{} bytes: {end:?}", shown.len());
+    assert!(unread.ends());
+    assert!(unread.worker.wait().unwrap().success());
+    owned.end();
+}
+
+/// A service that is gone reads no more: the worker does not wait for it.
+#[test]
+fn a_worker_with_unread_output_ends_with_its_service() {
+    let probe = Probe::seeded();
+    let mut owned = Owned::new(&probe);
+    let mut unread = Unread::new(&probe, &mut owned, "unread");
+    drop((unread.worker.stdin.take(), unread.service.take()));
+    assert!(unread.ends());
+    unread.worker.wait().unwrap();
+    owned.end();
+}
+
 #[test]
 fn bash_in_a_hosted_session_has_no_background_job_variable() {
     let probe = Probe::seeded();

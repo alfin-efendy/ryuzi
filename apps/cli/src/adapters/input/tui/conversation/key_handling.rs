@@ -446,6 +446,7 @@ impl Conversation {
             Some(Panel::Collect(dialog)) => {
                 let press = Press {
                     read,
+                    late: self.read_late,
                     more: composer.typing(),
                 };
                 if dialog.press(key, press, size, transcript) {
