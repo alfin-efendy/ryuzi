@@ -1644,6 +1644,8 @@ fn send_in_the_shell(label: &str) {
         wait_for("composer", MODEL),
         text("type-run", launch["prompt"].str()),
         keys("submit-run", &["Enter"]),
+        // The launch's row says how to manage it once the Turn has ended.
+        wait_for_within("launched", "agent (↓ to manage", 30_000),
         wait_for_within("sent", "· 1 queued", 30_000),
         post("release", &format!("{}/__mock/tick?n=0", mock.base_url())),
         wait_for_within("noted", "NOTED", 30_000),
