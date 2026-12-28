@@ -71,7 +71,12 @@ impl Replies {
         self.sent.get(short).map(|(text, _)| text.clone())
     }
 
-    fn typed(&self, short: &str) -> bool {
+    /// The replies on their way, each with its Session's short id.
+    pub(super) fn unanswered(&self) -> impl Iterator<Item = (&str, &str)> {
+        (self.sent.iter()).map(|(short, (text, _))| (&**short, &**text))
+    }
+
+    pub(super) fn typed(&self, short: &str) -> bool {
         (self.drafts.get(short)).is_some_and(|draft| !draft.text().trim().is_empty())
     }
 

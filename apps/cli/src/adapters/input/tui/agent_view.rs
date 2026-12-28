@@ -327,6 +327,11 @@ struct AgentView {
     replies: reply::Replies,
     /// How many of the stops, removals and replies asked for have no answer yet.
     unanswered: usize,
+    /// Since its person left it, the view waits for the answers still to come: when it took the
+    /// last one.
+    leaving: Option<Instant>,
+    /// What is told of the answers it took since, once it has ended.
+    told: Vec<String>,
 }
 
 impl AgentView {
@@ -354,6 +359,8 @@ impl AgentView {
             removals: removal::Removals::default(),
             replies: reply::Replies::default(),
             unanswered: 0,
+            leaving: None,
+            told: Vec::new(),
         }
     }
 
@@ -464,7 +471,6 @@ impl AgentView {
             if self.draft.text().trim().is_empty() {
                 return Entered::Nothing;
             }
-            self.cleared = None;
             return Entered::Dispatch(std::mem::take(&mut self.draft));
         }
         match self.selection() {
@@ -646,19 +652,40 @@ impl AgentView {
 
     /// An acknowledged job is now read from the list, which may filter it out. A failed one puts
     /// its draft back with what was selected, and closes the box of a reply, unless something else
-    /// was typed since or another dispatch is on its way (chunk-d49htyb6.js).
+    /// was typed since or another dispatch is on its way (chunk-d49htyb6.js). A reply being typed
+    /// keeps its box, where the reference's next keys go on in the draft that came back.
     fn answer(&mut self, short: &str, failure: Option<String>) {
+        let replying = self.replying().map(|row| row.short.clone());
         self.pending.retain(|row| row.short != short);
         let launched = self.launched.remove(short);
         let Some(reason) = failure else { return };
+        if replying.as_deref() == Some(short) {
+            self.replies.close();
+        }
         let free = self.draft.is_empty() && self.pending.is_empty();
         if let Some(launched) = launched.filter(|_| free) {
             self.draft = launched.draft;
-            self.selected = launched.selected;
-            self.replies.close();
-            self.settle();
+            if !replying.is_some_and(|on| on != short && self.replies.typed(&on)) {
+                self.selected = launched.selected;
+                self.replies.close();
+            }
         }
+        self.settle();
         self.say(reason);
+    }
+
+    /// Takes `answer`; the Session to attach to, once the service runs it.
+    fn take(&mut self, answer: Answer) -> Option<String> {
+        match answer {
+            Answer::Dispatched(short, failure) => self.answer(&short, failure),
+            Answer::Ready(short, ready) => {
+                return self.ready(&short, ready).then_some(short);
+            }
+            Answer::Stopped(short, failure) => self.stop_answered(&short, failure),
+            Answer::Replied(short, failure) => self.replied(&short, failure),
+            Answer::Removed(short, consent, removed) => self.removed(&short, &consent, *removed),
+        }
+        None
     }
 
     /// Wake for the next frame or a hint's expiry without polling an expired hint.
@@ -694,6 +721,9 @@ impl AgentView {
             named.push(keys.to_owned());
             cut(&named.join(" · "))
         };
+        if self.leaving.is_some() {
+            return cut(self.waits());
+        }
         let replying = self.replying();
         if let Some(asks) = self.removals.hint().filter(|_| replying.is_none()) {
             return asks.to_owned();
@@ -804,7 +834,8 @@ fn screen(view: &AgentView, width: usize, height: usize, now: u64, at: Instant) 
     // The sections with their descriptions and the introduction, while there is little to list.
     let guide = view.draft.is_empty() && (listed.is_empty() || view.alone());
     let selection = view.selection();
-    let mark = |selected: bool| match selected && view.draft.is_empty() {
+    let marks = view.draft.is_empty() || replying.is_some();
+    let mark = |selected: bool| match selected && marks {
         true => "❯ ",
         false => "  ",
     };
@@ -1012,7 +1043,11 @@ fn show(
             );
             console.close(&[], false)?;
             let Some(short) = ran? else {
-                for told in view.finish(&dispatches.1) {
+                // What was answered just as its person left at once.
+                while let Ok(answer) = dispatches.1.try_recv() {
+                    view.tell(answer, Instant::now());
+                }
+                for told in view.left() {
                     cli::report(told);
                 }
                 if let Some(short) = view.ends() {
@@ -1171,23 +1206,18 @@ fn run(
     let mut terminal = Terminal::new(backend())?;
     let mut refreshed: Option<Instant> = None;
     loop {
+        let now = Instant::now();
         while let Ok(answer) = answers.try_recv() {
             refreshed = None;
-            match answer {
-                Answer::Dispatched(short, failure) => view.answer(&short, failure),
-                Answer::Ready(short, ready) => {
-                    if view.ready(&short, ready) {
-                        return Ok(Some(short));
-                    }
-                }
-                Answer::Stopped(short, failure) => view.stop_answered(&short, failure),
-                Answer::Replied(short, failure) => view.replied(&short, failure),
-                Answer::Removed(short, consent, removed) => {
-                    view.removed(&short, &consent, *removed)
-                }
+            if view.leaving.is_some() {
+                view.tell(answer, now);
+            } else if let Some(short) = view.take(answer) {
+                return Ok(Some(short));
             }
         }
-        let now = Instant::now();
+        if view.gone(now) {
+            return Ok(None);
+        }
         view.expire(now);
         if refreshed.is_none_or(|at| now >= at + REFRESH) {
             let rows = |filter| -> Vec<Row> {
@@ -1227,6 +1257,13 @@ fn run(
         let Some(Event::Input(input)) = console.next(Some(deadline))? else {
             continue;
         };
+        if view.leaving.is_some() {
+            // The second press leaves at once.
+            if matches!(input, Input::Key(Key::CtrlC | Key::Esc)) {
+                return Ok(None);
+            }
+            continue;
+        }
         if !view.takes(&input) {
             continue;
         }
@@ -1243,13 +1280,13 @@ fn run(
             }
             Input::Key(Key::CtrlC) => {
                 if view.second_ctrl_c(console) {
-                    return Ok(None);
+                    view.leaving = Some(now);
                 }
             }
             Input::Key(Key::Esc) if view.draft.is_empty() => match view.escape() {
                 Some(Entered::Open(short)) => wake(profile, short, sender, console.waker()),
                 Some(_) => {}
-                None => return Ok(None),
+                None => view.leaving = Some(now),
             },
             Input::Key(Key::Esc) => view.escape_draft(console),
             Input::Key(Key::CtrlY) if view.draft.is_empty() && view.cleared.is_some() => {
@@ -1884,6 +1921,55 @@ mod tests {
         assert!(view.draft.is_empty());
         view.answer("c", Some("Couldn't start".into()));
         assert_eq!(view.draft, Draft::from("third"));
+    }
+
+    /// A dispatch that fails while a reply is being typed leaves the reply's box open, so that no
+    /// key meant for it goes on in the prompt that came back.
+    #[test]
+    fn a_failed_dispatch_leaves_the_box_of_a_reply_being_typed() {
+        let mut view = view();
+        view.update(four());
+        let fails = |view: &mut AgentView, on: &str| {
+            send(view, "new", "prompt");
+            view.selected = Some(Selected::Job(on.into()));
+            view.settle();
+            view.replies_take(&Input::Key(Key::Char(' ')));
+            view.replies_take(&Input::Paste("Go".into()));
+            assert_eq!(view.replying().unwrap().short, on);
+            view.answer("new", Some("Couldn't start".into()));
+            assert_eq!(view.notice, Notice::Said("Couldn't start".into()));
+            assert_eq!(view.draft, Draft::from("prompt"));
+        };
+        fails(&mut view, "done");
+        assert_eq!(view.replying().unwrap().short, "done");
+        view.replies_take(&Input::Paste(" on.".into()));
+        assert_eq!(view.draft, Draft::from("prompt"));
+        let marked = |view: &AgentView| {
+            let rows = shown(view, 10, Instant::now());
+            rows.iter().any(|row| row.starts_with("❯ ∙ ok"))
+        };
+        assert!(marked(&view));
+        // The box's keys work beside the draft behind it.
+        assert_eq!(view.ctrl_x(Instant::now(), 5), []);
+        assert!(view.gives_up(&Input::Key(Key::Esc)));
+        assert_eq!(view.enter(), Entered::Reply("done".into(), "Go on.".into()));
+        view.replies_take(&Input::Key(Key::Esc));
+        assert!(!marked(&view));
+        assert_eq!(view.enter(), Entered::Dispatch(Draft::from("prompt")));
+
+        // The box on the Session that did not start goes with it.
+        fails(&mut view, "new");
+        assert!(view.replying().is_none());
+    }
+
+    /// By static reading of chunk-d49htyb6.js: what Ctrl+Y puts back outlasts a dispatch.
+    #[test]
+    fn a_dispatch_keeps_what_was_cleared_before_it() {
+        let mut view = view();
+        view.cleared = Some("cleared".into());
+        send(&mut view, "new", "prompt");
+        view.answer("new", None);
+        assert_eq!(view.cleared.as_deref(), Some("cleared"));
     }
 
     /// AC3 and AC4, `open`: Enter opens the selected Session, waiting, busy or stopped, and the

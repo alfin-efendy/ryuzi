@@ -10,8 +10,8 @@ use crate::domain::removal::Kept;
 
 /// How long the first Ctrl+X waits for the second.
 const CONFIRM: Duration = Duration::from_secs(2);
-/// How long the view waits for the next answer once its person leaves it: a Session that has to be
-/// woken for a reply takes longest.
+/// How long the view waits for the next answer once its person leaves it, who can leave it at once
+/// with a second press: a Session that has to be woken for a reply takes longest.
 const FINISH: Duration = Duration::from_secs(60);
 /// Why a Session was neither stopped nor removed when nothing says more.
 const UNCONFIRMED: &str = "session may still be running";
@@ -137,9 +137,10 @@ impl AgentView {
         matches!(input, Input::Key(Key::Esc))
     }
 
-    /// Takes Ctrl+X at `now` (`ms` since the epoch) with an empty composer.
+    /// Takes Ctrl+X at `now` (`ms` since the epoch) with an empty composer or in the box of a reply.
     pub(super) fn ctrl_x(&mut self, now: Instant, ms: u64) -> Vec<Asked> {
-        let Some(on) = self.selection().filter(|_| self.draft.is_empty()) else {
+        let free = self.draft.is_empty() || self.replying().is_some();
+        let Some(on) = self.selection().filter(|_| free) else {
             return Vec::new();
         };
         self.notice = Notice::None;
@@ -274,54 +275,77 @@ impl AgentView {
         }
     }
 
-    /// Waits until what was asked for is answered, so that no removal ends half done with the view
-    /// and no prompt or reply is lost. What the view would say of it, each with its Session's
-    /// short id.
-    pub(super) fn finish(&mut self, answers: &mpsc::Receiver<Answer>) -> Vec<String> {
-        self.replies.close();
-        let mut told = Vec::new();
-        while self.unanswered > 0 || !self.launched.is_empty() {
-            self.notice = Notice::None;
-            let short = match answers.recv_timeout(FINISH) {
-                Ok(Answer::Dispatched(short, failure)) => {
-                    let prompt = (self.launched.get(&short)).map(|sent| sent.draft.text());
-                    self.answer(&short, failure);
-                    self.quote(prompt);
-                    short
-                }
-                Ok(Answer::Stopped(short, failure)) => {
-                    self.stop_answered(&short, failure);
-                    short
-                }
-                Ok(Answer::Replied(short, failure)) => {
-                    let reply = self.replies.on_its_way(&short);
-                    self.replied(&short, failure);
-                    self.quote(reply);
-                    short
-                }
-                Ok(Answer::Removed(short, consent, removed)) => {
-                    self.removed(&short, &consent, *removed);
-                    short
-                }
-                Ok(_) => continue,
-                Err(_) => {
-                    told.push("The background service didn't answer".to_owned());
-                    break;
-                }
-            };
-            if let Notice::Said(what) = &self.notice {
-                told.push(format!("{short}: {what}"));
+    /// Whether the view, once its person left it, ends at `now`: when what was asked for is
+    /// answered, so that no removal ends half done with the view and no prompt or reply is lost
+    /// (the service gives up a launch whose Client ends before it has the answer, ADR 0089), or
+    /// when no answer comes.
+    pub(super) fn gone(&self, now: Instant) -> bool {
+        self.leaving
+            .is_some_and(|since| self.answered() || now >= since + FINISH)
+    }
+
+    fn answered(&self) -> bool {
+        self.unanswered == 0 && self.launched.is_empty()
+    }
+
+    /// What the hint row says while the view waits to end.
+    pub(super) fn waits(&self) -> &'static str {
+        match self.launched.is_empty() {
+            false => {
+                "The background service is still starting your session · esc or ctrl+c to leave \
+                 without it"
             }
+            true => "The background service hasn't answered yet · esc or ctrl+c to leave now",
+        }
+    }
+
+    /// Takes `answer`, which came at `now` after the view was left: what it would say of it is
+    /// told once it has ended, with its Session's short id and what did not get there.
+    pub(super) fn tell(&mut self, answer: Answer, now: Instant) {
+        let (short, text) = match &answer {
+            Answer::Dispatched(short, _) => {
+                let sent = self.launched.get(short);
+                (short, sent.map(|sent| sent.draft.text()))
+            }
+            Answer::Replied(short, _) => (short, self.replies.on_its_way(short)),
+            Answer::Stopped(short, _) | Answer::Removed(short, ..) => (short, None),
+            Answer::Ready(..) => return,
+        };
+        let short = short.clone();
+        self.notice = Notice::None;
+        self.take(answer);
+        if let Notice::Said(what) = &self.notice {
+            self.told.push(format!("{short}: {what}{}", quoted(text)));
+        }
+        self.leaving = Some(now);
+    }
+
+    /// What is told of what was asked for once the view has ended: what [`AgentView::tell`] took,
+    /// then that the rest had no answer, with each prompt and reply that may be lost with it.
+    pub(super) fn left(&mut self) -> Vec<String> {
+        let mut told = std::mem::take(&mut self.told);
+        if self.answered() {
+            return told;
+        }
+        told.push("The background service didn't answer".to_owned());
+        for (short, sent) in &self.launched {
+            let prompt = quoted(Some(sent.draft.text()));
+            told.push(format!("{short}: It may not have started{prompt}"));
+        }
+        for (short, reply) in self.replies.unanswered() {
+            let reply = quoted(Some(reply.to_owned()));
+            told.push(format!("{short}: It may not have your reply{reply}"));
+        }
+        for short in &self.removals.removing {
+            told.push(format!("{short}: It may not be removed"));
         }
         told
     }
+}
 
-    /// Ends what the view says with `text`, which did not get where it was sent.
-    fn quote(&mut self, text: Option<String>) {
-        if let (Notice::Said(why), Some(text)) = (&mut self.notice, text) {
-            why.push_str(&format!(" (“{}”)", plain(&text)));
-        }
-    }
+/// `text`, which did not get where it was sent, as it ends what is told of it.
+fn quoted(text: Option<String>) -> String {
+    text.map_or_else(String::new, |text| format!(" (“{}”)", plain(&text)))
 }
 
 /// Asks `asked` of the service on a thread of its own, which answers on `answers` and wakes the
@@ -541,13 +565,18 @@ mod tests {
     }
 
     /// What was asked for as its person leaves the view is waited for, and what the view would have
-    /// said of it is told: each Session's id before it, a reply that did not get there with its
-    /// words. What succeeded with nothing to say is not.
+    /// said of it is told: each Session's id before it, a prompt or reply that did not get there
+    /// with its words. What succeeded with nothing to say is not. What has no answer when the view
+    /// ends, after a second press or a minute, is told too.
     #[test]
     fn leaving_the_view_tells_what_came_of_what_was_asked() {
         let mut view = view();
-        let (answers, answered) = mpsc::channel();
-        assert_eq!(view.finish(&answered), [""; 0]);
+        let at = Instant::now();
+        assert!(!view.gone(at));
+        view.leaving = Some(at);
+        assert!(view.gone(at));
+        assert_eq!(view.left(), [""; 0]);
+        view.leaving = None;
         view.update(four());
         select(&mut view, "idle");
         view.replies_take(&Input::Key(Key::Char(' ')));
@@ -560,7 +589,7 @@ mod tests {
         view.replies_take(&Input::Key(Key::Esc));
         select(&mut view, "ask");
         assert_eq!(view.ctrl_x(Instant::now(), 5).len(), 1);
-        for short in ["new", "lost"] {
+        for short in ["new", "lost", "slow"] {
             send(&mut view, short, &format!("Do {short}."));
         }
         let unsent = Some("Couldn't reach the session".to_owned());
@@ -571,27 +600,45 @@ mod tests {
             Answer::Dispatched("new".into(), None),
             Answer::Dispatched("lost".into(), Some("Couldn't start".into())),
         ] {
-            answers.send(answer).unwrap();
+            assert!(!view.gone(at + FINISH / 2));
+            view.tell(answer, at + FINISH / 2);
         }
-        let told = view.finish(&answered);
+        // Each answer gives the next one its time.
+        assert!(!view.gone(at + FINISH));
+        assert!(view.gone(at + FINISH / 2 + FINISH));
+        let hint = |view: &AgentView| screen(view, 120, 40, 0, at).remove(39);
+        assert!(hint(&view).contains("still starting your session · esc or ctrl+c"));
         assert_eq!(
-            told,
+            view.left(),
             [
                 "done: Couldn't reach the session (“For done.”)".to_owned(),
                 format!("ask: Couldn't stop — {UNCONFIRMED}"),
                 "lost: Couldn't start (“Do lost.”)".to_owned(),
+                "The background service didn't answer".to_owned(),
+                "slow: It may not have started (“Do slow.”)".to_owned(),
             ]
         );
-        assert_eq!(view.unanswered, 0);
-        view.draft.clear();
+        view.tell(Answer::Dispatched("slow".into(), None), at);
+        assert!(view.gone(at));
+        assert_eq!(view.left(), [""; 0]);
 
-        // The threads that ask are gone: nothing more is waited for.
-        select(&mut view, "busy");
-        view.ctrl_x(Instant::now(), 6);
-        drop(answers);
+        view.leaving = None;
+        view.draft.clear();
+        select(&mut view, "idle");
+        view.replies_take(&Input::Key(Key::Char(' ')));
+        view.replies_take(&Input::Paste("Once\nmore.".into()));
+        assert!(matches!(view.enter(), Entered::Reply(..)));
+        view.replies.close();
+        view.removals.removing.insert("busy".into());
+        view.leaving = Some(at);
+        assert!(hint(&view).contains("hasn't answered yet · esc or ctrl+c to leave now"));
         assert_eq!(
-            view.finish(&answered),
-            ["The background service didn't answer"]
+            view.left(),
+            [
+                "The background service didn't answer",
+                "idle: It may not have your reply (“Once more.”)",
+                "busy: It may not be removed",
+            ]
         );
     }
 

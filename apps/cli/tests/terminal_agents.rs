@@ -1081,6 +1081,73 @@ fn a_cleared_draft_can_be_restored_and_an_untrusted_dispatch_refused() {
     assert!(case.main_requests().is_empty());
 }
 
+/// Leaving the view with a dispatch on its way: the view says that it waits and why, ends once the
+/// service has the prompt, which runs, and a second Escape leaves at once and says which prompt may
+/// not have started. The service gives that one up.
+#[test]
+#[ignore = "needs the pseudo-console harness"]
+fn leaving_waits_for_a_dispatch_unless_a_second_escape_leaves_at_once() {
+    const WAITS: &str = "The background service is still starting your session";
+    let case = Case::new("unused");
+    // The service holds each answer until `release` is there; the first Session starts it.
+    let mut held = case.extra().to_vec();
+    held.push(("RYUZI_TEST_DAEMON_FAULT", "before-ack".into()));
+    let release = case.probe.profile.join("release");
+    fs::write(&release, "").unwrap();
+    let first = (case.probe).run_piped_with(&["--bg", "FIRST"], &case.ws, &held);
+    assert!(first.status.success(), "{first:?}");
+    let jobs = || {
+        let jobs = fs::read_dir(case.probe.profile.join("jobs")).unwrap();
+        jobs.count()
+    };
+    assert_eq!(jobs(), 1);
+    let leave = |prompt: &str, last: Vec<Step>, released: bool| {
+        fs::remove_file(&release).unwrap();
+        let mut steps = vec![
+            wait_for("start", "FIRST"),
+            text("type", prompt),
+            wait_for("typed", "enter to create"),
+            quick(keys("submit", &["Enter"])),
+            quick(keys("leave", &["Esc"])),
+            checkpoint(quick(wait_for("waits", WAITS))),
+        ];
+        steps.extend(last);
+        let capture = case.probe.launch_observed(
+            &["agents"],
+            &case.ws,
+            SIZE,
+            &steps,
+            &case.extra(),
+            |record| {
+                if released && record["label"].str() == "waits" {
+                    fs::write(&release, "").unwrap();
+                }
+            },
+        );
+        assert_eq!(capture.exit_code(), 0);
+        capture.screen("exit")["rows"].strings().join(" ")
+    };
+
+    assert_eq!(leave("SECOND", vec![wait_exit("exit")], true).trim(), "");
+    assert_eq!(jobs(), 2);
+
+    let now = vec![keys("now", &["Esc"]), wait_exit("exit")];
+    let told = leave("THIRD", now, false);
+    assert!(told.contains("may not have started (“THIRD”)"), "{told}");
+    fs::write(&release, "").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while jobs() != 2 {
+        assert!(Instant::now() < deadline, "the launch was not given up");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let (status, listed) = case.piped(&["agents", "--json", "--all"]);
+    assert_eq!(status, 0, "{listed}");
+    assert!(
+        listed.contains("SECOND") && !listed.contains("THIRD"),
+        "{listed}"
+    );
+}
+
 /// The footer row after step `step` of the options recording's launch `label`.
 fn options_footer(label: &str, step: &str) -> String {
     let fixture: Value = serde_json::from_str(OPTIONS).unwrap();
