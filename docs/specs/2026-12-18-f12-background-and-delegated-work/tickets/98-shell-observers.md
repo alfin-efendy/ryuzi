@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/98
 type: story
 title: "Run observer agents in the shell"
-status: ready-for-agent
+status: done
 blocked_by: [28, 79]
 covers: [R64]
 areas: [agent-observers-shell]

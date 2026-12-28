@@ -345,7 +345,8 @@ fn spinner_row_stream_order() {
 
 /// turn-spinner-row-120x40.json: while a Turn is held, the spinner row's glyph goes through its
 /// order forward and back. A loaded machine leaves frames out, so of the glyphs in the output
-/// some four in a row must follow each other each way.
+/// some must follow each other each way; the whole order is proved on a clock the test moves
+/// (tui/conversation.rs, `the_spinner_goes_forward_and_back`).
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn spinner_glyphs_go_forward_and_back() {
@@ -366,11 +367,9 @@ fn spinner_glyphs_go_forward_and_back() {
         .collect();
     // The console host can write a cell again that did not change.
     glyphs.dedup();
-    let run = |order: [usize; 4]| glyphs.windows(4).any(|glyphs| glyphs == order);
-    for (way, first) in [("forward", [0, 1, 2, 3]), ("back", [3, 2, 1, 0])] {
-        let mut orders = (0..=FRAMES.len() - 4).map(|from| first.map(|glyph| glyph + from));
-        assert!(orders.any(run), "{way}: {glyphs:?}");
-    }
+    let steps = || glyphs.windows(2).map(|pair| (pair[0], pair[1]));
+    assert!(steps().any(|(a, b)| b == a + 1), "forward: {glyphs:?}");
+    assert!(steps().any(|(a, b)| a == b + 1), "back: {glyphs:?}");
 }
 
 /// turn-spinner-row-120x40.json, held-after-first-delta: with a text delta at 3 s the suffix

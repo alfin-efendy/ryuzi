@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/86
 type: story
 title: "List all running work at exit and offer to move it"
-status: ready-for-agent
+status: done
 blocked_by: [20, 33, 80]
 covers: [R36, R73]
 areas: [background-exit-dialog]

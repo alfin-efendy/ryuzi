@@ -348,7 +348,8 @@ fn an_open_menu_updates_for_existing_directories_and_new_ones_wait_for_input() {
     })]);
     let steps = [
         wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
-        text("filter", "/watch"),
+        // `/watch` alone is close enough to `/batch` for the menu.
+        text("filter", "/watch-"),
         wait_for_within("initial menu", "No commands match", 3_000),
         post("add both", &url),
         wait_for_within(

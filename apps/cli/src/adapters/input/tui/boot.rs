@@ -26,6 +26,8 @@ pub struct Models {
     pub effort: crate::adapters::output::catalog::Effort,
     /// `--model`.
     pub option: Option<String>,
+    /// The Model family the definition of the main conversation's agent names, without `--model`.
+    pub family: Option<String>,
     /// `ANTHROPIC_MODEL` in the process environment.
     pub environment: Option<String>,
 }
@@ -356,9 +358,16 @@ impl Hosted {
             .unwrap_or_else(|| self.job.clone())
     }
 
-    /// What the shell that handed this Session over sent along, if one did.
+    /// What the job keeps for its Session's next process: what the shell that handed it over sent
+    /// along, if one did, and the accounts it was on.
     pub(super) fn carried(&self) -> Option<crate::domain::background::Carried> {
         daemon::carried(&daemon::Profile::current()?, &self.job)
+    }
+
+    /// Whether a shell handed the Session over.
+    pub(super) fn handed_over(&self) -> bool {
+        let job = daemon::Profile::current().and_then(|profile| daemon::job(&profile, &self.job));
+        job.is_some_and(|record| record["interactiveLineage"] == true)
     }
 
     /// Registers the Session `session_id` while it waits in `workspace` before its shell opens:

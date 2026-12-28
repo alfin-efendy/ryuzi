@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/82
 type: story
 title: "Move any server's slow call and send the next one at once"
-status: ready-for-agent
+status: done
 blocked_by: [62]
 covers: [R36]
 areas: [mcp-call-move]

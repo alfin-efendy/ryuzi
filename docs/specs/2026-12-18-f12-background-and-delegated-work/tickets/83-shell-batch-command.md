@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/83
 type: story
 title: "Run /batch from the shell"
-status: ready-for-agent
+status: done
 blocked_by: [26]
 covers: [R78]
 areas: [batch-command-shell]

@@ -32,6 +32,7 @@ use super::theme::{self, Colours, Role, Span};
 use super::wrap;
 use crate::application::chat::{Billing, CredentialMask};
 use crate::application::tools::team::Part;
+use crate::domain::cross_session;
 use crate::domain::workspace::{SettingsError, TrustRoot};
 pub(super) use laid::Laid;
 pub(super) use results::shell_preview;
@@ -911,6 +912,9 @@ pub enum Entry {
         done: Option<String>,
         result: Option<String>,
         prompt: String,
+        /// The sub-agent's own calls with their results, as the screen-reader mode reads them in
+        /// the detailed transcript; none in a reopened Session, whose record keeps them apart.
+        calls: Vec<String>,
         label: String,
     },
     ApprovedPlan {
@@ -1564,23 +1568,13 @@ pub(super) enum LiveCall {
 /// The widest first line of a received message in its row (chunk-sgwgm3b0.js `psl`).
 const PEER_PREVIEW: usize = 120;
 
-/// The Session called `name` in a received message's row: each run of characters that are no
-/// letter, digit, dot, underscore or hyphen as one hyphen, at most 20 characters
+/// The Session called `name` in a received message's row: its handle, at most 20 characters
 /// (chunk-sgwgm3b0.js `jPe`).
 fn peer_handle(name: &str) -> String {
-    let mut handle = String::new();
-    for c in name.chars() {
-        if c.is_alphanumeric() || matches!(c, '.' | '_' | '-') {
-            handle.push(c);
-        } else if !handle.ends_with('-') {
-            handle.push('-');
-        }
-    }
-    let handle = handle.trim_matches(['.', '_', '-']);
+    let handle = cross_session::handle(name).unwrap_or_else(|| "peer".into());
     match handle.char_indices().nth(20) {
-        _ if handle.is_empty() => "peer".into(),
         Some((end, _)) => format!("{}…", &handle[..end]),
-        None => handle.into(),
+        None => handle,
     }
 }
 
@@ -2478,9 +2472,14 @@ impl Frame<'_> {
     fn draw(&self, area: Rect, buf: &mut Buffer, layout: &Above) -> Vec<Role> {
         let width = usize::from(area.width);
         let mut roles = vec![Role::Plain; usize::from(area.height)];
+        // A row takes the place of all of what was drawn there: a list's row over the spinner's is
+        // often the shorter one.
         let mut put = |row: usize, text: &str, role: Role| {
             if let Ok(y) = u16::try_from(row) {
                 if y < area.height {
+                    for x in area.left()..area.right() {
+                        buf[(x, area.y + y)].reset();
+                    }
                     buf.set_stringn(area.x, area.y + y, text, width, Style::default());
                     roles[row] = role;
                 }
@@ -3991,6 +3990,20 @@ impl Frame<'_> {
         let above = self.above(width);
         Some((room, above.rows.len().saturating_sub(room)))
     }
+}
+
+/// The rows of a conversation's `entry` as the transcript draws it among others, the blank row
+/// above it included; `detailed`, as the detailed transcript does.
+pub(super) fn entry_rows(entry: &Entry, width: usize, detailed: bool) -> Vec<String> {
+    let frame = Frame {
+        transcript: std::slice::from_ref(entry),
+        detailed,
+        ..Frame::default()
+    };
+    // The header between its two blank rows.
+    let above = header(width, frame.workspace, None).len() + 2;
+    let rows = frame.above_with(width, false, false).rows;
+    rows.into_iter().skip(above).collect()
 }
 
 /// The notice under the header, each row after [`STARTUP`].
@@ -5837,6 +5850,34 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn a_list_over_a_running_turn_hides_the_whole_of_the_rows_under_it() {
+        let choices: Vec<String> = ["one", "two", "three"].map(String::from).into();
+        let list = |choices: &[String]| Menu::Choices {
+            choices: choices.to_vec(),
+            selected: None,
+        };
+        for tip in [None, Some("  ⎿  Tip: Use /btw to ask a side question")] {
+            for shown in 1..=choices.len() {
+                let frame = Frame {
+                    draft: DraftView::new(&draft("/effort "), 120),
+                    menu: Some(list(&choices[..shown])),
+                    spinner: Some("✻ Working… (16s · ↓ 3 tokens)".into()),
+                    tip: tip.map(String::from),
+                    ..Default::default()
+                };
+                let want = list(&choices[..shown]).fullscreen(120);
+                let rows = drawn(&frame, 120, 40).0;
+                let first = 36 - shown;
+                assert_eq!(rows[first..36], want, "{tip:?}");
+                // The classic frame prints its rows one under another, each on a row of its own.
+                let classic = classic_frame(120, 40, &frame);
+                let want = list(&choices[..shown]).classic(120, 40);
+                assert!(classic.ends_with(&want), "{classic:#?}");
+            }
+        }
+    }
+
+    #[test]
     fn a_panel_leaves_the_top_row_blank_when_only_one_row_of_an_entry_fits() {
         // fixtures/discovery/scrolled-transcript-top-row-80x24.json, observed.rowZero:
         // count the visible rows of the entry, including any blank rows inside it.
@@ -6078,6 +6119,7 @@ pub(super) mod tests {
             done: None,
             result: None,
             prompt: "Look.".into(),
+            calls: Vec::new(),
             label: "label".into(),
         };
         let between = Entry::ToolError(vec!["Error: InputValidationError: bad".into()]);

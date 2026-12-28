@@ -7,6 +7,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use serde_json::{json, Value};
 
@@ -43,7 +44,7 @@ fn folder(name: &str) -> PathBuf {
 fn worktrees(before: impl Fn(&str) + Send + Sync + 'static) -> (Isolate, Log) {
     let log = Log::default();
     let asked = log.clone();
-    let isolate: Isolate = Arc::new(move |name: &str| {
+    let isolate: Isolate = Arc::new(move |name: &str, _: &Cancel| {
         lock(&asked).push(format!("made {name}"));
         before(name);
         Ok(Box::new(Made {
@@ -109,6 +110,7 @@ fn an_isolated_calls_attempt_works_in_the_runs_numbered_worktree() {
     for named in [made.as_path(), Path::new(r"D:\p\ws")] {
         assert!(note.contains(&format!("`{}`", named.display())), "{note}");
     }
+    assert_eq!(unframed(&prompt), "Do it.");
     assert_eq!(*lock(&log), ["made wf_0123abcd-456-1"]);
     end.send(completed("DONE", 13, 0)).unwrap();
     assert_eq!(pending.answer(), Settlement::Value(Some(json!("DONE"))));
@@ -264,6 +266,31 @@ fn a_run_stopped_while_a_worktree_is_made_starts_no_agent() {
     assert_eq!((counts.agents, counts.errors, counts.stopped), (1, 0, 0));
 }
 
+/// A stop of the run reaches the worktree that is being made: git's fetch ends and none is made.
+/// The call ends as a stopped one's, not as one whose worktree could not be made.
+#[test]
+fn stopping_the_run_ends_the_making_of_a_worktree() {
+    let (making, made) = mpsc::channel();
+    let making = Mutex::new(making);
+    let isolate: Isolate = Arc::new(move |_, cancel: &Cancel| {
+        lock(&making).send(cancel.clone()).unwrap();
+        let since = Instant::now();
+        while !cancel.is_cancelled() && since.elapsed() < WAIT {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Err("stopped".into())
+    });
+    let (agents, attempts) = isolating(1, isolate);
+    let pending = call(&agents, "p", isolated(), None);
+    let making = made.recv_timeout(WAIT).unwrap();
+    agents.stop();
+    assert!(making.is_cancelled(), "the stop did not reach the making");
+    assert!(attempts.try_recv().is_err(), "no agent started");
+    assert!(pending.unanswered());
+    let counts = agents.counts();
+    assert_eq!((counts.agents, counts.errors, counts.stopped), (1, 0, 0));
+}
+
 /// The calls that wait to make their worktree when the run stops make none.
 #[test]
 fn a_stopped_run_makes_no_further_worktree() {
@@ -296,7 +323,7 @@ fn a_stopped_run_makes_no_further_worktree() {
 /// that says why, counted as a failed agent; no agent starts.
 #[test]
 fn a_worktree_that_cannot_be_made_fails_the_call_before_any_attempt() {
-    let isolate: Isolate = Arc::new(|_| Err("the folder is taken".into()));
+    let isolate: Isolate = Arc::new(|_, _| Err("the folder is taken".into()));
     let (agents, attempts) = isolating(1, isolate);
     let pending = call(&agents, "p", isolated(), None);
     let Settlement::Named(name, message) = pending.answer() else {

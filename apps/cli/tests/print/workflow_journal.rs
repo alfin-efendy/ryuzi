@@ -161,6 +161,15 @@ impl Left {
         std::fs::read_to_string(file).unwrap()
     }
 
+    /// The metadata of `agent` as the comparator writes it ([`without_effort`]).
+    fn recorded_meta(&self, agent: &str, effort: &str) -> String {
+        let meta = without_effort(&self.meta(agent), effort);
+        // Nor does it record the ID beside a family the call named (ADR 0096).
+        let mut meta: Value = serde_json::from_str(&meta).unwrap();
+        meta.as_object_mut().unwrap().shift_remove("resolvedModel");
+        meta.to_string()
+    }
+
     fn transcript(&self, agent: &str) -> String {
         let file = self.folder().join(format!("agent-{agent}.jsonl"));
         std::fs::read_to_string(file).unwrap()
@@ -184,6 +193,15 @@ impl Left {
     }
 }
 
+/// The metadata `text` of an agent whose requests carry `effort`, without the member that tells
+/// it: the comparator records none, also for a call that names one (`keys`, k4; ADR 0097).
+pub(super) fn without_effort(text: &str, effort: &str) -> String {
+    let mut meta: Value = serde_json::from_str(text).unwrap();
+    let told = meta.as_object_mut().unwrap().shift_remove("effort");
+    assert_eq!(told, Some(json!(effort)), "{text}");
+    meta.to_string()
+}
+
 /// The recorded journal's lines.
 fn recorded_journal(case: &Value) -> Vec<String> {
     let entries = case["expect"]["journal"].as_array().unwrap();
@@ -201,12 +219,16 @@ fn recorded_files(case: &Value) -> Vec<String> {
 }
 
 /// A snapshot with its run's times named as the recording names them, its error cut after its
-/// first line, and without what Ryuzi does not write.
+/// first line, and without what Ryuzi does not write, nor the effort that Ryuzi alone keeps of an
+/// agent (ADR 0098).
 pub(super) fn comparable(snapshot: &Value) -> Value {
     fn walk(value: &mut Value) {
         match value {
             Value::Object(members) => {
                 members.shift_remove("lastToolSummary");
+                if members.get("type").is_some_and(|t| t == "workflow_agent") {
+                    members.shift_remove("effort");
+                }
                 for (name, member) in members.iter_mut() {
                     let number = member.is_u64();
                     match name.as_str() {
@@ -285,7 +307,10 @@ fn assert_agents(left: &Left, case: &Value) {
     let agents = left.agents();
     assert_eq!(agents.len(), recorded.len());
     for (agent, recorded) in agents.iter().zip(recorded) {
-        assert_eq!(left.meta(agent), recorded["meta"].to_string());
+        assert_eq!(
+            left.recorded_meta(agent, "medium"),
+            recorded["meta"].to_string()
+        );
         let task = recorded["task"].as_str().unwrap();
         let transcript = left.transcript(agent);
         assert!(transcript.contains(task), "{task}: {transcript}");
@@ -754,7 +779,7 @@ fn without_persistence_the_journal_is_kept_and_no_transcript() {
     assert_snapshot(&left, &case);
     let agent = &left.agents()[0];
     assert_eq!(
-        left.meta(agent),
+        left.recorded_meta(agent, "medium"),
         case["expect"]["transcripts"][0]["meta"].to_string()
     );
     assert!(!left.folder().join(format!("agent-{agent}.jsonl")).exists());
@@ -875,8 +900,19 @@ fn a_calls_own_model_is_in_its_agents_records_and_its_key() {
     );
     let transcripts = case["expect"]["transcripts"].as_array().unwrap();
     for (agent, recorded) in left.agents().iter().zip(transcripts) {
-        assert_eq!(left.meta(agent), recorded["meta"].to_string());
+        assert_eq!(
+            left.recorded_meta(agent, "medium"),
+            recorded["meta"].to_string()
+        );
     }
+    let resolved: Vec<Value> = (left.agents().iter())
+        .map(|agent| serde_json::from_str::<Value>(&left.meta(agent)).unwrap())
+        .map(|meta| meta["resolvedModel"].clone())
+        .collect();
+    assert_eq!(
+        resolved,
+        [json!(null), json!(null), json!("claude-haiku-5-5")]
+    );
     let turn = "claude-opus-5-5";
     let models: Vec<Vec<String>> = (left.agents().iter())
         .map(|agent| transcript_models(&left, agent))
@@ -900,13 +936,14 @@ fn a_calls_own_model_is_in_its_agents_records_and_its_key() {
 #[test]
 fn a_model_a_variable_gives_is_in_the_records_and_not_in_the_key() {
     let turn = "claude-opus-5-5";
-    for (variable, value, model) in [
+    for (variable, value, model, effort) in [
         (
             "RYUZI_WORKFLOW_SUBAGENT_MODEL",
             "claude-probe-wf",
             "claude-probe-wf",
+            "high",
         ),
-        ("RYUZI_SUBAGENT_MODEL_FORCE", "1", turn),
+        ("RYUZI_SUBAGENT_MODEL_FORCE", "1", turn, "medium"),
     ] {
         let named = "await run(() => agent(P, { model: 'haiku' }));";
         let (case, run) = keys_run(1, Some(named), &[(variable, value)]);
@@ -920,7 +957,11 @@ fn a_model_a_variable_gives_is_in_the_records_and_not_in_the_key() {
         let mut meta = case["expect"]["transcripts"][0]["meta"].clone();
         meta["model"] = json!(model);
         let agent = &left.agents()[0];
-        assert_eq!(left.meta(agent), meta.to_string(), "{variable}");
+        assert_eq!(
+            left.recorded_meta(agent, effort),
+            meta.to_string(),
+            "{variable}"
+        );
         assert_eq!(
             transcript_models(&left, agent),
             [format!("anthropic::{model}")],

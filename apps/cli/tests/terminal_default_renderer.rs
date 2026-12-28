@@ -73,7 +73,7 @@ fn exit_steps() -> Vec<Step> {
 }
 
 /// Ctrl+C twice, `gap_ms` apart, and the wait for the program to exit, whose snapshot is
-/// labelled `exit`; written once more when the harness stalled between the two presses for
+/// labelled `exit`; written again when the harness stalled between the two presses for
 /// longer than the exit window (`exit_by_ctrl_c_twice_apart`).
 fn exit_steps_apart(gap_ms: u64) -> Vec<Step> {
     exit_by_ctrl_c_twice_apart(gap_ms).to_vec()

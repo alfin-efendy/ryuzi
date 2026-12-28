@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/89
 type: story
 title: "View, restart and filter a run's agents in the workflow panel"
-status: ready-for-agent
+status: done
 blocked_by: [88]
 covers: [R71]
 areas: [workflow-panel-agents]

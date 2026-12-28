@@ -21,7 +21,7 @@ use crate::application::tools::search::{FileHits, FileQuery, Found, LineQuery, S
 use crate::application::tools::web_fetch::{Fetch, Fetched};
 use crate::application::tools::web_search::{Hit, Search};
 use crate::application::tools::{
-    agent, bash, monitor, Cancel, Effects, PlanEntry, ShellCommand, ShellRun, Task, Work,
+    agent, bash, board, monitor, Cancel, Effects, PlanEntry, ShellCommand, ShellRun, Task, Work,
 };
 use crate::domain::journal::PlanFileId;
 use crate::domain::worktree;
@@ -1030,6 +1030,13 @@ impl Effects for Local {
         super::workflows::discover(cwd, print).found
     }
 
+    fn plugin_workflows(
+        &self,
+        plugins: &[(String, PathBuf)],
+    ) -> Vec<crate::application::workflow::lookup::Definition> {
+        super::workflows::of_plugins(plugins)
+    }
+
     fn make_worktree(
         &mut self,
         working: &Path,
@@ -1446,6 +1453,14 @@ impl Effects for Local {
             self.join_task(at);
         }
         Some((id, code))
+    }
+
+    fn task_over(&self, id: &str) -> Option<board::Over> {
+        let task = self.tasks.iter().find(|task| task.id == id)?;
+        let settled = task.settled.clone();
+        Some(board::Over(Arc::new(move || {
+            settled.load(Ordering::Acquire)
+        })))
     }
 
     fn stop_task(&mut self, id: &str) -> bool {
@@ -2106,7 +2121,9 @@ mod tests {
         }
         .unwrap();
         let held = writer.recv_timeout(shell.timeout).unwrap();
+        let over = local.task_over(&task.id).unwrap();
         let ended = local.ended_task(Some(Duration::from_secs(4)));
+        assert!((over.0)());
         drop(held);
         assert_eq!(ended, Some((task.id, 0)));
         assert_eq!(
@@ -2603,7 +2620,10 @@ mod tests {
         let (settled, by) = mpsc::channel();
         let hook = Box::new(move |killed: bool| settled.send(killed).unwrap());
         let task = settled_task(&mut local, &scratch.0, "sleep 10", hook);
+        let over = local.task_over(&task.id).unwrap();
+        assert!(!(over.0)());
         assert!(local.stop_task(&task.id));
+        assert!((over.0)());
         wait_for_writers(&local);
         assert_eq!(by.try_recv(), Ok(true));
         assert_eq!(fs::read(&task.file).unwrap(), b"\n[killed]\n");

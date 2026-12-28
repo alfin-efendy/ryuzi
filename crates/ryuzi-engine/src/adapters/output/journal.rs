@@ -15,6 +15,7 @@
 mod backups;
 mod decode;
 mod encode;
+mod follow;
 mod implementation;
 mod owner_lock;
 mod projects;
@@ -25,6 +26,7 @@ mod writer;
 #[cfg(test)]
 mod tests;
 
+pub use follow::{Follow, Found};
 pub use owner_lock::{held, Held, OpenError};
 pub use projects::{
     find, latest, list, path, project_key, results_of, session_of, tool_results, Entrypoint,

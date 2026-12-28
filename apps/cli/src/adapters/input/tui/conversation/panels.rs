@@ -1,4 +1,7 @@
+use super::workflow_browser::{Act, Opened};
 use super::*;
+use crate::adapters::output::workflows::{self, Saving};
+use crate::application::workflow::scripts::slug;
 
 impl Conversation {
     /// The open panel's rows on a screen `width` columns wide and 40 rows high, the tests' screen.
@@ -323,7 +326,10 @@ impl Conversation {
             .map(|journal| journal.with_extension("").join("workflows"));
         let runs = self.workflows.seen();
         let mut panel = super::workflow_browser::Browser::open(&runs, folder.as_deref());
-        panel.mid_turn = self.busy();
+        if self.busy() {
+            panel.way = Opened::MidTurn;
+        }
+        panel.still = self.reduced_motion;
         self.panel = Some(Panel::Workflows(panel));
     }
 
@@ -352,25 +358,137 @@ impl Conversation {
             },
             _ => 0,
         };
-        panel.follow(&self.workflows.seen(), waiting)
+        let changed = panel.follow(&self.workflows.seen(), waiting);
+        self.refresh_run_agent() || changed
     }
 
     pub(super) fn workflows_followed(&self) -> bool {
         matches!(self.panel, Some(Panel::Workflows(_))) && self.workflows.pending() > 0
     }
 
-    /// Takes `key` in the /workflows panel. A panel opened while a Turn ran leaves a notice.
-    pub(super) fn workflows_key(&mut self, key: Key) {
+    /// Takes `key` in the /workflows panel, and does what it asks on a run
+    /// (fixtures/background/workflow-panel-actions-120x40.json) or on one of its agents
+    /// (workflow-panel-agents-120x40.json).
+    pub(super) fn workflows_key(&mut self, key: Key, transcript: &mut Vec<Entry>) {
         let runs = self.workflows.seen();
         let Some(Panel::Workflows(panel)) = &mut self.panel else {
             return;
         };
-        if panel.key(key, &runs) {
-            let mid_turn = panel.mid_turn;
-            self.panel = None;
-            if mid_turn {
-                let until = Instant::now() + super::workflow_browser::DISMISSED;
-                self.workflows.dismissed_until = Some(until);
+        let told = match panel.key(key, &runs) {
+            Act::Stay => None,
+            Act::Close => {
+                self.close_workflows(None, transcript);
+                None
+            }
+            Act::Stop(id) => self.workflows.stop(&id),
+            Act::Pause(id) => self.workflows.pause(&id),
+            Act::Resume(id) => {
+                self.resume_workflow(&id, transcript);
+                None
+            }
+            Act::Restart(id, agent) => {
+                self.workflows.restart_agent(&id, &agent);
+                None
+            }
+            Act::Skip(id, agent) => {
+                self.workflows.skip_agent(&id, &agent);
+                None
+            }
+            Act::Save(saving) => {
+                self.save_workflow(&saving, transcript);
+                None
+            }
+        };
+        if let Some(told) = told {
+            self.stopped(told);
+        }
+        self.refresh_run_agent();
+    }
+
+    /// Closes the /workflows panel. Gives how it was opened.
+    fn leave_workflows(&mut self) -> Opened {
+        match self.panel.take() {
+            Some(Panel::Workflows(panel)) => panel.way,
+            _ => Opened::default(),
+        }
+    }
+
+    /// Closes the /workflows panel, which leaves `said`: under its command, in a row of its own
+    /// where a run's row opened it, or as a notice ([`Opened`]). The Model is not told of that row.
+    fn close_workflows(&mut self, said: Option<String>, transcript: &mut Vec<Entry>) {
+        match (self.leave_workflows(), said) {
+            (Opened::Typed, Some(said)) => {
+                self.context_notice("/workflows".into(), said, transcript);
+            }
+            (Opened::Row, Some(said)) if !self.busy() => {
+                transcript.push(Entry::Wrapped(format!("∷ {said}")));
+            }
+            (_, Some(said)) => self.workflows_notice(said),
+            (Opened::MidTurn, None) => {
+                self.workflows_notice("Dynamic workflows dialog dismissed".into());
+            }
+            (_, None) => {}
+        }
+    }
+
+    fn workflows_notice(&mut self, said: String) {
+        let until = Instant::now() + super::workflow_browser::DISMISSED;
+        self.workflows.notice = Some((said, until));
+    }
+
+    /// Resumes the paused run `id`: the panel closes, and a Turn asks the Model for the call that
+    /// does. While a Turn runs that one waits for its end. The panel of /workflows typed with no
+    /// Turn running shows the call; from any other, and during a Turn, only a notice says so.
+    fn resume_workflow(&mut self, id: &str, transcript: &mut Vec<Entry>) {
+        let Some(resume) = self.workflows.resume(id) else {
+            return;
+        };
+        let typed = self.leave_workflows() == Opened::Typed;
+        self.workflows.resuming.push(resume.prompt);
+        if typed && !self.busy() {
+            let said = format!(
+                "Resume the paused workflow by calling: {} — agent() calls return cached results \
+                 up to the first one that failed, no longer matches or never started.",
+                resume.call
+            );
+            self.context_notice("/workflows".into(), said, transcript);
+        } else {
+            self.workflows_notice("Workflow resume queued".into());
+        }
+        self.send_resumes(Instant::now(), transcript);
+    }
+
+    /// Asks the Model to resume the runs the person resumed, once no Turn runs and no panel is
+    /// open. Whether there were any.
+    pub(super) fn send_resumes(&mut self, now: Instant, transcript: &mut Vec<Entry>) -> bool {
+        if self.workflows.resuming.is_empty() || self.busy() || self.panel.is_some() {
+            return false;
+        }
+        let prompts = std::mem::take(&mut self.workflows.resuming);
+        let hooks = self.turn_hooks();
+        self.send_unprompted(prompts, transcript.len(), hooks, now);
+        self.show_stop_rows(transcript);
+        true
+    }
+
+    /// Saves a run's script as a workflow of its own. The form stays open where that failed.
+    fn save_workflow(&mut self, saving: &Saving, transcript: &mut Vec<Entry>) {
+        let root = self.places.as_ref().and_then(Places::root);
+        match workflows::save(root.unwrap_or_else(|| ".".as_ref()), saving) {
+            Ok(path) => {
+                self.workflow_saved = true;
+                let name = slug(&saving.name);
+                let said = format!(
+                    "Saved workflow to {}. Run it as /{name} or Workflow({{name: \"{name}\"}}) in \
+                     future sessions.",
+                    path.display()
+                );
+                self.close_workflows(Some(said), transcript);
+            }
+            Err(why) => {
+                if let Some(Panel::Workflows(panel)) = &mut self.panel {
+                    panel.unsaved(why);
+                }
             }
         }
     }
@@ -592,10 +710,10 @@ impl Conversation {
             .filter(|until| Instant::now() < *until)
             .map(|_| "Settings dialog dismissed".into())
             .or_else(|| {
-                self.workflows
-                    .dismissed_until
-                    .filter(|until| Instant::now() < *until)
-                    .map(|_| "Dynamic workflows dialog dismissed".into())
+                let notice = self.workflows.notice.as_ref();
+                notice
+                    .filter(|(_, until)| Instant::now() < *until)
+                    .map(|(said, _)| said.clone())
             })
     }
 
@@ -643,6 +761,7 @@ impl Conversation {
             Panel::Permissions { panel, .. } => return panel.cursor(width, self.host()),
             Panel::AddDir { dialog, .. } => return dialog.cursor(width),
             Panel::Theme(picker) => return picker.cursor(width),
+            Panel::Workflows(panel) => return panel.cursor(width),
             _ => return None,
         };
         prompt_cursor(prompt, width, height)
@@ -827,41 +946,97 @@ fn key_rows(name: &str, secret: &str, width: usize) -> Vec<String> {
     rows
 }
 
+/// The fewest cells of a call's words for which the row that names its sub-agent and the Model
+/// stays one.
+const FEW_WORDS: usize = 24;
+
+/// The sub-agent that asks for another Provider and the Model it is to run on, in rows of at most
+/// `room` cells, the Model's name in full. A call's words are the Model's: they stay on the first
+/// row, cut to what the rest leaves of it, or where that is little, to what the type does.
+fn leaving(release: &Release, room: usize) -> Vec<String> {
+    let agent = &release.agent;
+    let kind = match agent.run {
+        Some(_) => "workflow".to_owned(),
+        None => background::decoration(&agent.kind, 40),
+    };
+    let asks = match agent.resumed {
+        true => "asks to go on with its conversation on",
+        false => "asks to run on",
+    };
+    let model = background::decoration(&release.to.model.qualified(), usize::MAX);
+    let words = background::decoration(&agent.description, usize::MAX);
+    let first = room.saturating_sub(wrap::cells(&kind) + " agent \"\"".len());
+    let one = first.saturating_sub(wrap::cells(asks) + wrap::cells(&model) + 2);
+    let whole = one >= wrap::cells(&words).min(FEW_WORDS);
+    let said = background::decoration(&words, if whole { one } else { first }.max(1));
+    wrap::words(&format!("{kind} agent \"{said}\" {asks} {model}"), room)
+}
+
 /// The consent panel's rows, in the pattern of the comparator's model switch confirmation
 /// (fixtures/selection/model-picker-populated-120x40.json). `options` takes the cells of the
 /// two choices.
 pub(super) fn switch_rows(panel: &Switch, width: usize, options: &mut Options) -> Vec<String> {
     let target = &panel.target;
+    let (title, yes, no) = match &panel.reason {
+        SwitchReason::SubAgents(release) => {
+            let name = &release.to.name;
+            (
+                format!("Send sub-agents to {name}?"),
+                format!("Yes, allow {name} for sub-agents in this session"),
+                "No, do not send",
+            )
+        }
+        _ => (
+            "Switch model?".to_owned(),
+            format!("Yes, switch to {}", target.id),
+            "No, go back",
+        ),
+    };
+    let room = width.saturating_sub(4).max(1);
     let (subtitle, explanation) = match &panel.reason {
+        SwitchReason::SubAgents(release) => (
+            leaving(release, room),
+            format!(
+                "{0} gets each sub-agent's own conversation: its task and instructions, the \
+                 messages sent to it, and whatever it reads and gets back from its tools. This \
+                 conversation is not sent. A yes holds for every sub-agent on {0}, in workflows \
+                 too, until this session ends.",
+                release.to.name
+            ),
+        ),
         SwitchReason::Cache => (
-            "  Your next response will be slower and use more tokens".to_owned(),
+            vec!["Your next response will be slower and use more tokens".to_owned()],
             format!("This conversation is cached for the current model. Switching to {} means the full history gets re-read.", target.id),
         ),
         SwitchReason::Transfer { name, messages } => (
-            format!("  {name} receives this conversation with your next prompt"),
+            vec![format!("{name} receives this conversation with your next prompt")],
             format!("Switching to {} on {name} sends it the {messages} messages of this conversation with your next \
                 prompt. Nothing is sent until then.", target.id),
         ),
     };
-    let marker = |index| if panel.focus == index { '❯' } else { ' ' };
-    let mut rows = vec![
-        "▔".repeat(width),
-        "  Switch model?".to_owned(),
-        subtitle,
-        String::new(),
-    ];
-    rows.extend(
-        wrap::words(&explanation, width.saturating_sub(4).max(1))
-            .into_iter()
-            .map(|row| format!("  {row}")),
-    );
+    // No digit answers a sub-agent's question, so its choices have none.
+    let numbered = !matches!(panel.reason, SwitchReason::SubAgents(_));
+    let choice = |index, words: &str| {
+        let marker = if panel.focus == index { '❯' } else { ' ' };
+        match numbered {
+            true => format!("  {marker} {}. {words}", index + 1),
+            false => format!("  {marker} {words}"),
+        }
+    };
+    let indented = |row| format!("  {row}");
+    let mut rows = vec!["▔".repeat(width), indented(title)];
+    rows.extend(subtitle.into_iter().map(indented));
     rows.push(String::new());
-    let yes = format!("  {} 1. Yes, switch to {}", marker(0), target.id);
-    options.draw(&mut rows, yes, width, 2, 0);
-    let no = format!("  {} 2. No, go back", marker(1));
-    options.draw(&mut rows, no, width, 2, 1);
+    rows.extend(wrap::words(&explanation, room).into_iter().map(indented));
     rows.push(String::new());
-    rows.push("  Enter to confirm · Esc to cancel".into());
+    options.draw(&mut rows, choice(0, &yes), width, 2, 0);
+    options.draw(&mut rows, choice(1, no), width, 2, 1);
+    rows.push(String::new());
+    let keys = match numbered {
+        true => "  Enter to confirm · Esc to cancel",
+        false => "  ↑/↓ to navigate · Enter to confirm · Esc to cancel",
+    };
+    rows.push(keys.into());
     #[cfg(test)]
     super::super::option_clicks::row_below(&mut rows);
     rows

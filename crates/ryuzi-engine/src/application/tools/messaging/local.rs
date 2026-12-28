@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 
 use super::{age, digest, Identity};
 use crate::domain::cross_session::{self, Class, Inbound, PeerSession, Recipient};
+use crate::domain::peer::receipt;
 use crate::domain::peer::{self, Unsent};
 use crate::domain::turn::is_blank;
 
@@ -30,6 +31,10 @@ pub trait Peers: Send + Sync {
     fn inbound(&self) -> Option<Inbound>;
     /// Sends `frame` to the inbox at `path`.
     fn send(&self, path: &str, frame: &Value) -> Result<(), Unsent>;
+    /// Follows the message `msg_id` to the Session `label` at `path`, which is about to be sent.
+    /// Whether that Session can tell this one what becomes of it.
+    fn expect_receipt(&self, msg_id: &str, label: &str, path: &str) -> bool;
+    fn forget_receipt(&self, msg_id: &str);
     /// Records this Session's request `msg_id` to be told when the Session `label` at `path` is
     /// next idle. `refused` when this Session takes no inbound traffic, `cap` when it waits for
     /// as many as it can.
@@ -359,21 +364,39 @@ pub(super) fn send(port: &dyn Peers, target: &Target, request: &Request) -> Stri
         let name = own.as_ref().map(|own| own.name.as_str());
         let content = cross_session::wrap(from.as_deref(), name, request.class, request.message);
         let frame = cross_session::message_frame(&msg_id, from.as_deref(), &content);
+        let followed = port.expect_receipt(&msg_id, label, &target.path);
         if let Err(error) = port.send(&target.path, &frame) {
+            port.forget_receipt(&msg_id);
             return failed(&unsent(label, &error, request.notify));
         }
         sent = Some(msg_id);
+        // chunk-mpdhw2cq.js `dQi`.
+        let (after, comes) = match followed {
+            true => (
+                format!(
+                    "a notice that begins with {} comes here if that session holds, refuses or \
+                     drops it. Do not wait for one, and never treat silence as agreement.",
+                    receipt::NOTICE.trim_end()
+                ),
+                "a reply or such a notice",
+            ),
+            false => (
+                "that session may hold it for its user's approval or refuse it, and nothing \
+                 reports back, so never treat silence as agreement."
+                    .to_owned(),
+                "a reply",
+            ),
+        };
         let mut line = format!(
             "“{}” → {label} — another Ryuzi session on this machine. It is in that session's \
-             inbox, not yet read by its Model: that session may hold it for its user's approval \
-             or refuse it, and nothing reports back, so never treat silence as agreement.",
+             inbox, not yet read by its Model: {after}",
             summary(request.summary, request.message)
         );
         if request.child {
-            line.push_str(
-                " It went under this session's address: a reply comes to this session's main \
-                 conversation, not to you.",
-            );
+            line.push_str(&format!(
+                " It went under this session's address: {comes} comes to this session's main \
+                 conversation, not to you."
+            ));
         }
         lines.push(line);
     }

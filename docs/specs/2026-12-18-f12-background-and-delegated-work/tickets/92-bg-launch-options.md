@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/92
 type: story
 title: "Take launch options with --bg, and answer --help"
-status: ready-for-agent
+status: done
 blocked_by: [16, 68]
 covers: [R39, R43]
 areas: [background-launch-options]

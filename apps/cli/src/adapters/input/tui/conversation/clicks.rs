@@ -40,11 +40,16 @@ impl Conversation {
         self.command_dialog().is_some()
     }
 
-    /// Starts the settle time of the command's dialog that the frame published at `now` first
-    /// shows, and of a prompt that this frame shows on another size of screen.
+    /// Starts the settle time of the command's dialog, or of the question about another Provider,
+    /// that the frame published at `now` first shows, and of a prompt that this frame shows on
+    /// another size of screen.
     pub fn dialog_drawn(&mut self, now: Instant) {
         if self.prompt_shown() == Some(true) {
             self.prompt_appeared.get_or_insert(now);
+        }
+        let release = self.release_open();
+        if release != self.release_shown.map(|(shown, _)| shown) {
+            self.release_shown = release.map(|release| (release, now));
         }
         let dialog = self.command_dialog();
         if dialog != self.dialog_shown.map(|(shown, _)| shown) {

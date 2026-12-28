@@ -381,15 +381,18 @@ fn a_call_waits_for_its_sub_agent_only_with_the_variable_false() {
     }
 }
 
-/// A sub-agent whose Model another Provider serves is refused before it sends anything, in words
-/// of the shell, which is an interactive run (R12; ADR 0010).
+/// A sub-agent whose Model another Provider serves is refused before it sends anything where the
+/// shell asks nobody, in words of the shell, which is an interactive run (R12; ADR 0010, ADR 0100).
 #[test]
 fn a_sub_agents_model_that_needs_consent_is_refused_in_the_shells_words() {
     let call = json!({"id": "toolu_consent", "name": "Agent",
         "input": {"description": "Side task", "prompt": FORK_TASK}});
     let provider = anthropic().turns(vec![queued(&call), text("REFUSED_DONE")]);
     let other = openai().shared();
+    let mut policy = Policy::default();
+    policy.mode = Mode::DontAsk;
     let setup = Setup {
+        policy,
         others: vec![other.clone()],
         defaults: Defaults {
             model: Some("openai::openai-other".into()),

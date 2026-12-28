@@ -52,6 +52,7 @@ use crate::domain::turn::{self, Answer, Connection, Limit, TurnError};
 use crate::domain::workspace::{SettingsError, TrustRoot};
 use crate::domain::worktree as worktree_rules;
 
+mod account_switch;
 mod argument_rows;
 mod attached_files;
 #[cfg(windows)]
@@ -100,6 +101,7 @@ mod pointer;
 mod powerup;
 mod project_mcp;
 mod question_recordings;
+mod reader_agents;
 mod replayed_results;
 mod replies;
 mod reply_links;
@@ -122,6 +124,7 @@ mod window_activation;
 mod workflow_rows;
 #[cfg(windows)]
 mod worktree;
+mod yes_no;
 
 const WIDTH: usize = 120;
 const HEIGHT: usize = 40;
@@ -495,6 +498,7 @@ fn saved(saved: &Saved) -> Vec<String> {
 }
 
 fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
+    let shown = conversation.place("~\\workspace".into());
     Shell {
         first_composer: true,
         announcement_layout: None,
@@ -506,7 +510,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         workspace: PathBuf::from("workspace"),
         trusted: true,
         launched_into: None,
-        shown: "~\\workspace".into(),
+        shown,
         session: "session".into(),
         permissions: permission::Launch::default(),
         approved: Vec::new(),
@@ -5060,6 +5064,12 @@ impl Effects for MemoryEffects {
     fn ended_task(&mut self, _wait: Option<Duration>) -> Option<(String, i32)> {
         let mut ended = self.ended.lock().unwrap();
         (!ended.is_empty()).then(|| ended.remove(0))
+    }
+
+    fn task_over(&self, id: &str) -> Option<crate::application::tools::board::Over> {
+        let (ended, id) = (self.ended.clone(), id.to_owned());
+        let over = move || ended.lock().unwrap().iter().any(|(task, _)| *task == id);
+        Some(crate::application::tools::board::Over(Arc::new(over)))
     }
 
     fn stop_task(&mut self, id: &str) -> bool {
@@ -16137,6 +16147,7 @@ fn every_kind_of_entry_loses_its_control_characters() {
         done: None,
         result: Some(p()),
         prompt: p(),
+        calls: v(),
         label: p(),
     };
     let entries = [

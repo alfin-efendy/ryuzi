@@ -4,7 +4,7 @@ use std::thread;
 
 use super::super::{keys::Key, wrap};
 use crate::adapters::output::credentials::{label_ok, Account, Change, Protect, Protected};
-use crate::adapters::output::{catalog, enrollment};
+use crate::adapters::output::{catalog, enrollment, opencode::OpenCodeGo};
 use crate::application::chat::{Chat, Credential, Source};
 use crate::application::retry::Interrupt;
 
@@ -14,6 +14,8 @@ pub struct Panel {
     name: String,
     saved: Vec<Account>,
     environment: Option<String>,
+    /// Whether a limit lets the Session go on with the other accounts (ADR 0101).
+    switches: bool,
     current: Option<String>,
     using_environment: bool,
     focus: usize,
@@ -71,6 +73,7 @@ impl Panel {
                 .environment_variable(provider)
                 .filter(|name| *name != "public")
                 .map(str::to_owned),
+            switches: store.switches(provider),
             current: active.and_then(|(key, _)| key.account_id),
             using_environment,
             focus: 0,
@@ -81,8 +84,16 @@ impl Panel {
         }
     }
 
+    /// The row of the switch, once an account is saved.
+    fn switch_index(&self) -> Option<usize> {
+        let after = self.saved.len() + usize::from(self.environment.is_some());
+        (!self.saved.is_empty()).then_some(after)
+    }
+
     fn add_index(&self) -> usize {
-        self.saved.len() + usize::from(self.environment.is_some())
+        self.saved.len()
+            + usize::from(self.environment.is_some())
+            + usize::from(self.switch_index().is_some())
     }
 
     pub fn focus_add(&mut self) {
@@ -134,6 +145,7 @@ impl Panel {
             return Action::Stay;
         }
         let add = self.add_index();
+        let switch = self.switch_index();
         let count = add + 1;
         match &mut self.mode {
             Mode::Checking(stop, _) => {
@@ -213,6 +225,14 @@ impl Panel {
                 }
                 Key::Enter if self.focus == add => return Action::Add,
                 _ if self.focus == add => {}
+                Key::Enter if switch == Some(self.focus) => {
+                    self.notice = match store.switch(&self.provider, !self.switches) {
+                        Ok(()) => None,
+                        Err(_) => Some("Could not save the setting.".into()),
+                    };
+                    self.switches = store.switches(&self.provider);
+                }
+                _ if switch == Some(self.focus) => {}
                 _ if self.focus == self.saved.len() => {
                     let Some(credential) = chat.environment_credential(&self.provider) else {
                         self.notice = Some("Environment key unavailable.".into());
@@ -386,6 +406,14 @@ impl Panel {
                         width,
                     ));
                 }
+                if let Some(switch) = self.switch_index() {
+                    if self.focus == switch {
+                        focused = items.len();
+                    }
+                    let state = if self.switches { "On" } else { "Off" };
+                    let label = format!("When an account reaches its limit › {state}");
+                    items.extend(wrap::graphemes(&self.numbered(switch, &label), width));
+                }
                 if self.focus == self.add_index() {
                     focused = items.len();
                 }
@@ -400,6 +428,8 @@ impl Panel {
                     ]
                 } else if self.focus == self.add_index() {
                     vec!["  ↑/↓ to move · Enter to add · Esc to go back".into()]
+                } else if self.switch_index() == Some(self.focus) {
+                    self.switch_help(width)
                 } else if self.focus == self.saved.len() {
                     vec![
                         "  ↑/↓ to move · Enter to use this Session".into(),
@@ -433,6 +463,24 @@ impl Panel {
             .flat_map(|row| wrap::graphemes(&row, width))
             .chain(notice)
             .collect()
+    }
+
+    /// What the switch does when it is on, and what it allows.
+    fn switch_help(&self, width: usize) -> Vec<String> {
+        let mut text = format!(
+            "On: this conversation, and the sub-agents' own, go on with the other saved {} \
+             accounts, one after the other, and wait when all are used up.",
+            self.name
+        );
+        // A personal key of OpenCode Go belongs to a subscription.
+        let keys = self.provider != OpenCodeGo::ID;
+        if keys && self.saved.iter().any(|account| account.method == "api_key") {
+            text.push_str(" An API key is billed by use and is passed over.");
+        }
+        let lines = wrap::words(&text, width.saturating_sub(4));
+        let mut help: Vec<String> = lines.iter().map(|line| format!("  {line}")).collect();
+        help.push("  ↑/↓ to move · Enter to switch · Esc to go back".into());
+        help
     }
 
     fn numbered(&self, i: usize, label: &str) -> String {

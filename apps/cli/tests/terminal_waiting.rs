@@ -1320,6 +1320,62 @@ fn suggestion_list(rows: &[(usize, String)]) -> Vec<String> {
     list
 }
 
+/// The names in the window of Ryuzi's command list at its first and at its last command, from a
+/// launch of its own: they are Ryuzi's, not the recording's, and more come.
+fn suggestion_commands() -> [Vec<String>; 2] {
+    let probe = Probe::new();
+    let ws = probe.dir("ws");
+    probe.seed_profile(&[&ws]);
+    let mut steps = vec![
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        text("slash", "/"),
+        wait_for("first", "\n  ❯ /add-dir "),
+        quick(keys("up", &["Up"])),
+        wait_gone("last", "\n  ❯ /add-dir "),
+        quick(keys("clear", &["Ctrl+U"])),
+        wait_gone("cleared", "\n  ❯ /"),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &[],
+        &ws,
+        (120, 40),
+        &steps,
+        &[("ANTHROPIC_MODEL", MODEL.into())],
+    );
+    ["first", "last"].map(|label| {
+        let screen = capture.screen(label);
+        let names = (0..40).map(|at| row(screen, at)).filter_map(|text| {
+            let entry = text
+                .strip_prefix("  ❯ ")
+                .or_else(|| text.strip_prefix("    "))?;
+            Some(entry.split(' ').next()?.to_owned()).filter(|name| name.starts_with('/'))
+        });
+        names.collect()
+    })
+}
+
+/// The marked entry of a recorded list as Ryuzi's list names it: a file, or the command in the
+/// same place of `commands` ([`suggestion_commands`]). Ryuzi's list has no agents here, so it ends
+/// with the last file.
+fn suggestion_marked(list: &[String], commands: &[Vec<String>; 2]) -> Option<String> {
+    let marked = list.iter().find_map(|text| text.strip_prefix("  ❯ "))?;
+    let entry = marked.split("  ").next().unwrap();
+    if !entry.starts_with('/') {
+        return match entry {
+            "* statusline-setup (agent)" => Some("+ charlie.txt".to_owned()),
+            _ => entry.starts_with('+').then(|| entry.to_owned()),
+        };
+    }
+    let place = suggestion_place(list, "/add-dir", None)?;
+    let [first, last] = commands;
+    let name = match usize::try_from(place) {
+        Ok(place) => &first[place],
+        Err(_) => &last[last.len() - place.unsigned_abs() as usize],
+    };
+    Some(format!("{name} "))
+}
+
 /// The marker's place in a list window, from its start when the window starts with `first`,
 /// else (as a negative count) from its end; a window shorter than five rows is the whole list.
 fn suggestion_place(list: &[String], first: &str, recorded: Option<i64>) -> Option<i64> {
@@ -1407,6 +1463,11 @@ fn replay_suggestion_queue(name: &str) {
     }
     let sent = case["expected"]["requestTexts"].strings();
     let recorded = case["steps"].array();
+    let has_lists = recorded
+        .iter()
+        .any(|step| step["input"].to_text().contains("\"/\""));
+    let commands = has_lists.then(suggestion_commands).unwrap_or_default();
+    let mut marked: Option<String> = None;
     for (index, step) in recorded.iter().enumerate() {
         let label = format!("step-{index}");
         let inputs = step["input"].array();
@@ -1441,13 +1502,27 @@ fn replay_suggestion_queue(name: &str) {
                 let draft = common::shell::rows_text(&rows, 40);
                 steps.push(quick(wait_for(&format!("{label}-draft"), &draft)));
                 // That text may stand from the step before: the key moved the cursor alone, closed
-                // the list, or moved only its mark, which a longer quiet is left for.
+                // the list, or moved only its mark.
                 let cursor = &step["drawnCursor"];
                 let (row, column) = (
                     cursor["row"].integer() as usize,
                     cursor["column"].integer() as usize,
                 );
-                match suggestion_list(&suggestion_rows(None, step)).is_empty() {
+                let list = suggestion_list(&suggestion_rows(None, step));
+                let before = std::mem::replace(
+                    &mut marked,
+                    suggestion_marked(&list, &commands).map(|entry| format!("\n  ❯ {entry}")),
+                );
+                match (&marked, before) {
+                    (Some(marked), _) => {
+                        steps.push(quick(wait_for(&format!("{label}-marked"), marked)));
+                    }
+                    (None, Some(before)) => {
+                        steps.push(quick(wait_gone(&format!("{label}-moved"), &before)));
+                    }
+                    (None, None) => {}
+                }
+                match list.is_empty() {
                     true => {
                         steps.push(quick(wait_gone(&format!("{label}-closed"), "\n  ❯ ")));
                         wait_for_inverse(&label, row, column)

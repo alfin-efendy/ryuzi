@@ -1,6 +1,7 @@
 //! Subscription windows have percentages and durations, unlike the API quota observer.
 use super::super::identity;
 use super::{Access, Answer, Response, Value};
+use crate::domain::account_limit::Reached;
 use crate::domain::turn::Limit;
 use time::OffsetDateTime;
 
@@ -28,7 +29,7 @@ const MAX_MINUTES: u64 = 31 * 24 * 60;
 const DEFAULT: &str = "codex";
 
 fn now() -> u64 {
-    OffsetDateTime::now_utc().unix_timestamp().max(0) as u64
+    crate::adapters::output::process::unix_now()
 }
 
 fn timestamp(seconds: u64, now: u64) -> Option<u64> {
@@ -161,6 +162,7 @@ impl Limits {
             ) => {
                 answer.kind = Some("insufficient_quota".into());
                 answer.message = "Quota exceeded. Check your plan and billing details.".into();
+                answer.reached = Some(Reached::default());
             }
             _ => return false,
         }
@@ -207,6 +209,7 @@ impl Limits {
             self.usage_text(error["plan_type"].as_str(), told.map(reset_time), access)
         };
         answer.retry_after = reset.map(|seconds| (seconds - now).to_string());
+        answer.reached = Some(crate::adapters::output::quota::reached(&claim, reset));
         answer.limit = Some(Limit { claim, reset });
     }
 

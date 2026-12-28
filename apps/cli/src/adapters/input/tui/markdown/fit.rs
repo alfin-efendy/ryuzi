@@ -10,7 +10,7 @@ use unicode_width::UnicodeWidthStr;
 use super::{cells, inline_marked, own_colours, unmarked, wrap, wrapped, Chars, ListRow, Mark};
 
 /// The data rows a table draws at most.
-const ROWS: usize = 200;
+pub(super) const ROWS: usize = 200;
 
 /// The lines a cell takes at most in a table.
 const LINES: usize = 4;
@@ -310,7 +310,7 @@ fn rule(room: usize) -> Chars {
 }
 
 /// The line that stands for `hidden` rows, their count grouped in thousands.
-fn more(hidden: usize) -> String {
+pub(super) fn more(hidden: usize) -> String {
     let digits = hidden.to_string();
     let mut count = String::new();
     for (at, digit) in digits.chars().enumerate() {

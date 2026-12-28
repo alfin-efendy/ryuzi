@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use super::agent_records;
 use super::cli::{self, OutputFormat, PrintOptions, Reopen};
 use super::debug::{self, Level};
 use super::failure;
@@ -34,7 +35,9 @@ use crate::adapters::output::settings::{LOCAL_FILE, PROJECT_FILE};
 use crate::adapters::output::{daemon, files, journal, process, profile, temporary};
 use crate::application::assembly::{self, Journal, Notice};
 use crate::application::chat::{Chat, Outgoing, Refused};
-use crate::application::driver::{self, Ending, Handle, PromptFailure, SessionHooks, TurnLog};
+use crate::application::driver::{
+    self, Ending, Handle, PromptFailure, SessionHooks, SharedRecorder, TurnLog,
+};
 use crate::application::hooks::{Blocked, Hook, PromptHooks};
 use crate::application::pricing::{self, Usd};
 use crate::application::retry::{Interrupt, Retrying};
@@ -140,26 +143,51 @@ pub fn fallback(chat: &Chat, selector: Option<&str>) -> Result<Option<ModelRef>,
 /// How a sub-agent's chosen Model is resolved: a Model family as the comparator does, on the
 /// Provider of the run's Model `model` ([`Chat::subagent_resolver`]), any other as `--model` is,
 /// against the run's Providers (ADR 0036). Its requests stay with that Provider; a Model of another
-/// Provider would need consent, which print mode cannot give (ADR 0010) and a sub-agent cannot ask
-/// for: `refused` says so for the Client. The shell resolves its sub-agents' Models the same way,
-/// against each Turn's Model.
-pub fn subagent_models(
-    chat: &Chat,
-    model: &ModelRef,
-    refused: fn(&Refused) -> String,
-) -> agent::Models {
+/// Provider would need consent, which print mode cannot give (ADR 0010). The shell, where a person
+/// can, resolves them with [`Chat::agent_models`] (ADR 0100).
+pub fn subagent_models(chat: &Chat, model: &ModelRef) -> agent::Models {
     let resolve = chat.subagent_resolver(model);
     let provider = model.provider.clone();
     let names = chat.providers();
     Arc::new(move |selected| match resolve(selected) {
-        Ok(model) if model.provider == provider => Ok(model.id),
+        Ok(model) if model.provider == provider => Ok(model.id.into()),
         Ok(model) => {
             let name = names.iter().find(|(id, _)| *id == model.provider);
             let name = name.map(|(_, name)| name.clone()).unwrap_or_default();
-            Err(refused(&Refused::Consent { model, name }))
+            Err(selection::refused(&Refused::Consent { model, name }))
         }
-        Err(why) => Err(refused(&Refused::Unresolved(why))),
+        Err(why) => Err(selection::refused(&Refused::Unresolved(why))),
     })
+}
+
+/// Keeps each sub-agent's conversation and metadata beside the transcript of `recorder`, as the
+/// shell does.
+fn keep_agents<E: Effects + Send + 'static>(
+    session: &assembly::Session<E>,
+    recorder: &SharedRecorder,
+) {
+    let path = (recorder.lock().unwrap_or_else(PoisonError::into_inner)).transcript_path();
+    let places = (session
+        .actions
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner))
+    .places();
+    let (Some(path), Some(root)) = (path, places.root()) else {
+        return;
+    };
+    let records = agent_records::Records {
+        folder: path.with_extension("").join("subagents"),
+        cwd: root.to_owned(),
+        entrypoint: Entrypoint::Print,
+        mask: session.chat.credential_mask().clone(),
+        failed: Arc::new(|id, why| {
+            debug::try_log(
+                Level::Error,
+                &format!("sub-agent {id} was not recorded: {why}"),
+            );
+        }),
+    };
+    session.turns.keep_agents(records.keep());
 }
 
 /// What print mode answers with: the chat whose Session holds the configured Model, that Model's
@@ -988,7 +1016,7 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         {
             let mut actions = (run.session.actions.lock()).unwrap_or_else(PoisonError::into_inner);
             actions.set_task_tools(Some(&run.model.id), |key| std::env::var(key).ok());
-            let models = subagent_models(&run.session.chat, &run.model, selection::refused);
+            let models = subagent_models(&run.session.chat, &run.model);
             actions.resolve_subagent_models(models);
             if let Some(schema) = &options.limits.json_schema {
                 actions.set_structured_output(schema.clone());
@@ -1022,6 +1050,9 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         .session
         .bind_recorder(fresh, options.persist, recipient.as_deref(), &Disk)
         .expect("print mode's Session has a journal");
+    if options.persist {
+        keep_agents(&run.session, &journal.recorder);
+    }
     // A worker panic closes the channel. Let print mode report that failure in the
     // selected format without Rust writing a second diagnostic to stderr; the panic
     // itself goes to the debug log, so that its cause is not lost.

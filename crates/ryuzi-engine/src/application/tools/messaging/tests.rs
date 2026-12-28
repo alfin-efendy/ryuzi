@@ -988,6 +988,12 @@ impl Peers for Machine {
 
     fn forget_idle(&self, _: &str) {}
 
+    fn expect_receipt(&self, _: &str, _: &str, _: &str) -> bool {
+        true
+    }
+
+    fn forget_receipt(&self, _: &str) {}
+
     fn message_id(&self) -> String {
         "id".into()
     }
@@ -1128,6 +1134,7 @@ fn an_observers_send_reaches_no_session() {
         description: "Mate".into(),
         prompt: "wait.".into(),
         call: "toolu_t".into(),
+        run: Default::default(),
     };
     team.join(mate, Cancel::default());
     for to in ["mate", "beta", &format!("uds:{BETA_PIPE}")] {

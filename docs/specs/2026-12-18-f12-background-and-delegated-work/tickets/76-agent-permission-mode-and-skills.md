@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/76
 type: story
 title: "Apply a definition's permission mode and skills to a sub-agent"
-status: ready-for-agent
+status: done
 blocked_by: [05]
 covers: [R14]
 areas: [agent-definition-members]

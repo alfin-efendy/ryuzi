@@ -124,7 +124,7 @@ pub(super) fn asked_for(shell: &mut Shell) -> Launch {
     Launch::from_json(&launch).unwrap()
 }
 
-fn asks_again(launch: &Launch) -> bool {
+pub(super) fn asks_again(launch: &Launch) -> bool {
     launch
         .options
         .iter()

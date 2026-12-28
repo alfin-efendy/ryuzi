@@ -10,6 +10,8 @@ pub(super) enum Dismiss {
     Close,
     Back,
     Switch,
+    /// A sub-agent's question, which one Ctrl+C answers.
+    Question,
     Exit,
 }
 
@@ -66,6 +68,10 @@ impl Cancellation {
             Action::No => {
                 *self = Self::default();
                 return Some(Key::Esc);
+            }
+            Action::Interrupt if dialog == Dismiss::Question => {
+                *self = Self::default();
+                return Some(Key::CtrlC);
             }
             Action::Interrupt => &mut self.interrupt,
             Action::Exit => &mut self.exit,

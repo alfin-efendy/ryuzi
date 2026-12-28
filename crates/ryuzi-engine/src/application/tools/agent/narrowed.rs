@@ -12,6 +12,7 @@ use super::{
     Template, Tools, FRAME, GENERAL, INSTRUCTIONS, WORKFLOW, WORKFLOW_SCHEMA,
 };
 use crate::domain::permission::{parsed_entry, Policy};
+use crate::domain::release::Picked;
 
 /// What follows a named type's instructions (chunk-dy1shxyf.js `ca` and `wr`;
 /// workflow-agent-types-print.json, roles): Ryuzi's own words for the comparator's facts.
@@ -26,7 +27,7 @@ pub(super) struct Readied {
     pub(super) context: Context,
     pub(super) kind: String,
     pub(super) built_in: bool,
-    pub(super) model: Option<String>,
+    pub(super) model: Option<Picked>,
     pub(super) effort: Option<String>,
 }
 
@@ -91,7 +92,7 @@ impl Template {
                         match (model.eq_ignore_ascii_case("inherit"), &self.runner.models) {
                             (true, _) => None,
                             (false, Some(models)) => Some(models(model)?),
-                            (false, None) => Some(model.to_owned()),
+                            (false, None) => Some(model.to_owned().into()),
                         }
                     }
                     _ => asked.model.clone(),
@@ -142,7 +143,7 @@ impl Template {
             restricted.map_err(|why| Refusal {
                 why,
                 agent: Some(task_id(Instant::now())),
-                model: model.clone(),
+                model: model.as_ref().map(Picked::name),
             })?;
         }
         let mut context = self.context.clone();

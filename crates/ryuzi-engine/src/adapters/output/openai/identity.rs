@@ -304,7 +304,7 @@ pub(super) struct CodexIdentity {
     pub(super) lite: bool,
 }
 
-fn is_responses_lite_model(model: &str) -> bool {
+pub(super) fn is_responses_lite_model(model: &str) -> bool {
     let lower = model.to_ascii_lowercase();
     let base = lower.split('(').next().unwrap_or(&lower).trim();
     let base = base.strip_suffix("[1m]").unwrap_or(base);

@@ -700,6 +700,244 @@ fn a_background_sub_agent_refused_twice_is_told_as_failed() {
     assert_eq!(run.requests.len(), 5);
 }
 
+/// A background sub-agent whose reply after a tool round stops at the output limit with thinking
+/// alone is told so once, and when its next one stops there too it is told as failed at the limit,
+/// not as finished with nothing to say (dogfood finding 2026-12-27).
+#[test]
+fn a_background_sub_agent_cut_at_the_output_limit_is_told_as_failed() {
+    let fixture = common::fixture("print/unfinished-reply.json");
+    let cut = ["msg_cut1: thinking, refusal", "msg_cut2: thinking, refusal"].map(|script| {
+        let script = fixture["scripts"][script].str();
+        script.replace("\"refusal\"", "\"max_tokens\"")
+    });
+    let read = r#"{"file_path":"none.txt"}"#;
+    let read = common::mock::tool_use_script("msg_read", "toolu_read", "Read", read);
+    let child = [read, cut[0].clone(), cut[1].clone()];
+    let run = launched(ARGS, &Setup::default(), unset(), &child);
+    let last = run.requests.len() - 1;
+    let told: Vec<usize> = (0..=last)
+        .filter(|n| {
+            body(&run, *n)
+                .to_string()
+                .contains("Output token limit hit.")
+        })
+        .collect();
+    assert_eq!(told.len(), 1, "requests that follow the cut reply up");
+    let prompt = last_prompt(&run, last);
+    assert!(prompt.contains("<status>failed</status>"), "{prompt}");
+    let reason = failure_reason(&run, last);
+    assert!(reason.contains("stopped at the output limit"), "{reason}");
+    assert!(reason.contains(" output tokens"), "{reason}");
+    assert_eq!(run.requests.len(), 6);
+}
+
+/// A reply of `blocks`, each a kind, its text, signature or input, and whether it stops, that
+/// ends for `stop`.
+fn stopped_script(id: &str, blocks: &[(&str, &str, bool)], stop: &str) -> String {
+    let mut events = vec![format!(
+        r#"{{"type":"message_start","message":{{"id":"{id}","type":"message","role":"assistant","model":"{{{{model}}}}","content":[],"stop_reason":null,"stop_sequence":null,"usage":{{"input_tokens":12,"output_tokens":1}}}}}}"#
+    )];
+    for (n, (kind, text, stops)) in blocks.iter().enumerate() {
+        let (block, delta) = match *kind {
+            "text" => (
+                json!({"type":"text","text":""}),
+                json!({"type":"text_delta","text":text}),
+            ),
+            "thinking" => (
+                json!({"type":"thinking","thinking":"","signature":""}),
+                json!({"type":"signature_delta","signature":text}),
+            ),
+            tool => (
+                json!({"type":"tool_use","id":format!("toolu_{id}_{n}"),"name":tool,"input":{}}),
+                json!({"type":"input_json_delta","partial_json":text}),
+            ),
+        };
+        let start = json!({"type":"content_block_start","index":n,"content_block":block});
+        let delta = json!({"type":"content_block_delta","index":n,"delta":delta});
+        events.extend([start.to_string(), delta.to_string()]);
+        if *stops {
+            events.push(json!({"type":"content_block_stop","index":n}).to_string());
+        }
+    }
+    let end = json!({"type":"message_delta","delta":{"stop_reason":stop,"stop_sequence":null},
+        "usage":{"output_tokens":5}});
+    events.push(end.to_string());
+    events.push(r#"{"type":"message_stop"}"#.to_owned());
+    let named = |data: &String| {
+        let kind: Value = serde_json::from_str(&data.replace("{{model}}", "m")).unwrap();
+        let kind = kind["type"].as_str().unwrap();
+        format!("event: {kind}\ndata: {data}\n\n")
+    };
+    events.iter().map(named).collect()
+}
+
+/// [`ARGS`] in a mode that lets a sub-agent write.
+fn writing() -> Vec<&'static str> {
+    [ARGS, &["--permission-mode", "acceptEdits"]].concat()
+}
+
+const WRITE: &str = r#"{"file_path":"out.txt","content":"all of it"}"#;
+
+/// A run whose main conversation starts one sub-agent within its call; `child` are the sub-agent's
+/// replies.
+fn within(argv: &[&str], child: &[String]) -> ToolRun {
+    ToolRun::new(argv, &Setup::default(), |_| {
+        let mut scripts = vec![delegate(input())];
+        scripts.extend(child.iter().cloned());
+        scripts.push(text_script("msg_main", "MAIN_DONE"));
+        scripts
+    })
+}
+
+/// How many requests of `run` tell a reply that it stopped at the output limit.
+fn followed_up(run: &ToolRun) -> usize {
+    let bodies = run.requests.iter().map(|request| request["bodyUtf8"].str());
+    bodies
+        .filter(|body| body.contains("Output token limit hit."))
+        .count()
+}
+
+/// The whole call of a sub-agent's reply that stopped at the output limit runs, in the background
+/// and within the call, and the sub-agent goes on with its result (ADR 0039).
+#[test]
+fn a_sub_agents_whole_call_at_the_output_limit_runs() {
+    let child = [
+        stopped_script("cut", &[("Write", WRITE, true)], "max_tokens"),
+        text_script("msg_end", "The report is written."),
+    ];
+    let argv = writing();
+    let run = launched(&argv, &Setup::default(), unset(), &child);
+    let last = run.requests.len() - 1;
+    assert_notified(
+        &run,
+        last,
+        &launch(&run, 1, 0),
+        ("toolu_sa_pr_1", "Say SUB_ALPHA"),
+        Ok(("The report is written.", 1)),
+    );
+    let within = within(&argv, &child);
+    let result = &call_results(&within, within.requests.len() - 1)[0];
+    assert!(result.get("is_error").is_none(), "{result}");
+    for run in [&run, &within] {
+        let written = fs::read_to_string(run.dirs.workspace.join("out.txt")).unwrap();
+        assert_eq!(written, "all of it");
+        assert_eq!(followed_up(run), 0);
+    }
+}
+
+/// A sub-agent's call that the output limit cut is followed up once, whatever text stands before
+/// it: the sub-agent goes on from there, or has failed at the limit when its next reply is cut in
+/// a call too. The Provider can stop the block of the call it cut, or leave it open, and can cut
+/// it before any of its input came.
+#[test]
+fn a_sub_agents_call_cut_at_the_output_limit_is_followed_up() {
+    for (input, stops) in [(&WRITE[..40], true), (&WRITE[..40], false), ("", true)] {
+        let blocks = [
+            ("text", "I write the report now.", true),
+            ("Write", input, stops),
+        ];
+        let cut = |id: &str| stopped_script(id, &blocks, "max_tokens");
+        let child = [cut("cut"), text_script("msg_end", "In smaller pieces.")];
+        let run = launched(&writing(), &Setup::default(), unset(), &child);
+        let prompt = last_prompt(&run, run.requests.len() - 1);
+        assert!(
+            prompt.contains("<result>In smaller pieces.</result>"),
+            "{prompt}"
+        );
+        assert_eq!(followed_up(&run), 1);
+
+        let run = launched(
+            &writing(),
+            &Setup::default(),
+            unset(),
+            &[cut("cut1"), cut("cut2")],
+        );
+        let last = run.requests.len() - 1;
+        let prompt = last_prompt(&run, last);
+        assert!(prompt.contains("<status>failed</status>"), "{prompt}");
+        assert_eq!(
+            failure_reason(&run, last),
+            "Agent terminated early due to an API error: The last reply stopped at the output \
+             limit, after 5 output tokens, in the middle of a tool call, which did not run."
+        );
+        assert_eq!(followed_up(&run), 1);
+
+        let within = within(&writing(), &[cut("cut1"), cut("cut2")]);
+        let result = &call_results(&within, within.requests.len() - 1)[0];
+        assert_eq!(result["is_error"], true, "{result}");
+        let told = result["content"].to_string();
+        assert!(told.contains("in the middle of a tool call"), "{told}");
+        assert!(!within.dirs.workspace.join("out.txt").exists());
+    }
+}
+
+/// The text of a sub-agent's last reply that the output limit cut is its result, with a line that
+/// says so, in the background and within the call.
+#[test]
+fn a_sub_agents_text_cut_at_the_output_limit_says_so() {
+    let child = [stopped_script(
+        "cut",
+        &[("text", "The first of nine findings is", true)],
+        "max_tokens",
+    )];
+    let told = "The first of nine findings is\n[This reply was cut at the output limit.]";
+    let run = launched(ARGS, &Setup::default(), unset(), &child);
+    let prompt = last_prompt(&run, run.requests.len() - 1);
+    assert!(prompt.contains("<status>completed</status>"), "{prompt}");
+    assert!(
+        prompt.contains(&format!("<result>{told}</result>")),
+        "{prompt}"
+    );
+    let within = within(ARGS, &child);
+    let result = &call_results(&within, within.requests.len() - 1)[0];
+    assert!(result.get("is_error").is_none(), "{result}");
+    let text = result["content"].as_str().unwrap();
+    let told = told.replace('\n', "\n  ");
+    assert!(text.contains(&told), "{text}");
+}
+
+/// The request after a followed-up reply starts with what the follow-up's request sent, its text
+/// behind the tool results included: the thinking that came after it goes back, and a Model that
+/// checks what stood before its thinking finds that unchanged (ADR 0099).
+#[test]
+fn the_follow_ups_text_stays_before_the_thinking_it_led_to() {
+    let read = r#"{"file_path":"none.txt"}"#;
+    let thinks = |id: &str, signature: &str| {
+        let blocks = [("thinking", signature, true), ("Read", read, true)];
+        stopped_script(id, &blocks, "tool_use")
+    };
+    let child = [
+        thinks("one", "c2lnMQ=="),
+        stopped_script("cut", &[("thinking", "c2lnMg==", true)], "max_tokens"),
+        thinks("two", "c2lnMw=="),
+        text_script("msg_end", "SUB_ALPHA done"),
+    ];
+    let mut input = unset();
+    input["model"] = json!("sonnet");
+    let run = launched(ARGS, &Setup::default(), input, &child);
+    let sent: Vec<Vec<Value>> = (0..run.requests.len())
+        .filter(|n| !run.requests[*n]["bodyUtf8"].str().contains(MAIN))
+        .map(|n| {
+            let mut messages = body(&run, n)["messages"].as_array().unwrap().clone();
+            // The cache breakpoint moves with the last message.
+            for block in (messages.iter_mut())
+                .flat_map(|message| message["content"].as_array_mut())
+                .flatten()
+            {
+                block.as_object_mut().unwrap().remove("cache_control");
+            }
+            messages
+        })
+        .collect();
+    let [_, _, followed, next] = sent.as_slice() else {
+        panic!("{} requests", sent.len())
+    };
+    let told = followed.last().unwrap().to_string();
+    assert!(told.contains("Output token limit hit."), "{told}");
+    assert_eq!(followed[..], next[..followed.len()]);
+    assert!(next[followed.len()].to_string().contains("c2lnMw=="));
+}
+
 /// A mock started with `options` whose queue is a launch's: the Agent call without the
 /// run_in_background member, the main conversation's MAIN_DONE, the sub-agent's SUB_ALPHA done
 /// and, for the notification, NOTIFIED.
@@ -1381,15 +1619,18 @@ fn stream_hides_child_rounds() {
         assert_eq!(record["parent_tool_use_id"], "toolu_sa_pr_1", "{record}");
     }
     assert!(run.stdout().contains("MAIN_DONE"));
-    let journals = run
-        .dirs
-        .entries("config")
-        .into_iter()
-        .filter(|p| p.ends_with(".jsonl"))
-        .collect::<Vec<_>>();
-    assert_eq!(journals.len(), 1);
-    let journal = fs::read_to_string(run.dirs.dir("config").join(&journals[0])).unwrap();
-    assert!(!journal.contains("HIDDEN_CHILD_ID"));
+    // The sub-agent has a transcript of its own (fixtures/background/subagent-error-print.json,
+    // entriesAfterExit.journals), and the Session's holds none of its rounds.
+    let entries = run.dirs.entries("config").into_iter();
+    let journals: Vec<(bool, bool)> = entries
+        .filter(|path| path.ends_with(".jsonl"))
+        .map(|path| {
+            let text = fs::read_to_string(run.dirs.dir("config").join(&path)).unwrap();
+            (path.contains("subagents"), text.contains("HIDDEN_CHILD_ID"))
+        })
+        .collect();
+    assert_eq!(journals.len(), 2, "{journals:?}");
+    assert!(journals.iter().all(|(child, holds)| child == holds));
 }
 
 const GENERAL_LINE: &str = "- general-purpose: For a task of many steps that needs searching, reading and running commands: a question to research across the code, something to find, or a self-contained piece of work to carry out.";

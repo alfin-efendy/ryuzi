@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/94
 type: story
 title: "Let sub-agents send messages to each other and to the main conversation"
-status: ready-for-agent
+status: done
 blocked_by: [56, 57]
 covers: [R19]
 areas: [agent-message-senders]

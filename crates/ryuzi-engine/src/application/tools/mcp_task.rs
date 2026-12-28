@@ -796,7 +796,10 @@ impl<E: Effects> Actions<E> {
         task.remote = remote;
         task.kept = self.judged().entrypoint() == Entrypoint::Shell;
         let (kind, about) = (board::Kind::Call, task.description());
-        task._posted = Some(self.board.post(kind, &task.id, &about, task.started));
+        task._posted = Some(
+            self.board
+                .post(kind, &task.id, &about, "", task.started, None),
+        );
         self.mcp_tasks.register(task);
         text
     }
@@ -934,6 +937,7 @@ fn shell(task: &McpTask) -> RunningShell {
         command: String::new(),
         started: task.started,
         moved_at_timeout: None,
+        monitor: false,
     }
 }
 

@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/80
 type: story
 title: "Enter and leave a worktree from the shell"
-status: ready-for-agent
+status: done
 blocked_by: [25]
 covers: [R58]
 areas: [worktree-shell]

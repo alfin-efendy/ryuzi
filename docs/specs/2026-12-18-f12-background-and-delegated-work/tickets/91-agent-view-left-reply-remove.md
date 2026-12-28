@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/91
 type: story
 title: "Leave for the agent view with ←, and reply or remove there"
-status: ready-for-agent
+status: done
 blocked_by: [18, 20, 23, 90]
 covers: [R42, R44, R46]
 areas: [agent-view-session-actions]

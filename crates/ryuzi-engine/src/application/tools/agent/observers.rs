@@ -670,6 +670,7 @@ impl Pairing {
             fork: None,
             place: super::nesting::Place::outside_the_count(),
             isolated: false,
+            choices: Default::default(),
             mate: None,
             inbox: Default::default(),
             resumable: false,
@@ -1003,8 +1004,13 @@ fn blueprint<E: Effects>(actions: &Actions<E>, name: &str, kind: Kind<'_>) -> Bl
     let defined = file.as_ref().map(|file| &*file.definition);
     let (model, effort) = chosen(&unnamed(), defined, &actions.agents.defaults, false);
     let model = match (model, &actions.agents.models) {
-        // A Model that cannot be resolved leaves the observer on the conversation's.
-        (Some(selected), Some(models)) => models(&selected).ok(),
+        // A Model that cannot be resolved leaves the observer on the conversation's. So does one
+        // of another Provider: what an observer is sent tells of the watched conversation, which
+        // no yes for sub-agents covers (ADR 0100).
+        (Some(selected), Some(models)) => {
+            let picked = models(&selected).ok().filter(|picked| picked.to.is_none());
+            picked.map(|picked| picked.id)
+        }
         (model, _) => model,
     };
     if let Some(file) = &file {
@@ -1325,6 +1331,7 @@ impl<E: Effects> Actions<E> {
                 command: String::new(),
                 started: Instant::now(),
                 moved_at_timeout: None,
+                monitor: false,
             },
             running: Vec::new(),
             launched: None,

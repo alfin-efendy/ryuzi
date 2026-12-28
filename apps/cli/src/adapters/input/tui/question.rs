@@ -8,6 +8,7 @@ use super::markdown;
 use super::option_clicks::Options;
 use super::view::Entry;
 use super::wrap;
+use super::yes_no::{Press, Prompt, WINDOW};
 use crate::application::tools::{
     question::{self, Item},
     Answer, Report,
@@ -208,14 +209,15 @@ pub(super) struct Dialog {
 }
 
 /// What the screen-reader mode keeps for the open page: the typed answer, whether Other's input
-/// is open, and the message above the answer line (chunk-yvcsrpsf.js, `L$e` for the choices and
-/// `U4i` for the review; fixtures/terminal/screen-reader-questions-and-groups-120x40.json).
+/// is open, and the message above the answer line; and the review's own prompt (chunk-yvcsrpsf.js,
+/// `L$e` for the choices and `U4i` for the review; fixtures/terminal/screen-reader-questions-and-groups-120x40.json).
 #[derive(Default)]
 struct Reading {
     text: String,
     /// While Other is open, the numbers restored by Escape (empty for single choice).
     other: Option<String>,
     message: Option<String>,
+    review: Prompt,
 }
 
 fn shown(text: &str) -> std::borrow::Cow<'_, str> {
@@ -649,6 +651,16 @@ impl Dialog {
             .collect()
     }
 
+    /// The page's frame was written at `now`: it takes keys from then on, and the review's prompt
+    /// starts the time in which it refuses them with its first frame. The dialog names none of its
+    /// own (chunk-7efwbsvy.js `jde`, chunk-5evxgd5d.js `Ts`).
+    pub fn drawn_at(&mut self, now: Instant) {
+        self.drawn = true;
+        if self.on_review() && self.reading.review.undrawn() {
+            self.reading.review = Prompt::drawn(now, WINDOW);
+        }
+    }
+
     fn move_to(&mut self, page: usize) {
         self.page = page;
         // Every page change clears the drawn mark so keys read before the new page's frame is
@@ -678,7 +690,13 @@ impl Dialog {
     // chunk-vd2jpngb.js nJn/NI (no length limit or placeholder), chunk-w66j2zem.js IJ/Ve
     // (multi-select), chunk-7efwbsvy.js jde / chunk-5evxgd5d.js Ts (review ignores paste).
     pub fn paste(&mut self, text: &str) {
-        if !self.drawn || self.on_review() {
+        if !self.drawn {
+            return;
+        }
+        if self.on_review() {
+            if self.reader.get() {
+                self.reading.review.paste(Instant::now());
+            }
             return;
         }
         let pasted = normalize_paste(text, false);
@@ -792,14 +810,24 @@ impl Dialog {
         self.key(Key::Enter, whole, transcript)
     }
 
-    pub fn key(
+    /// [`Self::press`] for a key read now that nothing of its write follows.
+    pub fn key(&mut self, key: Key, size: (usize, usize), transcript: &mut Vec<Entry>) -> bool {
+        let press = Press {
+            read: Instant::now(),
+            more: false,
+        };
+        self.press(key, press, size, transcript)
+    }
+
+    pub fn press(
         &mut self,
         key: Key,
+        press: Press,
         (width, height): (usize, usize),
         transcript: &mut Vec<Entry>,
     ) -> bool {
         if self.reader.get() && self.drawn {
-            return self.reader_key(key, transcript);
+            return self.reader_key(key, press, transcript);
         }
         // chunk-7efwbsvy.js, `Pde`: Esc in the notes field closes it.
         if key == Key::Esc && self.drawn && self.on_other() && self.previewed(self.page) {
@@ -1110,9 +1138,9 @@ impl Dialog {
                     lines.push(format!("→ {}", shown(&value)));
                 }
             }
-            lines.push("y. Submit answers".into());
-            lines.push("n. Cancel".into());
-            "Enter y/n: ".to_owned()
+            let (asked, caret) = self.reading.review.lines("Submit answers", "Cancel");
+            lines.extend(asked);
+            return (lines, caret);
         } else {
             let item = &self.items[self.page];
             lines.extend(quoted(&item.question));
@@ -1165,29 +1193,20 @@ impl Dialog {
     /// which takes any character, asks for text on an empty Enter and returns to the list on
     /// Escape; Escape on the list declines. The review takes any characters and answers y or n
     /// (chunk-yvcsrpsf.js, `L$e` and `U4i`; screen-reader-questions-and-groups-120x40.json).
-    fn reader_key(&mut self, key: Key, transcript: &mut Vec<Entry>) -> bool {
+    fn reader_key(&mut self, key: Key, press: Press, transcript: &mut Vec<Entry>) -> bool {
         let reading = &mut self.reading;
         if self.page == self.items.len() {
-            match key {
-                Key::Esc | Key::CtrlC => return self.finish(Answer::No, transcript),
-                Key::Enter => {
-                    let text = std::mem::take(&mut reading.text);
-                    match text.trim().to_lowercase().as_str() {
-                        "y" | "yes" => return self.finish(self.selection(), transcript),
-                        "n" | "no" => return self.finish(Answer::No, transcript),
-                        _ => reading.message = Some("Answer y or n.".into()),
-                    }
-                }
-                Key::Backspace | Key::Delete => {
-                    reading.text.pop();
-                }
-                Key::Char(c) => {
-                    reading.message = None;
-                    reading.text.push(c);
-                }
-                _ => {}
-            }
-            return false;
+            let answer = match key {
+                Key::CtrlC => Some(false),
+                // Nothing read before the page was on the screen answers it.
+                _ if reading.review.unseen_at(press.read) => None,
+                key => reading.review.key(key, press),
+            };
+            return match answer {
+                Some(true) => self.finish(self.selection(), transcript),
+                Some(false) => self.finish(Answer::No, transcript),
+                None => false,
+            };
         }
         let count = self.items[self.page].options.len();
         let multi = self.items[self.page].multi_select;
@@ -1962,6 +1981,66 @@ mod tests {
         assert_eq!(
             dialog.reader_lines().0[0],
             r#"Questions: "A, B", "Answered?", Size"#
+        );
+    }
+
+    /// screen-reader-yes-no-120x40.json, review-paste: a paste on the review page clears the typed
+    /// answer and answers nothing, nor do the words of one write that come without a paste's
+    /// marks.
+    #[test]
+    fn a_paste_on_the_review_page_clears_the_typed_answer() {
+        let recording: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../../tests/fixtures/terminal/screen-reader-yes-no-120x40.json"
+        ))
+        .unwrap();
+        let launches = recording["launches"].as_array().unwrap();
+        let launch = launches.iter().find(|l| l["name"] == "review-paste");
+        // The recorded lines from the questions' headers down, below the prompt that asked them.
+        let recorded = |label: &str| -> Vec<String> {
+            let snapshots = launch.unwrap()["snapshots"].as_array().unwrap();
+            let snapshot = snapshots.iter().find(|s| s["label"] == label).unwrap();
+            let rows = snapshot["rows"].as_object().unwrap();
+            let mut rows: Vec<(usize, String)> = (rows.iter())
+                .map(|(row, text)| (row.parse().unwrap(), text.as_str().unwrap().to_owned()))
+                .collect();
+            rows.sort_unstable();
+            let lines = rows.into_iter().map(|(_, text)| text);
+            lines
+                .skip_while(|line| !line.starts_with("Questions: "))
+                .collect()
+        };
+        let items = vec![sample_items().remove(0), sample_items().remove(2)];
+        let (mut dialog, rx) = read_dialog(items);
+        let mut transcript = Vec::new();
+        for _ in 0..2 {
+            dialog.drawn = true;
+            dialog.key(Key::Char('1'), (120, 40), &mut transcript);
+            dialog.key(Key::Enter, (120, 40), &mut transcript);
+        }
+        dialog.drawn = true;
+        assert_eq!(dialog.reader_lines().0, recorded("ask"));
+        dialog.key(Key::Char('y'), (120, 40), &mut transcript);
+        assert_eq!(dialog.reader_lines().0, recorded("y"));
+        dialog.paste("es");
+        assert_eq!(dialog.reader_lines().0, recorded("paste"));
+        assert!(!dialog.key(Key::Enter, (120, 40), &mut transcript));
+        assert_eq!(dialog.reader_lines().0, recorded("enter"));
+        let mut press = |key, more, after| {
+            let read = Instant::now() + std::time::Duration::from_secs(after);
+            dialog.press(key, Press { read, more }, (120, 40), &mut transcript)
+        };
+        for (key, more) in [('y', true), ('e', true), ('s', false)] {
+            press(Key::Char(key), more, 1);
+        }
+        assert!(!press(Key::Enter, false, 1));
+        press(Key::Char('y'), false, 2);
+        assert!(press(Key::Enter, false, 2));
+        assert_eq!(
+            rx.recv().unwrap(),
+            Answer::Selected(vec![
+                ("Which color?".into(), vec!["Red".into()]),
+                ("Which size?".into(), vec!["Small".into()]),
+            ])
         );
     }
 

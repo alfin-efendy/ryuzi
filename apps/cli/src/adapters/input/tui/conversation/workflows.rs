@@ -8,7 +8,7 @@ use super::workflow_review::one_line;
 use super::*;
 use crate::adapters::output::workflow::QuickJs;
 use crate::application::tools::mcp_task::StoppedByPerson;
-use crate::application::tools::workflow::{Launched, Seen, State, Watch, NOT_LAUNCHED};
+use crate::application::tools::workflow::{Launched, Resume, Seen, State, Watch, NOT_LAUNCHED};
 use crate::application::workflow::validation::{self, Origin};
 use crate::domain::orchestration::Switches;
 
@@ -44,8 +44,11 @@ pub(super) struct Workflows {
     /// Every run this Session launched, in launch order, for /workflows: it stays there after
     /// its row left.
     session: Vec<Watch>,
-    /// Until when the notice of a /workflows panel closed during a Turn stands.
-    pub(super) dismissed_until: Option<Instant>,
+    /// What a /workflows panel that was opened during a Turn left when it closed, and until when
+    /// it stands.
+    pub(super) notice: Option<(String, Instant)>,
+    /// The prompts that resume paused runs, asked for while a Turn runs.
+    pub(super) resuming: Vec<String>,
     /// The rows under the composer when the shell last looked.
     drawn: Vec<String>,
     /// The workflow switches of the Session.
@@ -74,7 +77,7 @@ struct Shown {
 impl Shown {
     /// Whether its end is still to be told.
     fn pending(&self) -> bool {
-        !self.told && self.watch.state() != State::Stopped
+        !self.told && !matches!(self.watch.state(), State::Stopped | State::Paused)
     }
 
     /// When its row leaves: once it ended and its end was told, or a stop ended it. A stopped run's
@@ -99,6 +102,7 @@ impl Workflows {
     /// since its end and its agents' questions still come to the shell.
     pub(super) fn clear(&mut self) {
         self.runs.retain(Shown::pending);
+        self.resuming.clear();
         self.forget_ended();
     }
 
@@ -132,10 +136,13 @@ impl Workflows {
         runs.map(|run| &run.watch)
     }
 
-    /// Takes up the runs launched since it last looked.
+    /// Takes up the runs launched since it last looked. A run that resumes a paused one stands in
+    /// its place, whose call then points at /workflows.
     pub(super) fn take_up(&mut self) {
         let mut launched = self.launched.lock().unwrap_or_else(|p| p.into_inner());
         for watch in launched.drain(..) {
+            let paused = |run: &Shown| run.watch.state() == State::Paused;
+            (self.runs).retain(|run| !paused(run) || run.watch.id() != watch.id());
             self.session.push(watch.clone());
             self.runs.push(Shown {
                 watch,
@@ -145,9 +152,11 @@ impl Workflows {
         }
     }
 
-    /// The runs that have a row under the composer, in launch order.
+    /// The runs that have a row under the composer, in launch order: a paused one has none
+    /// (fixtures/background/workflow-panel-actions-120x40.json, wa-view-pause).
     fn listed(&self) -> impl Iterator<Item = &Shown> {
-        self.runs.iter().filter(|run| !run.cleared)
+        let listed = |run: &&Shown| !run.cleared && run.watch.state() != State::Paused;
+        self.runs.iter().filter(listed)
     }
 
     /// Marks the end of the run of the Task `task` told.
@@ -241,7 +250,8 @@ impl Workflows {
     /// is cleared.
     pub(super) fn close_selected(&mut self) -> Option<StoppedByPerson> {
         let at = self.focused()?;
-        let run = self.runs.iter_mut().filter(|run| !run.cleared).nth(at)?;
+        let task = self.listed().nth(at)?.watch.task.clone();
+        let run = self.runs.iter_mut().find(|run| run.watch.task == task)?;
         if run.watch.state() == State::Running {
             return run.watch.stop_by_person();
         }
@@ -250,6 +260,57 @@ impl Workflows {
             self.keep_selected(Some(at));
         }
         None
+    }
+
+    /// The last launched run of the Session with the ID `id`.
+    fn of(&self, id: &str) -> Option<&Watch> {
+        self.session.iter().rev().find(|watch| watch.id() == id)
+    }
+
+    /// x on the run `id` in /workflows: the stop of its row.
+    pub(super) fn stop(&self, id: &str) -> Option<StoppedByPerson> {
+        self.of(id)?.stop_by_person()
+    }
+
+    /// p on the running run `id` in /workflows, whose row under the composer leaves.
+    pub(super) fn pause(&mut self, id: &str) -> Option<StoppedByPerson> {
+        let at = self.focused();
+        let paused = self.of(id)?.pause_by_person();
+        self.keep_selected(at);
+        paused
+    }
+
+    /// r on the running agent `agent` of the run `id` in /workflows.
+    pub(super) fn restart_agent(&self, id: &str, agent: &str) {
+        if let Some(run) = self.of(id) {
+            run.restart_agent(agent);
+        }
+    }
+
+    /// x on the running agent `agent` of the run `id` in /workflows, which goes on.
+    pub(super) fn skip_agent(&self, id: &str, agent: &str) {
+        if let Some(run) = self.of(id) {
+            run.skip_agent(agent);
+        }
+    }
+
+    /// p on the paused run `id` in /workflows.
+    pub(super) fn resume(&self, id: &str) -> Option<Resume> {
+        self.of(id)?.resume_by_person()
+    }
+
+    /// Stops the run that the Workflow call `call` launched, if it runs: what the next prompt
+    /// tells of it.
+    pub(super) fn stop_launched_by(&mut self, call: &str) -> Option<StoppedByPerson> {
+        self.take_up();
+        let runs = self.runs.iter().map(|run| &run.watch);
+        (runs.filter(|watch| watch.launched_by(call))).find_map(Watch::stop_by_person)
+    }
+
+    /// Whether the run that the Workflow call `call` launched, or an agent of it, still runs.
+    pub(super) fn goes_on(&self, call: &str) -> bool {
+        let mut runs = self.runs.iter().map(|run| &run.watch);
+        runs.any(|watch| watch.launched_by(call) && !watch.exited())
     }
 
     /// A row for each run on a screen `width` columns wide: the pointer on the selected one, its
@@ -304,7 +365,9 @@ impl Workflows {
             else {
                 continue;
             };
-            let run = self.listed().find(|run| run.watch.task == *task);
+            // A paused run's call says what it said while it ran, until the run is resumed.
+            let shown = |run: &&Shown| !run.cleared && run.watch.task == *task;
+            let run = self.runs.iter().find(shown);
             let row = run.map_or_else(
                 || VIEW_RUNS.to_owned(),
                 |run| status(&run.watch, self.switches.size.is_none()),
@@ -422,7 +485,7 @@ pub(super) fn thousands(count: u64) -> String {
 /// What a call's row says of its run (chunk-cjkrppb5.js `renderToolResultMessage`).
 fn status(watch: &Watch, default_size: bool) -> String {
     let (glyph, word) = match watch.state() {
-        State::Running => {
+        State::Running | State::Paused => {
             let size = if default_size { DEFAULT_SIZE } else { "" };
             return format!("{RUNNING}{size}");
         }

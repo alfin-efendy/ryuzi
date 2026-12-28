@@ -65,6 +65,13 @@ const UNANSWERED_MS: u64 = 500;
 #[derive(Clone)]
 pub struct Step(String);
 
+impl Step {
+    /// The step as the harness reads it.
+    pub fn json(&self) -> Json {
+        Json::parse(&self.0)
+    }
+}
+
 /// After taking the snapshot, let the driver stop further input and go to the exit steps.
 pub fn checkpoint(step: Step) -> Step {
     let body = step.0.trim_end().strip_suffix('}').unwrap();
@@ -76,9 +83,10 @@ pub struct Control<'a> {
     pub proceed: &'a mut dyn FnMut(&Json) -> bool,
 }
 
-/// Waits until `text` is visible, then lets the output settle.
+/// Waits until `text` is visible, then lets the output settle. A launch waits so for the program's
+/// start too, which takes longer than 20 s on a loaded machine: the limit only ends a hang.
 pub fn wait_for(label: &str, text: &str) -> Step {
-    wait_for_within(label, text, 20_000)
+    wait_for_within(label, text, 60_000)
 }
 
 /// Waits for a cell drawn in inverse video, such as the draft cursor when no text changed.
@@ -112,6 +120,20 @@ pub fn wait_for_title_change(label: &str) -> Step {
     quick(Step(format!(
         r#"{{"label": {}, "waitForTitleChange": true, "timeoutMs": 20000, "required": true}}"#,
         quote(label)
+    )))
+}
+
+/// Waits until the terminal's title contains `text`. The shell marks the title `▜` for a permission
+/// prompt, and writes that after it has drawn the prompt and counted it as drawn: only then does
+/// the prompt take keys. Only a key that comes as the prompt opens, or a frame held back in the
+/// screen-reader mode, lets the title come first. It does not change again while the prompt is
+/// open, so a wait for a change ([`wait_for_title_change`]) after the prompt's text can start too
+/// late.
+pub fn wait_for_title(label: &str, text: &str) -> Step {
+    quick(Step(format!(
+        r#"{{"label": {}, "waitForTitle": {}, "timeoutMs": 20000, "required": true}}"#,
+        quote(label),
+        quote(text)
     )))
 }
 
@@ -367,10 +389,15 @@ const EXIT_PAIR: &str = "ctrl-c-twice";
 const EXIT_SECOND: &str = "ctrl-c-2";
 /// The label of the wait after either pair.
 pub const EXIT_FIRST: &str = "exit-first";
+/// How many pairs a launch writes at most, the first included.
+const EXIT_PAIRS: usize = 5;
+
+/// The steps that end a launch: each pair and the wait for the exit after it.
+pub type ExitSteps = [Step; 2 * EXIT_PAIRS];
 
 /// A launch's last steps: Ctrl+C twice, 300 ms apart, and the wait for the program to exit,
 /// whose snapshot is labelled `exit`.
-pub fn exit_by_ctrl_c_twice() -> [Step; 4] {
+pub fn exit_by_ctrl_c_twice() -> ExitSteps {
     exit_by_ctrl_c_twice_apart(300)
 }
 
@@ -379,16 +406,12 @@ pub fn exit_by_ctrl_c_twice() -> [Step; 4] {
 /// window again, as any press after it does. That is what wave 8's one timeout of
 /// esc_on_a_typed_draft_after_an_armed_exit showed, as a harness that wrote its pair 932 ms apart
 /// showed before it (evidence 23c1c301-3413-49af-9558-f92eb274c377, escarm-cc-esc2 r01). So the
-/// pair is written once more after the first wait, and the launch fails only when the first pair,
-/// written within the window, did not end the program ([`Capture::assert_exit_pair`]).
-pub fn exit_by_ctrl_c_twice_apart(gap_ms: u64) -> [Step; 4] {
-    let [first, again, exit] = exit_waits(None);
-    [
-        keys_apart(EXIT_PAIR, &["Ctrl+C", "Ctrl+C"], gap_ms),
-        first,
-        again,
-        exit,
-    ]
+/// pair is written again after each wait, until the harness has written [`EXIT_PAIRS`]. The launch
+/// fails when a pair written within the window did not end the program ([`exit_failure`]), and
+/// when no pair did.
+pub fn exit_by_ctrl_c_twice_apart(gap_ms: u64) -> ExitSteps {
+    let pair = keys_apart(EXIT_PAIR, &["Ctrl+C", "Ctrl+C"], gap_ms);
+    exit_waits(pair, None)
 }
 
 /// What the spinner row shows while a Turn runs, a Turn that a sub-agent's notification started
@@ -401,35 +424,44 @@ const WORKING: &str = "Working…";
 /// ends nothing (fixtures/terminal/ctrlc-during-turn-120x40.json, ctrlc-turn-quick). A sub-agent
 /// that still runs can end between this wait and the pair, which then meets the Turn of its
 /// notification: wait for that Turn's reply before these steps.
-pub fn exit_when_idle() -> [Step; 5] {
-    let [pair, first, again, exit] = exit_by_ctrl_c_twice();
-    [wait_gone("idle", WORKING), pair, first, again, exit]
+pub fn exit_when_idle() -> Vec<Step> {
+    let mut steps = vec![wait_gone("idle", WORKING)];
+    steps.extend(exit_by_ctrl_c_twice());
+    steps
 }
 
 /// A launch's last steps after a first Ctrl+C written by the step labelled `first`, such as one
 /// whose snapshot shows the hint it draws: the second press, labelled `ctrl-c-2`, then the waits
 /// of [`exit_by_ctrl_c_twice`]. A pair whose two presses the harness wrote further apart than the
-/// exit window, as a wait between them can under load, is written once more; the launch fails when
-/// a pair written within the window did not end the program ([`exit_pair_failure`]).
-pub fn exit_after_first_ctrl_c(first: &str) -> [Step; 4] {
-    let [wait, again, exit] = exit_waits(Some(first));
-    [keys(EXIT_SECOND, &["Ctrl+C"]), wait, again, exit]
+/// exit window, as a wait between them can under load, is written again, as there.
+pub fn exit_after_first_ctrl_c(first: &str) -> ExitSteps {
+    exit_waits(keys(EXIT_SECOND, &["Ctrl+C"]), Some(first))
 }
 
-/// The wait for the exit after a pair, the pair written again and the required wait for the exit.
-/// The first wait names the step of the pair's first press when the pair has two steps.
-fn exit_waits(first: Option<&str>) -> [Step; 3] {
+/// `pair`, the wait for the exit after it, and the pair written again with a wait of its own, up to
+/// [`EXIT_PAIRS`], the last wait required. The first wait names the step of the pair's first press,
+/// `first`, when the pair has two steps. Once the program has exited, the pairs left reach nobody
+/// and their waits end at once.
+fn exit_waits(pair: Step, first: Option<&str>) -> ExitSteps {
     let first = first.map_or(String::new(), |label| {
         format!(r#", "firstPress": {}"#, quote(label))
     });
-    [
-        Step(format!(
+    std::array::from_fn(|at| match (at / 2 + 1, at % 2) {
+        (1, 0) => pair.clone(),
+        (1, _) => Step(format!(
             r#"{{"label": {}, "waitExit": true, "timeoutMs": 15000{first}}}"#,
             quote(EXIT_FIRST)
         )),
-        quick(keys_apart("ctrl-c-twice-again", &["Ctrl+C", "Ctrl+C"], 300)),
-        wait_exit("exit"),
-    ]
+        (2, 0) => quick(keys_apart("ctrl-c-twice-again", &["Ctrl+C", "Ctrl+C"], 300)),
+        (n, 0) => {
+            let label = format!("ctrl-c-twice-again-{n}");
+            quick(keys_apart(&label, &["Ctrl+C", "Ctrl+C"], 300))
+        }
+        (EXIT_PAIRS, _) => wait_exit("exit"),
+        (n, _) => quick(Step(format!(
+            r#"{{"label": "exit-after-{n}", "waitExit": true, "timeoutMs": 15000}}"#
+        ))),
+    })
 }
 
 /// Why a launch fails whose program did or did not exit (`exited`) by the first wait after a
@@ -444,6 +476,52 @@ pub fn exit_pair_failure(exited: bool, times: &[i64]) -> Option<String> {
              {EXIT_WINDOW_MS} ms window"
         )
     })
+}
+
+/// Why a launch whose steps end with [`ExitSteps`] fails, read from the harness's records and
+/// inputs: one of its pairs, whichever, is an [`exit_pair_failure`].
+pub fn exit_failure(records: &[Json], inputs: &[Json]) -> Option<String> {
+    let first = (records.iter()).position(|record| record["label"].str() == EXIT_FIRST)?;
+    let waits = (first..records.len()).step_by(2).take(EXIT_PAIRS);
+    waits
+        .map_while(|at| {
+            let exited = records[at]["outcome"].get("matched")?.bool();
+            let times = match at == first {
+                true => first_pair_times(records, inputs, &records[first]),
+                false => step_input_times(inputs, &records[at - 1]),
+            };
+            Some(exit_pair_failure(exited, &times))
+        })
+        .find_map(|failure| failure)
+}
+
+/// The harness times of the two presses of the pair before `wait`, the first wait for the exit.
+fn first_pair_times(records: &[Json], inputs: &[Json], wait: &Json) -> Vec<i64> {
+    let times = |label: &str| step_input_times(inputs, labelled(records, label));
+    match wait["action"].get("firstPress") {
+        Some(label) => vec![
+            times(label.str())[0],
+            *times(EXIT_SECOND).last().expect("the second press"),
+        ],
+        None => times(EXIT_PAIR),
+    }
+}
+
+/// The harness times of the input writes of the step of `record`.
+fn step_input_times(inputs: &[Json], record: &Json) -> Vec<i64> {
+    let index = record["index"].integer();
+    inputs
+        .iter()
+        .filter(|input| input["step"].integer() == index && input["origin"].str() != "reply")
+        .map(|input| input["atMs"].integer())
+        .collect()
+}
+
+fn labelled<'a>(records: &'a [Json], label: &str) -> &'a Json {
+    records
+        .iter()
+        .find(|record| record["label"].str() == label)
+        .unwrap_or_else(|| panic!("no step {label}"))
 }
 
 /// The tests' mock model listing: each recorded Model and the effort its recording shows.
@@ -802,6 +880,33 @@ impl Probe {
         )
     }
 
+    /// Like launch_observed, on the profile's saved sign-ins alone: without the probe's key and
+    /// its endpoint in the environment.
+    pub fn launch_saved(
+        &self,
+        args: &[&str],
+        cwd: &Path,
+        size: (usize, usize),
+        steps: &[Step],
+        extra: &[(&'static str, String)],
+        mut observe: impl FnMut(&Json),
+    ) -> Capture {
+        self.run_with(
+            (env!("CARGO_BIN_EXE_ryuzi"), args),
+            cwd,
+            size,
+            steps,
+            (extra, &["ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"]),
+            Some(Control {
+                inherit: None,
+                proceed: &mut |record| {
+                    observe(record);
+                    true
+                },
+            }),
+        )
+    }
+
     pub fn launch_controlled(
         &self,
         args: &[&str],
@@ -1076,6 +1181,8 @@ impl Probe {
             raw: fs::read(out.join("raw.vt")).unwrap(),
             interrupts: fs::read_to_string(&interrupts).unwrap_or_default(),
         };
+        // Before the steps: an exit pair that failed also fails the required wait after it.
+        capture.assert_exit_pair();
         let failures = capture.result["stepFailures"].array();
         assert!(
             failures.is_empty(),
@@ -1087,7 +1194,6 @@ impl Probe {
             "the program did not exit by itself; {}",
             capture.last_writes()
         );
-        capture.assert_exit_pair();
         capture
     }
 
@@ -1182,10 +1288,7 @@ pub struct Capture {
 
 impl Capture {
     fn record(&self, label: &str) -> &Json {
-        self.records
-            .iter()
-            .find(|record| record["label"].str() == label)
-            .unwrap_or_else(|| panic!("no step {label}"))
+        labelled(&self.records, label)
     }
 
     /// Whether the wait of step `label` saw what it waited for.
@@ -1198,35 +1301,17 @@ impl Capture {
         self.record(label)["action"]["waitFor"].str()
     }
 
-    /// After [`exit_by_ctrl_c_twice`] or [`exit_after_first_ctrl_c`]: the first pair ended the
-    /// program, or the harness wrote its two presses further apart than the exit window.
+    /// After [`exit_by_ctrl_c_twice`] or [`exit_after_first_ctrl_c`]: each pair ended the program,
+    /// or the harness wrote its two presses further apart than the exit window.
     fn assert_exit_pair(&self) {
-        let Some(first) = self
-            .records
-            .iter()
-            .find(|record| record["label"].str() == EXIT_FIRST)
-        else {
-            return;
-        };
-        let times = self.exit_pair_times();
-        if let Some(failure) = exit_pair_failure(first["outcome"]["matched"].bool(), &times) {
+        if let Some(failure) = exit_failure(&self.records, &self.inputs) {
             panic!("{failure}; {}", self.last_writes());
         }
     }
 
     /// The harness times of the two presses of the pair before the first wait for the exit.
     pub fn exit_pair_times(&self) -> Vec<i64> {
-        let first = self.record(EXIT_FIRST);
-        match first["action"].get("firstPress") {
-            Some(label) => vec![
-                self.input_times(label.str())[0],
-                *self
-                    .input_times(EXIT_SECOND)
-                    .last()
-                    .expect("the second press"),
-            ],
-            None => self.input_times(EXIT_PAIR),
-        }
+        first_pair_times(&self.records, &self.inputs, self.record(EXIT_FIRST))
     }
 
     /// The Ctrl+C presses the shell read, in harness times: when each arrived at its console, how
@@ -1291,12 +1376,7 @@ impl Capture {
 
     /// The harness times, in milliseconds from start, of the input writes of the step `label`.
     pub fn input_times(&self, label: &str) -> Vec<i64> {
-        let index = self.record(label)["index"].integer();
-        self.inputs
-            .iter()
-            .filter(|input| input["step"].integer() == index && input["origin"].str() != "reply")
-            .map(|input| input["atMs"].integer())
-            .collect()
+        step_input_times(&self.inputs, self.record(label))
     }
 
     /// The arrival times of output chunks, in milliseconds from start.

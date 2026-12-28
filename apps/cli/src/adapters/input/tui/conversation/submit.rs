@@ -1,3 +1,4 @@
+use super::super::background_panel::Count;
 use super::loops::Scheduled;
 use super::*;
 use crate::application::session::ToolRecord;
@@ -146,6 +147,7 @@ impl Conversation {
         if let Some(images) = &images {
             self.chat.note_prompt_context(images.clone());
         }
+        self.take_up_agent_files();
         let (mut request, mut recorded) = (submission.request.clone(), submission.recorded.clone());
         if let Some(notice) = &self.job_reports.passed {
             request = behind(notice.clone(), request);
@@ -189,6 +191,7 @@ impl Conversation {
                 self.usage.prompt_id = hooks.as_ref().map(|turn| turn.prompt_id().to_owned());
                 let attached = mentioned.attached.clone();
                 self.snapshot_shells();
+                self.chat.elsewhere().prompted();
                 self.resolve_agent_models(&outgoing);
                 let mode = self.mode();
                 let mut running = start(
@@ -310,7 +313,12 @@ impl Conversation {
             Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
             Err(TryLockError::WouldBlock) => return false,
         };
-        for stopped in self.agents.untold.drain(..) {
+        // Whether one left its worktree is known once its run has ended.
+        let untold = std::mem::take(&mut self.agents.untold);
+        let ends = |task: &tools::Background| self.agents.winds_down(task, now);
+        let (ends, ended): (Vec<_>, Vec<_>) = untold.into_iter().partition(ends);
+        self.agents.untold = ends;
+        for stopped in ended {
             actions.tell_stop(stopped);
         }
         let batch = actions.notification_batch();
@@ -563,6 +571,7 @@ impl Conversation {
             index: self.prompts,
         });
         self.prompts += 1;
+        self.resolve_agent_models(&outgoing);
         let mode = self.mode();
         let mut running = start(
             &mut self.turns,
@@ -613,24 +622,28 @@ impl Conversation {
         }
     }
 
-    /// How many background commands and how many moved MCP calls the Actions are running: while
-    /// a Turn's thread holds the Actions it is not known, and the shell looks again.
-    pub(super) fn background_counts(&self) -> Option<(usize, usize)> {
+    /// How many background commands and moved MCP calls run: while a Turn's thread holds the
+    /// Actions the calls are not known, and the shell looks again. A command that ended is not
+    /// counted, whether or not the Model was told of it (bg-monitor-tty-120x40.json, MON_T4).
+    pub(super) fn background_counts(&self) -> Option<Count> {
         let Some((actions, _)) = &self.actions else {
-            return Some((0, 0));
+            return Some(Count::of(std::iter::empty(), 0));
         };
         let actions = match actions.try_lock() {
             Ok(actions) => actions,
             Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
             Err(TryLockError::WouldBlock) => return None,
         };
-        Some((actions.shell_count(), actions.mcp_rows().len()))
+        let calls = actions.mcp_rows().len();
+        Some(Count::of(self.board.commands().iter(), calls))
     }
 
-    /// [`Self::background_counts`], or what the footer last saw.
-    pub(super) fn footer_counts(&self) -> (usize, usize) {
+    /// [`Self::background_counts`], or while a Turn holds the Actions with the moved MCP calls the
+    /// footer last saw. A Turn's own commands are counted while it runs
+    /// (bg-monitor-tty-120x40.json, MON_T1; exit-dialog-kinds-120x40.json, busy-own).
+    pub(super) fn footer_counts(&self) -> Count {
         self.background_counts()
-            .unwrap_or((self.footer_shells.len(), self.footer_mcp.len()))
+            .unwrap_or_else(|| Count::of(self.board.commands().iter(), self.footer_mcp.len()))
     }
 
     /// Whether a background command's notification is still to come: a command the Actions
@@ -666,8 +679,8 @@ impl Conversation {
 
     fn mode_footer(&self, mode: Mode, empty: bool, width: usize, switching: bool) -> String {
         let busy = self.busy() || switching;
-        let (shells, calls) = self.footer_counts();
-        let count = shells + calls;
+        let running = self.footer_counts();
+        let count = running.total();
         let mut row = match mode {
             Mode::Default => self.footer.mode(),
             Mode::BypassPermissions => "  ⏵⏵ bypass permissions on".into(),
@@ -695,7 +708,7 @@ impl Conversation {
         if busy && !empty {
             return row;
         }
-        if let Some(counted) = super::super::background_panel::counted(shells, calls) {
+        if let Some(counted) = running.said() {
             row.push_str(&format!(" · {counted}"));
         }
         if busy {

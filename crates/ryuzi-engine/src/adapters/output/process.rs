@@ -120,6 +120,20 @@ pub fn now_ms() -> u64 {
         .map_or(0, |since| since.as_millis() as u64)
 }
 
+/// Seconds since the Unix epoch, the clock that accounts' limits are judged by. A test of the
+/// program moves it on with the file `RYUZI_TEST_CLOCK` names, which holds the seconds to add.
+pub fn unix_now() -> u64 {
+    let now = now_ms() / 1000;
+    #[cfg(feature = "testing")]
+    if let Some(ahead) = std::env::var_os("RYUZI_TEST_CLOCK")
+        .and_then(|file| std::fs::read_to_string(file).ok())
+        .and_then(|seconds| seconds.trim().parse::<u64>().ok())
+    {
+        return now + ahead;
+    }
+    now
+}
+
 /// How far the machine's local time is ahead of UTC at the UTC instant `at`, both in
 /// milliseconds; 0 where the local time zone cannot be read.
 pub fn local_offset_ms(at: i64) -> i64 {

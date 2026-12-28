@@ -370,7 +370,13 @@ pub(super) fn session<P: Profile>(
     // (fixtures/authorization/read-outside-prompt-120x40.json, cases[1] and cases[2]).
     let mut added = Vec::new();
     let mut left_out = Vec::new();
-    let carried = hosted.as_ref().and_then(|hosted| hosted.carried());
+    let kept = hosted.as_ref().and_then(|hosted| hosted.carried());
+    let handed = hosted.as_ref().is_some_and(|hosted| hosted.handed_over());
+    // The account goes along with any background Session, the rest with one a shell handed over.
+    let accounts = kept
+        .as_ref()
+        .map_or(Vec::new(), |kept| kept.accounts.clone());
+    let carried = kept.filter(|_| handed);
     let requested = match &carried {
         // The person was asked in the shell that handed the Session over.
         Some(carried) => {
@@ -435,6 +441,9 @@ pub(super) fn session<P: Profile>(
         Ok(blocked) => blocked,
         Err(ending) => return Ok(ending),
     };
+    // The account comes before the sign-in: nobody is at a background Session to be asked later
+    // about another one.
+    chat.go_on_with(&accounts);
     // A launch logs in to every Provider with a credential, sending no request (ADR 0021).
     let failures = chat.login_all();
     let opened = launch.opened.expect("refusal handled after trust");
@@ -521,6 +530,17 @@ pub(super) fn session<P: Profile>(
     Conversation::resolve_saved_alias(&chat, &mut models);
     let (sources, web_search) = assembly_files::Disk.read(&workspace);
     let environment = |name: &str| std::env::var(name).ok();
+    let launch_agents = launch.agents;
+    // The same files as the assembly reads, from the folders of the Workspace trusted above alone.
+    let agent_files: conversation::AgentFiles = {
+        let (workspace, plugins) = (workspace.clone(), loaded.agents());
+        let definitions = launch_agents.definitions.clone();
+        let files = assembly_files::TrustedAgents::of(&workspace);
+        Box::new(move || {
+            let (plugins, definitions) = (plugins.clone(), definitions.clone());
+            assembly::agents(&files, &workspace, plugins, definitions)
+        })
+    };
     let inputs = assembly::Inputs {
         turns: conversation::TURNS,
         entrypoint: Entrypoint::Shell,
@@ -538,7 +558,7 @@ pub(super) fn session<P: Profile>(
         system: launch.system,
         plugins: &loaded,
         agent_turns: None,
-        agents: launch.agents,
+        agents: launch_agents,
         discard_outputs: false,
         skills: skills.as_ref().map(|skills| assembly::Skills {
             catalog: skills.catalog.clone(),
@@ -554,6 +574,7 @@ pub(super) fn session<P: Profile>(
         provider_access: assembly::Selecting {
             chat,
             sources: models,
+            family: launch.models.family.clone(),
             route: opened.reopened.route.clone(),
             combos: &combos::resolve,
             public: public(),
@@ -575,7 +596,7 @@ pub(super) fn session<P: Profile>(
         _ => None,
     }));
     let mut chat = assembled.chat;
-    // The @ list and the Agent tool use the same files, read once at launch.
+    // The @ list and the Agent tool use the same files, read at launch and again for each prompt.
     let agents = assembled
         .actions
         .lock()
@@ -640,6 +661,7 @@ pub(super) fn session<P: Profile>(
     .with_tmux(|name| std::env::var(name).ok())
     .with_actions(assembled.actions, rule_saver(judgement.clone()))
     .with_attach(Box::new(files::attachments))
+    .with_agent_files(agent_files)
     .with_files(Box::new(SettingsFiles(workspace.clone())));
     conversation.hosted = hosted.is_some();
     if conversation.hosted {
@@ -673,7 +695,6 @@ pub(super) fn session<P: Profile>(
     if let Some(record) = &record {
         conversation.found_job(&opened.id, record);
     }
-    let handed = (record.as_ref()).is_some_and(|record| record["interactiveLineage"] == true);
     let launched_into = launch.worktree.clone();
     if let Some(worktree) = launch.worktree {
         startup_actions
@@ -750,7 +771,9 @@ pub(super) fn session<P: Profile>(
         conversation.hooks = Some(hooks.following(judgement.clone()));
     }
     conversation.memory = memory::Memory::new(&workspace, assembled.instructions);
-    if let Some(provider) = conversation.transfer_target(&opened.reopened) {
+    let goes_on = conversation.goes_on_with(&accounts, &opened.reopened);
+    let transfer = conversation.transfer_target(&opened.reopened);
+    if let Some(provider) = transfer.filter(|_| !goes_on) {
         if let Some(hosted) = &hosted {
             // One registration per process: the earlier one goes before this one is written.
             drop(waiting.take());
@@ -769,11 +792,11 @@ pub(super) fn session<P: Profile>(
         Some(_) => None,
         None => conversation.back_to_worktree(&mut opened, &workspace),
     };
-    let shown = shown_folder(
+    let shown = conversation.place(shown_folder(
         &conversation
             .moved_folder()
             .unwrap_or_else(|| workspace.clone()),
-    );
+    ));
     conversation.set_classic(renderer == Renderer::Classic);
     let mut transcript = conversation.open_launch(opened.recorder, &opened.reopened);
     transcript.extend(notice);
@@ -991,7 +1014,7 @@ pub(super) fn launched(
 ) -> Conversation {
     let mut sources = sources;
     Conversation::resolve_saved_alias(&chat, &mut sources);
-    let selected = assembly::select(&mut chat, sources, route, &combos::resolve, &public());
+    let selected = assembly::select(&mut chat, sources, None, route, &combos::resolve, &public());
     conversation(Conversation::new(chat, pin, save), selected)
 }
 

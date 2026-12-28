@@ -1,15 +1,21 @@
-//! The /workflows panel (F12 R71; ticket 32): the list of the Session's workflow runs and the
-//! view of one run's phases and agents (fixtures/background/workflow-browser-120x40.json). The
-//! reference's actions on a run or an agent (stop, pause, restart, filter, save, view an agent)
-//! are not built, so the panel offers none of them.
+//! The /workflows panel (F12 R71; ticket 32): the list of the Session's workflow runs, the view of
+//! one run's phases and agents (fixtures/background/workflow-browser-120x40.json), that of one of
+//! its agents ([`agent`]), the stop, the pause and the save of a run (ticket 88;
+//! workflow-panel-actions-120x40.json), and the restart, the stop and the filter of its agents
+//! (ticket 89; workflow-panel-agents-120x40.json).
 
 use super::super::background_panel::model_name;
 use super::super::glyphs::glyphs;
+use super::super::printable;
 use super::workflow_review::one_line;
 use super::*;
+use crate::adapters::output::workflows::{Saving, Unsaved};
 use crate::application::tools::workflow::{records, Seen, SeenAgent, Standing, State};
+use save_form::{SaveForm, Step};
 use std::path::Path;
 
+mod agent;
+mod save_form;
 #[cfg(test)]
 mod tests;
 
@@ -23,6 +29,45 @@ const IDLE: Duration = Duration::from_secs(30);
 /// How long the notice of a closed panel that was opened while a Turn ran stays.
 pub(super) const DISMISSED: Duration = Duration::from_secs(8);
 
+/// What a key in the panel asks of the shell; a run is named by its ID.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Act {
+    Stay,
+    Close,
+    Stop(String),
+    Pause(String),
+    Resume(String),
+    Save(Saving),
+    /// Start the call of the run's running agent again, by the agent's ID.
+    Restart(String, String),
+    /// Stop the run's running agent alone, by its ID.
+    Skip(String, String),
+}
+
+/// How the panel was opened, which decides what it says once it closes
+/// (fixtures/background/workflow-panel-actions-120x40.json).
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Opened {
+    /// By /workflows, no Turn running: what it did stands under that command.
+    #[default]
+    Typed,
+    /// By /workflows while a Turn ran: a notice, also of its dismissal (wa-late-resume, wa-late-save).
+    MidTurn,
+    /// By Enter on a run's row, on that run's view: nothing of its dismissal (wa-row-turn).
+    Row,
+}
+
+/// The states f shows the agents of, in its order: a run has none that is blocked
+/// (chunk-s7w16ns0.js `It`).
+const STATES: [Standing; 6] = [
+    Standing::Running,
+    Standing::Queued,
+    Standing::Failed,
+    Standing::Done,
+    Standing::Skipped,
+    Standing::Stopped,
+];
+
 #[derive(Default)]
 pub(super) struct Browser {
     /// The runs the Session kept, as they were when the panel opened: the newest first.
@@ -31,12 +76,25 @@ pub(super) struct Browser {
     selected: Option<String>,
     /// The run whose view is open, by its ID.
     viewed: Option<String>,
+    /// The run whose view is open and how long it ran, once it ended.
+    ended: Option<(String, Duration)>,
     /// The chosen phase of the view.
     phase: usize,
+    /// The form that saves a run's script, over the list or the view it was opened from.
+    form: Option<SaveForm>,
+    /// The chosen agent, by its place among the run's, while the agents of its phase have the
+    /// keys: without one the phases have them.
+    agent: Option<usize>,
+    /// The only state whose agents are shown; without one all are.
+    only: Option<Standing>,
+    /// The view of the chosen agent, once Enter opened it.
+    opened: Option<Box<agent::Opened>>,
     /// How many updates wait for the panel to close.
     pub(super) waiting: usize,
-    /// A Turn ran when the panel opened, so that closing it leaves a notice.
-    pub(super) mid_turn: bool,
+    /// How the panel was opened.
+    pub(super) way: Opened,
+    /// Nothing blinks (`prefersReducedMotion`).
+    pub(super) still: bool,
 }
 
 /// The runs the panel lists: those of this process, `live`, then the `recorded` ones that are
@@ -50,7 +108,8 @@ fn listed(live: &[Seen], recorded: &[Seen]) -> Vec<Seen> {
     runs
 }
 
-/// The runs whose snapshots are in `folder`, the last launched first.
+/// The runs whose snapshots are in `folder`, that of the Session's named `workflows`, the last
+/// launched first.
 fn kept(folder: &Path) -> Vec<Seen> {
     let Ok(files) = std::fs::read_dir(folder) else {
         return Vec::new();
@@ -62,7 +121,8 @@ fn kept(folder: &Path) -> Vec<Seen> {
                 return None;
             }
             let text = std::fs::read_to_string(path).ok()?;
-            let run = records::recorded(&text)?;
+            let mut run = records::recorded(&text)?;
+            run.folder = records::recorded_folder(folder.parent()?, &run.id);
             let started = serde_json::from_str::<serde_json::Value>(&text).ok()?;
             Some((started["startTime"].as_u64().unwrap_or_default(), run))
         })
@@ -83,60 +143,259 @@ impl Browser {
     }
 
     /// Takes up the `live` runs, the only one there is with its view (chunk-4w3v5y8w.js `Y`), and
-    /// how many updates wait for the panel to close. Whether that opened a view or changed how
-    /// many wait.
+    /// how many updates wait for the panel to close. Whether that opened a view, started one over
+    /// or changed how many wait.
     pub(super) fn follow(&mut self, live: &[Seen], waiting: usize) -> bool {
         let mut changed = std::mem::replace(&mut self.waiting, waiting) != waiting;
-        if let [only] = listed(live, &self.recorded).as_slice() {
+        let runs = listed(live, &self.recorded);
+        if let [only] = runs.as_slice() {
             if self.viewed.as_ref() != Some(&only.id) {
-                self.viewed = Some(only.id.clone());
-                self.phase = 0;
+                self.show(&only.id);
                 changed = true;
             }
+        }
+        // A run that ended stays as it is until it is resumed, and its view then starts over
+        // (workflow-panel-agents-120x40.json, wp-resumed-under).
+        let run = self.viewed_in(&runs);
+        let ended = run.filter(|run| run.state != State::Running);
+        let ended = ended.map(|run| (run.id.clone(), run.took));
+        let before = std::mem::replace(&mut self.ended, ended);
+        let viewed = |(id, _): &(String, Duration)| Some(id) == self.viewed.as_ref();
+        if before.as_ref().is_some_and(viewed) && before != self.ended {
+            self.start_over();
+            changed = true;
         }
         changed
     }
 
-    /// Opens the view of the run `id`, chosen in the list too, so that Esc goes back to its row.
-    pub(super) fn view(&mut self, id: &str) {
-        self.selected = Some(id.to_owned());
+    /// The run whose view is open, one of `runs`.
+    fn viewed_in<'a>(&self, runs: &'a [Seen]) -> Option<&'a Seen> {
+        runs.iter()
+            .find(|run| Some(&run.id) == self.viewed.as_ref())
+    }
+
+    /// Opens the view of the run `id` on its first phase.
+    fn show(&mut self, id: &str) {
         self.viewed = Some(id.to_owned());
-        self.phase = 0;
+        self.start_over();
     }
 
-    /// Whether Esc goes back to the list and not out of the panel.
+    /// The first phase has the keys, and all its agents are shown.
+    fn start_over(&mut self) {
+        (self.phase, self.agent, self.only, self.opened) = (0, None, None, None);
+    }
+
+    /// The agent whose view is open, and its run, one of `runs`.
+    fn open_agent<'a>(&self, runs: &'a [Seen]) -> Option<(&'a Seen, &'a SeenAgent)> {
+        self.opened.as_ref()?;
+        let run = self.viewed_in(runs)?;
+        Some((run, run.agents.get(self.agent?)?))
+    }
+
+    /// The agents of `group` that are shown.
+    fn shown<'a>(&self, group: &Group<'a>) -> Vec<&'a SeenAgent> {
+        let shown = |agent: &&&SeenAgent| self.only.is_none_or(|only| agent.standing == only);
+        group.agents.iter().filter(shown).copied().collect()
+    }
+
+    /// The chosen phase among the `phases` of `run`, and the chosen one of its agents that are
+    /// shown while they have the keys: the one after it where the chosen one is not shown any
+    /// longer.
+    fn chosen_in(&self, run: &Seen, phases: &[Group]) -> (usize, Option<usize>) {
+        let place = |agent: &SeenAgent| place(run, agent);
+        let among = |group: &Group| {
+            let chosen = self.agent?;
+            let mut agents = group.agents.iter();
+            agents.find(|agent| place(agent) == Some(chosen))?;
+            let shown = self.shown(group);
+            let before = |agent: &&&SeenAgent| place(agent) < Some(chosen);
+            let at = shown.iter().filter(before).count();
+            Some(at.min(shown.len().saturating_sub(1)))
+        };
+        let mut phased = phases.iter().enumerate();
+        phased
+            .find_map(|(phase, group)| Some((phase, Some(among(group)?))))
+            .unwrap_or_else(|| (self.phase.min(phases.len().saturating_sub(1)), None))
+    }
+
+    /// Gives the keys to the agents of `run`, `agent` the chosen one; without one nothing changes.
+    fn choose(&mut self, run: &Seen, agent: Option<&&SeenAgent>) {
+        self.agent = agent.and_then(|agent| place(run, agent)).or(self.agent);
+    }
+
+    /// Shows the agents of the next state there is one of among the `agents` of a phase of `run`,
+    /// or all after the last one, and chooses the first (chunk-s7w16ns0.js `ui`).
+    fn filter(&mut self, run: &Seen, agents: &[&SeenAgent]) {
+        let there = |only: &Standing| agents.iter().any(|agent| agent.standing == *only);
+        let after = |now| {
+            let mut states = STATES.iter();
+            states.position(|only| *only == now).map_or(0, |at| at + 1)
+        };
+        let next = self.only.map_or(0, after);
+        self.only = STATES[next..].iter().copied().find(there);
+        let shown = |agent: &&&SeenAgent| self.only.is_none_or(|only| agent.standing == only);
+        let first = agents.iter().find(shown);
+        self.choose(run, first);
+    }
+
+    /// Opens the view of the run `id` from its row, chosen in the list too, so that Esc goes back
+    /// to its row there.
+    pub(super) fn view(&mut self, id: &str) {
+        self.way = Opened::Row;
+        self.selected = Some(id.to_owned());
+        self.show(id);
+    }
+
+    /// Whether Esc goes one level back and not out of the panel.
     pub(super) fn goes_back(&self, live: &[Seen]) -> bool {
-        self.viewed.is_some() && listed(live, &self.recorded).len() > 1
+        self.agent.is_some() || self.viewed.is_some() && listed(live, &self.recorded).len() > 1
     }
 
-    /// Takes `key`, and says whether it closes the panel.
-    pub(super) fn key(&mut self, key: Key, live: &[Seen]) -> bool {
+    /// Whether the form that saves a run's script is open.
+    pub(super) fn saves(&self) -> bool {
+        self.form.is_some()
+    }
+
+    pub(super) fn paste(&mut self, text: &str) {
+        if let Some(form) = &mut self.form {
+            form.paste(text);
+        }
+    }
+
+    /// The form's script was not saved: the form says why.
+    pub(super) fn unsaved(&mut self, why: Unsaved) {
+        if let Some(form) = &mut self.form {
+            form.unsaved(why);
+        }
+    }
+
+    /// Takes `key`, and says what it asks of the shell.
+    pub(super) fn key(&mut self, key: Key, live: &[Seen]) -> Act {
+        if let Some(form) = &mut self.form {
+            match form.key(key) {
+                Step::Stay => {}
+                Step::Back => self.form = None,
+                Step::Save(saving) => return Act::Save(saving),
+            }
+            return Act::Stay;
+        }
         let runs = listed(live, &self.recorded);
-        if let Some(id) = &self.viewed {
-            let phases = runs
-                .iter()
-                .find(|run| run.id == *id)
-                .map_or(0, |run| groups(run).len());
-            match key {
-                Key::CtrlC => return true,
-                Key::Esc | Key::Left if runs.len() < 2 => return true,
-                Key::Esc | Key::Left => self.viewed = None,
-                Key::Up => self.phase = self.phase.saturating_sub(1),
-                Key::Down if self.phase + 1 < phases => self.phase += 1,
-                _ => {}
+        match key {
+            // The view of an agent has keys of its own.
+            Key::Char(key) if self.opened.is_none() => match self.agent_key(key, &runs) {
+                Some(act) => act,
+                None => self.act(key, &runs),
+            },
+            key => match self.moves(key, &runs) {
+                true => Act::Close,
+                false => Act::Stay,
+            },
+        }
+    }
+
+    /// The letter `key` while the agents of the viewed run's chosen phase have the keys, or none
+    /// for one that does there what it does in the phases: r starts the chosen agent's call again
+    /// and x stops that agent alone, each while it runs, and f shows the agents of one state after
+    /// the other.
+    fn agent_key(&mut self, key: char, runs: &[Seen]) -> Option<Act> {
+        let run = self.viewed_in(runs)?;
+        let phases = groups(run);
+        let (phase, chosen) = self.chosen_in(run, &phases);
+        let at = chosen?;
+        let group = phases.get(phase)?;
+        let running = (self.shown(group).get(at))
+            .filter(|agent| agent.standing == Standing::Running)
+            .and_then(|agent| agent.id.clone());
+        let act = match key {
+            'f' => {
+                self.filter(run, &group.agents);
+                None
+            }
+            'r' => running.map(|agent| Act::Restart(run.id.clone(), agent)),
+            'x' => running.map(|agent| Act::Skip(run.id.clone(), agent)),
+            _ => return None,
+        };
+        Some(act.unwrap_or(Act::Stay))
+    }
+
+    /// The letter `key` on the run viewed, or chosen in the list: x stops one that runs, s opens
+    /// the form that saves its script, and in its view p pauses one that runs and resumes a
+    /// paused one.
+    fn act(&mut self, key: char, runs: &[Seen]) -> Act {
+        let run = match self.viewed {
+            Some(_) => self.viewed_in(runs),
+            None => runs.get(self.chosen(runs)),
+        };
+        let Some(run) = run else {
+            return Act::Stay;
+        };
+        let runs = run.state == State::Running;
+        match key {
+            'x' if runs => Act::Stop(run.id.clone()),
+            'p' if self.viewed.is_some() && runs => Act::Pause(run.id.clone()),
+            'p' if self.viewed.is_some() && run.resumable => Act::Resume(run.id.clone()),
+            's' if !run.script.is_empty() => {
+                self.form = Some(SaveForm::new(run));
+                Act::Stay
+            }
+            _ => Act::Stay,
+        }
+    }
+
+    /// Whether `key` closes the panel; else it moves in it.
+    fn moves(&mut self, key: Key, runs: &[Seen]) -> bool {
+        if let Some(run) = self.viewed_in(runs) {
+            return self.run_key(key, run, runs.len() > 1);
+        }
+        let at = self.chosen(runs);
+        match key {
+            Key::Esc | Key::CtrlC => return true,
+            Key::Up => self.select(runs, at.saturating_sub(1)),
+            Key::Down => self.select(runs, at + 1),
+            Key::Enter => {
+                if let Some(run) = runs.get(at) {
+                    self.show(&run.id);
+                }
+            }
+            _ => {}
+        }
+        false
+    }
+
+    /// Takes `key` in the view of `run`, which the list holds with others or alone, or in that of
+    /// its open agent, and says whether it closes the panel. Right or Enter moves from a phase to
+    /// its agents, and Esc or Left one level back (wb-d-phases, right and right-left; wb-w-detail,
+    /// enter and enter-escape).
+    fn run_key(&mut self, key: Key, run: &Seen, among_others: bool) -> bool {
+        let back = matches!(key, Key::Esc | Key::Left);
+        if key == Key::CtrlC {
+            return true;
+        }
+        if let Some(opened) = &mut self.opened {
+            match back {
+                true => self.opened = None,
+                false => opened.key(key),
             }
             return false;
         }
-        let at = self.chosen(&runs);
-        match key {
-            Key::Esc | Key::CtrlC => return true,
-            Key::Up => self.select(&runs, at.saturating_sub(1)),
-            Key::Down => self.select(&runs, at + 1),
-            Key::Enter => {
-                if let Some(run) = runs.get(at) {
-                    self.viewed = Some(run.id.clone());
-                    self.phase = 0;
-                }
+        let phases = groups(run);
+        let (phase, chosen) = self.chosen_in(run, &phases);
+        let agents = phases.get(phase).map(|group| self.shown(group));
+        let agents = agents.unwrap_or_default();
+        match (key, chosen) {
+            (_, Some(_)) if back => {
+                (self.phase, self.agent, self.only) = (phase, None, None);
+            }
+            (_, None) if back && among_others => self.viewed = None,
+            (_, None) if back => return true,
+            (Key::Up, None) => self.phase = phase.saturating_sub(1),
+            (Key::Down, None) if phase + 1 < phases.len() => self.phase = phase + 1,
+            (Key::Enter | Key::Right, None) => self.choose(run, agents.first()),
+            (Key::Up, Some(at)) => self.choose(run, agents.get(at.saturating_sub(1))),
+            (Key::Down, Some(at)) => self.choose(run, agents.get(at + 1)),
+            (Key::Enter, Some(at)) if at < agents.len() => {
+                self.choose(run, agents.get(at));
+                self.opened = Some(Box::default());
             }
             _ => {}
         }
@@ -166,23 +425,65 @@ impl Browser {
         height: usize,
     ) -> Vec<String> {
         let runs = listed(live, &self.recorded);
-        let viewed = runs
-            .iter()
-            .find(|run| Some(&run.id) == self.viewed.as_ref());
-        let panel = match viewed {
-            Some(run) => view_rows(run, self.phase, runs.len() > 1, model, width, height),
-            None => list_rows(&runs, self.chosen(&runs), width, height),
+        let viewed = self.viewed_in(&runs);
+        let panel = match (&self.form, viewed, &self.opened, self.open_agent(&runs)) {
+            (Some(form), ..) => form.rows(width).0,
+            (None, _, Some(opened), Some((_, agent))) => {
+                opened.rows(agent, model, self.still, (width, height))
+            }
+            (None, Some(run), ..) => {
+                let phases = groups(run);
+                let chosen = self.chosen_in(run, &phases);
+                let shown = phases.get(chosen.0).map(|group| self.shown(group));
+                view_rows(
+                    run,
+                    &phases,
+                    chosen,
+                    (&shown.unwrap_or_default(), self.only),
+                    runs.len() > 1,
+                    model,
+                    (width, height),
+                )
+            }
+            (None, None, ..) => list_rows(&runs, self.chosen(&runs), width, height),
         };
         // chunk-7efwbsvy.js `jF`.
         let waiting = match self.waiting {
-            0 => return panel,
-            1 => "Background update".to_owned(),
-            count => format!("{count} background updates"),
+            0 => None,
+            1 => Some("Background update".to_owned()),
+            count => Some(format!("{count} background updates")),
         };
-        let mut rows = vec![format!("{waiting} waiting while this panel is open")];
-        rows.extend(panel);
-        rows
+        let waiting = waiting.map(|what| format!("{what} waiting while this panel is open"));
+        let rows = waiting.into_iter().chain(panel);
+        // The classic renderer would go on with a wider row on the next one of the terminal.
+        rows.map(|mut row| {
+            printable::visible(&mut row);
+            view::cut(&row, width)
+        })
+        .collect()
     }
+
+    /// The cell of the form's cursor among the panel's rows.
+    pub(super) fn cursor(&self, width: usize) -> Option<(usize, usize)> {
+        let (row, column) = self.form.as_ref()?.rows(width).1;
+        Some((row + usize::from(self.waiting > 0), column))
+    }
+}
+
+/// The panel's last row: the keys that do something, by what each does. Where they do not fit, the
+/// first ones the reference leaves out go (chunk-s7w16ns0.js, `Ze`).
+fn footer<const N: usize>(hints: [(&str, bool, &str); N], width: usize) -> String {
+    let mut hints: Vec<_> = hints.into_iter().filter(|(_, does, _)| *does).collect();
+    let text = |hints: &[(&str, bool, &str)]| {
+        let hints: Vec<&str> = hints.iter().map(|(.., hint)| *hint).collect();
+        hints.join(" · ")
+    };
+    for key in ["up", "enter", "s", "f", "p", "r"] {
+        if wrap::cells(&text(&hints)) >= width {
+            hints.retain(|(of, ..)| *of != key);
+        }
+    }
+    format!("  {}", text(&hints))
 }
 
 fn list_rows(runs: &[Seen], chosen: usize, width: usize, height: usize) -> Vec<String> {
@@ -223,6 +524,7 @@ fn list_rows(runs: &[Seen], chosen: usize, width: usize, height: usize) -> Vec<S
             State::Running => "●",
             State::Completed => glyphs().tick,
             State::Failed | State::Stopped => glyphs().cross,
+            State::Paused => glyphs().circle,
         };
         let name = padded(&view::cut(name, column), column);
         let mut row = format!("  {pointer} {mark} {name}   {}", duration(run.took));
@@ -235,7 +537,18 @@ fn list_rows(runs: &[Seen], chosen: usize, width: usize, height: usize) -> Vec<S
         rows.push(view::cut(&row, width.saturating_sub(2)));
     }
     rows.push(String::new());
-    rows.push("  ↑/↓ to navigate · Enter to view · Esc to close".into());
+    let run = &runs[chosen];
+    rows.push(footer(
+        [
+            ("up", true, "↑/↓ to navigate"),
+            ("x", run.state == State::Running, "x to stop"),
+            ("p", false, ""),
+            ("s", !run.script.is_empty(), "s to save"),
+            ("enter", true, "Enter to view"),
+            ("escape", true, "Esc to close"),
+        ],
+        width,
+    ));
     rows
 }
 
@@ -280,6 +593,11 @@ fn groups(run: &Seen) -> Vec<Group<'_>> {
     groups
 }
 
+/// The place of `agent` among those of `run`, which holds it.
+fn place(run: &Seen, agent: &SeenAgent) -> Option<usize> {
+    (run.agents.iter()).position(|other| std::ptr::eq(other, agent))
+}
+
 /// Whether two titles name one phase: they are the same but for case and the space around them,
 /// or one begins with the other.
 fn alike(one: &str, other: &str) -> bool {
@@ -290,25 +608,70 @@ fn alike(one: &str, other: &str) -> bool {
     }
 }
 
+/// The word for an agent's state, as the filter names it.
+fn state_name(standing: Standing) -> &'static str {
+    match standing {
+        Standing::Queued => "queued",
+        Standing::Running => "running",
+        Standing::Done => "completed",
+        Standing::Failed => "failed",
+        Standing::Skipped => "skipped",
+        Standing::Stopped => "stopped",
+    }
+}
+
+/// The view of `run` with its phases `groups`: the chosen phase and, while its agents have the
+/// keys, the chosen one of those `shown`, which are the ones of the state `only` or all.
 fn view_rows(
     run: &Seen,
-    chosen: usize,
+    groups: &[Group],
+    (chosen, agent): (usize, Option<usize>),
+    (shown, only): (&[&SeenAgent], Option<Standing>),
     among_others: bool,
     model: &str,
-    width: usize,
-    height: usize,
+    (width, height): (usize, usize),
 ) -> Vec<String> {
-    let close = if among_others {
+    let close = if among_others || agent.is_some() {
         "Esc to go back"
     } else {
         "Esc to close"
     };
     let mut rows = vec!["▔".repeat(width)];
-    let groups = groups(run);
+    let runs = run.state == State::Running;
+    let viewable = (groups.get(chosen)).is_some_and(|group| !group.agents.is_empty());
+    let agent_runs = agent
+        .and_then(|at| shown.get(at))
+        .is_some_and(|agent| agent.standing == Standing::Running);
+    let stop = match width < 40 || agent.is_some() {
+        true => "x to stop",
+        false => "x to stop workflow",
+    };
+    let filter = only.map_or_else(
+        || "f to filter".to_owned(),
+        |only| format!("f to filter ({})", state_name(only)),
+    );
+    let pause = match runs {
+        true => "p to pause",
+        false => "p to resume",
+    };
+    let footer = footer(
+        [
+            ("up", !groups.is_empty(), "↑/↓ to navigate"),
+            ("x", if agent.is_some() { agent_runs } else { runs }, stop),
+            ("r", agent_runs, "r to restart"),
+            ("p", runs || run.resumable, pause),
+            ("f", agent.is_some(), &filter),
+            ("s", !run.script.is_empty(), "s to save"),
+            // A phase that ran no agent yet has none to view.
+            ("enter", viewable, "Enter to view"),
+            ("escape", true, close),
+        ],
+        width,
+    );
     if groups.is_empty() {
         rows.push("  No agents yet.".into());
         rows.resize(height.saturating_sub(8).max(3), String::new());
-        rows.push(format!("  {close}"));
+        rows.push(footer);
         return rows;
     }
     let inside = width.saturating_sub(2);
@@ -317,17 +680,18 @@ fn view_rows(
         State::Completed => " · done",
         State::Failed => " · failed",
         State::Stopped => " · stopped",
+        State::Paused => " · paused",
     };
     // The agents of the phases the view shows (chunk-fj0nb138.js `RVi`).
     let completed = |group: &Group| {
         let done = group.agents.iter().filter(|a| a.standing == Standing::Done);
         done.count()
     };
-    let shown = groups.iter().map(|group| group.agents.len()).sum();
+    let all = groups.iter().map(|group| group.agents.len()).sum();
     let status = format!(
         "{}/{} · {}{ended}",
         groups.iter().map(completed).sum::<usize>(),
-        agents(run.total.max(shown)),
+        agents(run.total.max(all)),
         elapsed(run.took)
     );
     let room = inside.saturating_sub(2 + 2 + wrap::cells(&status));
@@ -338,7 +702,6 @@ fn view_rows(
     rows.push(String::new());
 
     // The phases at the left, as wide as their titles need.
-    let chosen = chosen.min(groups.len() - 1);
     let count = |group: &Group| match group.agents.len() {
         0 => String::new(),
         all => format!("{}/{all}", completed(group)),
@@ -364,11 +727,11 @@ fn view_rows(
     let left = titles + 2;
     let right = inside.saturating_sub(5 + left);
     let group = &groups[chosen];
-    let heading = format!(
-        " {} · {} ",
-        one_line(&group.title),
-        agents(group.agents.len())
-    );
+    let count = match only {
+        Some(only) => format!("showing {} {}", shown.len(), state_name(only)),
+        None => agents(shown.len()),
+    };
+    let heading = format!(" {} · {count} ", one_line(&group.title));
     let heading = view::cut(&heading, right.saturating_sub(1));
     rows.push(format!(
         "  ╭{}┬{heading}{}╮",
@@ -378,73 +741,103 @@ fn view_rows(
 
     // The rows around the two panes, and the header above the panel.
     let body = height.saturating_sub(11).max(1);
-    let from = chosen.saturating_sub(body / 2);
-    let from = from.min(groups.len().saturating_sub(body));
-    let labels = group
-        .agents
-        .iter()
-        .map(|a| wrap::cells(&one_line(&a.label)));
+    let around = |chosen: usize, all: usize| {
+        let from = chosen.saturating_sub(body / 2);
+        from.min(all.saturating_sub(body))
+    };
+    let from = around(chosen, groups.len());
+    let first = around(agent.unwrap_or_default(), shown.len());
+    let labels = shown.iter().map(|a| wrap::cells(&one_line(&a.label)));
     let column = labels.max().unwrap_or_default().clamp(LABEL.0, LABEL.1);
     for at in 0..body {
         let phase = match phases.get(from + at) {
             Some((title, count, beside)) => {
                 let at = from + at;
-                let pointer = if at == chosen { glyphs().pointer } else { " " };
+                let pointer = pointer(at == chosen && agent.is_none());
                 let room = titles.saturating_sub(*beside);
                 let title = padded(&view::cut(title, room), room);
                 format!(" {pointer} {} {title}{count} ", mark(&groups[at], at))
             }
             None => String::new(),
         };
-        let agent = match group.agents.get(at) {
-            Some(agent) => agent_row(agent, column, model, right),
-            None if at == 0 && group.agents.is_empty() => " Not started yet".into(),
-            None => String::new(),
+        let row = match (shown.get(first + at), only) {
+            (Some(one), _) => agent_row(one, agent == Some(first + at), column, model, right),
+            (None, _) if at > 0 || !shown.is_empty() => String::new(),
+            (None, Some(only)) => format!(" No {} agents", state_name(only)),
+            (None, None) => " Not started yet".into(),
         };
         rows.push(format!(
             "  │{}│{}│",
             padded(&view::cut(&phase, left), left),
-            padded(&view::cut(&agent, right), right)
+            padded(&view::cut(&row, right), right)
         ));
     }
     rows.push(format!(
         "  ╰{}┴{}╯",
         lower(from, body, phases.len(), left),
-        lower(0, body, group.agents.len(), right)
+        lower(first, body, shown.len(), right)
     ));
     rows.push(String::new());
-    rows.push(format!("  ↑/↓ to navigate · {close}"));
+    rows.push(footer);
     rows
 }
 
-/// What a phase shows before its title: that all its agents completed, that one failed, or its
-/// number while neither holds.
+/// The row that names `keys`, the last of them how to leave. Where `width` cells do not hold them
+/// all, those before the last are left out from the end.
+fn hint(mut keys: Vec<&str>, width: usize) -> String {
+    while keys.len() > 1 && wrap::cells(&keys.join(" · ")) + 2 > width {
+        keys.remove(keys.len() - 2);
+    }
+    format!("  {}", keys.join(" · "))
+}
+
+/// The pointer at a `chosen` row, or the cell it takes.
+fn pointer(chosen: bool) -> &'static str {
+    match chosen {
+        true => glyphs().pointer,
+        false => " ",
+    }
+}
+
+/// What a phase shows before its title: that all its agents completed, that one failed or was
+/// stopped alone, or its number while neither holds.
 fn mark(group: &Group, at: usize) -> String {
     let agents = &group.agents;
-    let settled = |a: &&SeenAgent| matches!(a.standing, Standing::Done | Standing::Failed);
-    let failed = agents.iter().any(|a| a.standing == Standing::Failed);
+    let fell = |a: &&SeenAgent| matches!(a.standing, Standing::Failed | Standing::Skipped);
+    let failed = agents.iter().any(fell);
+    let settled = agents
+        .iter()
+        .all(|a| a.standing == Standing::Done || fell(a));
     match () {
-        _ if agents.is_empty() || !agents.iter().all(settled) => (at + 1).to_string(),
+        _ if agents.is_empty() || !settled => (at + 1).to_string(),
         _ if failed => glyphs().cross.into(),
         _ => glyphs().tick.into(),
     }
 }
 
-/// An agent's row in the pane of `room` cells, its label in a column of `column` cells.
-fn agent_row(agent: &SeenAgent, column: usize, model: &str, room: usize) -> String {
+/// The effort `level` as a row names it.
+fn effort_name(level: &str) -> String {
+    format!("{} effort", one_line(level))
+}
+
+/// An agent's row in the pane of `room` cells, its label in a column of `column` cells, with the
+/// pointer when it is `chosen`.
+fn agent_row(agent: &SeenAgent, chosen: bool, column: usize, model: &str, room: usize) -> String {
     let (mark, word) = match agent.standing {
         Standing::Queued => ("◌", Some("queued")),
         Standing::Running => ("●", None),
         Standing::Done => (glyphs().tick, None),
         Standing::Failed => (glyphs().cross, Some("failed")),
+        Standing::Skipped => (glyphs().cross, Some("skipped")),
         Standing::Stopped => ("◌", Some("stopped")),
     };
     let label = padded(&view::cut(&one_line(&agent.label), column), column);
     let model = model_name(agent.model.as_deref().unwrap_or(model));
-    let mut row = format!("  {mark} {label} {model}");
+    let mut row = format!(" {}{mark} {label} {model}", pointer(chosen));
     // Whole seconds, not rounded.
     let idle = Duration::from_secs(agent.idle.as_secs());
     let told = [
+        agent.effort.as_deref().map(effort_name),
         agent.isolated.then(|| "worktree".to_owned()),
         agent.tokens.map(tokens),
         (idle >= IDLE).then(|| format!("idle {}", duration(idle))),

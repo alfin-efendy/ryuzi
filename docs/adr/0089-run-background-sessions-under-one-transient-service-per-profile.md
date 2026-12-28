@@ -7,7 +7,7 @@
 - Deviates from reference: yes: the pipes, files and variables carry Ryuzi's name, the service is started directly as a detached process instead of through PowerShell and WMI, the lock is held by the operating system, the service writes the job on acceptance and withdraws it when its acknowledgement is not read, the failure messages are Ryuzi's own, a reply from the agent view goes to the Session's inbox instead of through the service, a job carries a seal for the conversation its Session went on to and one for a permission mode changed there, and what the person set in a shell that hands its Session over is in a private, sealed file of its own instead of the job's record, and a wake does not give again what the person took back
 - Spec: f12-background-and-delegated-work/R39; f12-background-and-delegated-work/R40
 - Amends: none
-- Amended by: none
+- Amended by: 0101
 - Superseded by: none
 
 ## Context
@@ -44,7 +44,7 @@ The profile is the folder that holds the user settings, `RYUZI_CONFIG_DIR` or `.
 | `daemon/pty-pids/<short>.pid` | the service | the worker's process id |
 | `jobs/<short>/state.json` | see "One writer" | the durable job |
 | `jobs/<short>/.pending-wakeup` | the Session process, see "One writer" | the wake-up a `/loop` of the Session waits for |
-| `jobs/<short>/carried.json` | the service, then the Session process, see "One writer" | what a shell sent along with the Session it handed over |
+| `jobs/<short>/carried.json` | the service, then the Session process, see "One writer" | what a shell sent along with the Session it handed over, and the account the Session is on |
 | `sessions/<pid>.json` | the Session process (ticket 63) | the Session process's registration |
 
 The two keys are written once, through a staged file that is published only when no key exists yet. The reference's `daemon/dispatch/` file path, `daemon/gateway-routed/`, `jobs/<short>/tmp/` and the provider environment it keeps in the roster are not part of this layout.
@@ -64,6 +64,11 @@ Each pipe name is `\\.\pipe\ryuzi-daemon-<nonce>-<role>`. The nonce comes from `
 - `rv-<short>`: the Session's message pipe (tickets 63 and 71).
 
 **Amendment, 2026-12-22.** Ticket 71 follows the reference source (`chunk-nve6b5rm.js`, `ghc`) and recording (`bg-launch-piped.json`, `expected.profile.roster` and `session`). The roster uses `rv-<short>` for rendezvous. Each Session process serves a separate inbox for local peers at `\\.\pipe\LOCAL\ryuzi-msg-<32 hex>` by default or at the local pipe named by `--messaging-socket-path`.
+
+- Amendment 2026-12-27 (f12-background-and-delegated-work/95). An inbox also carries receipts, from the source only (`chunk-nve6b5rm.js` `jna`, `chunk-cktbc012.js`, `chunk-cappy2yf.js`). A receipt is the frame `{"type":"control","action":"peer_message_status","status":...,"from":<the inbox that tells>,"orig_msg_id":...,"msgV":1,"msg_id":...}`. Its `status` is `held`, then one of `denied`, `expired`, `delivered` or `refused`; or it is `refused` or `dropped` at once. `dropped` adds `drop_reason` (`rate-limited`, `duplicate`, `hop-loop`, `hop-runaway` or `queue-full`) and, for several drops told together, `dropped_msg_ids`. A message the Model gets at once has no receipt.
+  - A receipt goes only to a default inbox of this Windows user whose key names the process that sent the message, as the pipe reports that process. It is sent once, nothing tells of one that does not arrive, and a control frame never causes one. A Session matches a receipt with a message it sent and ignores every other.
+  - The receiving Session counts the messages it would give its Model by the limits of the source: 30 of one sender and one more every 2 seconds, the same text within 30 seconds, and 50 waiting for the Model. A message whose wrapper carries a `hop-chain` is dropped when it passed that Session 10 times or has more than 28 passes. Ryuzi writes no `hop-chain` itself: the source by default does not count relays between Sessions of one computer, so the rate and the repeats alone end an exchange between two of them.
+  - Three points differ from the source. It sends `refused` as `expired` with a detail; Ryuzi sends the status it means. Its receipts carry a sentence of the receiving side; Ryuzi's carry none, and the Session that reads one words it itself ([ADR 0079](0079-word-the-prose-sent-to-the-provider-for-each-provider.md)). On Windows it does not read the process of a pipe's Client; Ryuzi does, for the check above.
 
 The service creates the control pipe as its first instance, which fails when another process already owns the name. Each instance grants access only to the Windows user running the service and refuses remote clients. The worker pipes must do the same. Each request carries the control key. The service refuses a wrong key, rechecks trust in the requested Workspace and accepts only an empty options list until a later ticket implements options.
 
@@ -112,9 +117,10 @@ The Client waits up to 6 seconds for the answer. It prints `backgrounded · <sho
   - Tasks, words and notices are written without the credentials Ryuzi holds, as Session records are ([ADR 0054](0054-mask-known-credentials-in-new-session-records.md)). Rules and folders are written as they are: a masked one would not hold.
   - After the service's writes only the Session's process writes the file, and not before the Session has its conversation on disk: until then a process that takes over starts as the first one did and needs all of it. It takes out the tasks and the words, which are used once, and each notice once the conversation holds it. A notice the conversation holds is not told again.
   - Rules and folders stay, so a restarted or woken Session has them again. A rule or a folder the person takes back in the background Session goes from the file too, and a rule of the launch options taken back there stays taken back. That is narrower than the reference, whose wake gives both again (`removed`). Rules the person adds in the background Session are not added to it, as recorded. `rm` removes the file with the job folder.
-  - The Session tells of the work that ended once nothing the person sent waits, so after the prompt of `/background` and after those that were queued as Left was pressed. Work that had ended before the Model was told so, and a sub-agent the person stopped, is told of in the same way, as work that did not finish (`untold` to `untold-workflow`).
+  - The Session tells of the work that ended once nothing the person sent waits, so after the prompt of `/background` and after those that were queued as Left was pressed. Work that had ended before the Model was told so, and a sub-agent the person stopped, is told of in the same way, as work that did not finish (`untold` to `untold-workflow`). The notice of a sub-agent names the worktree it left, which the reference does not ([ADR 0096](0096-run-a-sub-agent-on-what-was-chosen-for-it-and-record-what-it-ran-on.md)).
   - The Session's process asks no question about the folders: the person answered it in the shell.
   - The effort chosen for the Session leads the request's `options` as `--effort <level>` and stays in `respawnFlags` with them.
+- Amendment 2026-12-27 (see [0101](0101-switch-accounts-at-a-limit-and-pause-when-all-are-used-up.md)). `carried` also names the saved account or API key that the Session is on, for each Provider whose user lets a limit move it (`accounts`: pairs of the Provider's ID and the account's identifier in the credential store). It holds no secret. The member is left out where there is none, and a state without it is read as before. The Session's process keeps it up to date and writes the file for a Session that no shell handed over too, once a limit or its person put that on another account. Of such a file only the account counts.
 
 ### Job state and registration
 

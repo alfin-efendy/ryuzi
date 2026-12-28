@@ -17,6 +17,8 @@ mod disabled;
 mod fence;
 #[path = "background/isolation.rs"]
 mod isolation;
+#[path = "background/limit.rs"]
+mod limit;
 #[path = "background/logs.rs"]
 mod logs;
 #[path = "background/messaging.rs"]
@@ -135,6 +137,16 @@ impl Probe {
         fs::write(probe.profile.join(".ryuzi.json"), state.to_string()).unwrap();
         probe.key = common::shell::DUMMY_KEY;
         probe
+    }
+
+    /// A probe that reads the profile and the Workspace of a shell on a pseudo console.
+    fn beside(profile: &Path, workspace: &Path) -> Probe {
+        Probe {
+            dirs: FreshDirs::new(),
+            profile: profile.to_path_buf(),
+            workspace: workspace.to_path_buf(),
+            key: DUMMY_KEY,
+        }
     }
 
     /// A probe whose profile and Workspace are the folders `profile` and `workspace` below the

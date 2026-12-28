@@ -3,8 +3,9 @@
 //! the Provider. One resolver serves every caller (ADR 0036): a bare ID goes to the active
 //! Provider when it serves the ID, else to the one connected Provider that serves it; an ID
 //! several connected Providers serve names no destination and fails without dispatch. The one
-//! exception is a sub-agent's Model family, which the Agent tool offers by name: it names a Model
-//! of the Provider in use as the comparator's alias table does ([`ModelRef::family_member`]).
+//! exception is a Model family that the Agent tool's call or an agent definition names, for a
+//! sub-agent or for the main conversation: it names a Model of the Provider in use as the
+//! comparator's alias table does ([`ModelRef::family_member`]).
 
 /// A Model as selected: the Provider it names, if any, and its ID unchanged.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,12 +62,14 @@ pub enum Unresolved {
     NotConnected(Unconnected),
 }
 
-/// The Model families the Agent tool offers a sub-agent, each with the Model ID the comparator's
-/// alias table gives it on its own API (fixtures/background/subagent-model-print.json, summary;
-/// chunk-gx03qqms.js, `provider_alias_targets`).
+/// The Model families the Agent tool offers a sub-agent, each with its newest Model on Anthropic's
+/// own API (ADR 0099). The comparator's alias table still names the 5.5 Models for sonnet and opus
+/// (fixtures/background/subagent-model-print.json, summary; chunk-gx03qqms.js,
+/// `provider_alias_targets`). A new Model goes in here once its limits, thinking, effort levels and
+/// name are known to the adapters.
 const FAMILIES: [(&str, &str); 4] = [
-    ("sonnet", "claude-sonnet-5-5"),
-    ("opus", "claude-opus-5-5"),
+    ("sonnet", "claude-sonnet-5-6"),
+    ("opus", "claude-opus-5-6"),
     ("haiku", "claude-haiku-5-5"),
     ("fable", "claude-fable-5-2"),
 ];
@@ -77,9 +80,19 @@ pub fn is_family(selected: &str) -> bool {
     family(selected).is_some()
 }
 
+/// The comparator's Model ID of the family `selected` names.
+pub fn family_id(selected: &str) -> Option<&'static str> {
+    family(selected).map(|(_, id)| *id)
+}
+
 fn family(selected: &str) -> Option<&'static (&'static str, &'static str)> {
     let selected = selected.trim().to_ascii_lowercase();
     FAMILIES.iter().find(|(word, _)| *word == selected)
+}
+
+/// Whether the Model ID `id` holds the family's `word`, whatever case it is written in.
+fn holds(id: &str, word: &str) -> bool {
+    id.to_ascii_lowercase().contains(word)
 }
 
 impl ModelRef {
@@ -92,13 +105,12 @@ impl ModelRef {
     /// The Model a sub-agent's chosen `family` names while its conversation runs on this Model,
     /// whose Provider lists `models` (`None`: every ID, as the Anthropic Provider), as the
     /// comparator chooses it (chunk-apeq4vjx.js, `sHo`): this Model when its ID holds the
-    /// family's word (`awa`), else the family's ID in the comparator's table where the Provider
+    /// family's word (`awa`), else the family's ID in the table ([`FAMILIES`]) where the Provider
     /// lists it, else the newest of the Provider's Models whose ID holds the word. None when
     /// `family` is not one of the four or the Provider lists no Model of it.
     pub fn family_member(&self, family: &str, models: Option<&[String]>) -> Option<ModelRef> {
         let (word, table) = self::family(family)?;
-        let named = |id: &str| id.to_ascii_lowercase().contains(word);
-        if named(self.id.as_str()) {
+        if holds(&self.id, word) {
             return Some(self.clone());
         }
         let offer = Offer {
@@ -109,7 +121,7 @@ impl ModelRef {
         let id = match offer.lists(table) {
             true => table.to_string(),
             // The first in the catalog's order of those that are newest.
-            false => (models?.iter().filter(|id| named(id.as_str())).rev())
+            false => (models?.iter().filter(|id| holds(id, word)).rev())
                 .max_by_key(|id| version(id))?
                 .clone(),
         };
@@ -117,6 +129,15 @@ impl ModelRef {
             provider: self.provider.clone(),
             id,
         })
+    }
+
+    /// Whether this Model is one `selected` names: a Model of that family, or the Model of that ID.
+    /// A sub-agent whose Provider has no Model of the family its call names runs on another.
+    pub fn is_named_by(&self, selected: &str) -> bool {
+        match family(selected) {
+            Some((word, _)) => holds(&self.id, word),
+            None => SelectedModel::parse(selected).id == self.id,
+        }
     }
 }
 
@@ -500,14 +521,13 @@ mod tests {
     }
 
     /// Spec f12 R12, on the Anthropic Provider, which takes any ID: each family the Agent tool
-    /// offers names the comparator's ID of it (subagent-model-print.json, summary), whatever case
-    /// it is written in.
+    /// offers names its newest Model (ADR 0099), whatever case it is written in.
     #[test]
-    fn a_family_names_the_comparators_id_on_a_provider_that_takes_any_id() {
+    fn a_family_names_its_newest_model_on_a_provider_that_takes_any_id() {
         let main = ("anthropic", "claude-haiku-5-5");
         for (family, id) in [
-            ("sonnet", "claude-sonnet-5-5"),
-            ("opus", "claude-opus-5-5"),
+            ("sonnet", "claude-sonnet-5-6"),
+            ("opus", "claude-opus-5-6"),
             (" Fable ", "claude-fable-5-2"),
         ] {
             assert_eq!(
@@ -544,16 +564,20 @@ mod tests {
         );
     }
 
-    /// A Provider with a catalog: the comparator's ID where it lists it among the family's
+    /// A Provider with a catalog: the table's ID where it lists it among the family's
     /// members, else the newest member, the first in the catalog's order among equals; none where
     /// it lists no member.
     #[test]
     fn a_family_names_the_tables_id_or_else_the_newest_member_a_catalog_lists() {
         let main = ("antigravity", "gemini-3-pro");
-        let listed = ["claude-sonnet-4-6", "claude-sonnet-5-5", "gemini-3-pro"];
+        let listed = ["claude-sonnet-5-6", "claude-sonnet-5-5", "gemini-3-pro"];
         let pick = |family, listed: &[&str]| member(main, family, Some(listed));
         assert_eq!(
             pick("sonnet", &listed),
+            on("antigravity", "claude-sonnet-5-6").ok()
+        );
+        assert_eq!(
+            pick("sonnet", &["claude-sonnet-4-6", "claude-sonnet-5-5"]),
             on("antigravity", "claude-sonnet-5-5").ok()
         );
         let listed = [
@@ -573,6 +597,22 @@ mod tests {
         );
         assert_eq!(pick("haiku", &listed), None);
         assert_eq!(pick("haiku", &[]), None);
+    }
+
+    /// A Model is named by its family and by its ID, qualified or not, and by no other name.
+    #[test]
+    fn a_model_is_named_by_its_family_and_its_id() {
+        let opus = on("anthropic", "claude-opus-4-8").unwrap();
+        for (selected, named) in [
+            (" Opus ", true),
+            ("claude-opus-4-8", true),
+            ("anthropic::claude-opus-4-8", true),
+            ("sonnet", false),
+            ("claude-opus-5-6", false),
+        ] {
+            assert_eq!(opus.is_named_by(selected), named, "{selected}");
+        }
+        assert!(!on("openai", "gpt-mock").unwrap().is_named_by("opus"));
     }
 
     /// A Provider that offers only what its catalog lists offers no bare ID before that catalog

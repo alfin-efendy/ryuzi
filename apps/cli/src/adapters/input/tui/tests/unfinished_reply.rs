@@ -24,6 +24,8 @@ enum End {
     NoCallInThinking,
     /// Its text arrives, but not its end until the gate opens or the Turn is interrupted.
     Held,
+    /// It answers the follow-up of a blank reply that stopped at the output limit.
+    FollowedUp,
 }
 
 /// A Provider whose n-th reply ends as `ends[n]` says, and as a finished one past them.
@@ -64,6 +66,16 @@ impl Provider for Steered {
                     thinks(delta);
                 }
                 reply.stop_reason = Some("tool_use".into());
+            }
+            End::FollowedUp => {
+                let blank = Reply {
+                    text: String::new(),
+                    content: Vec::new(),
+                    stop_reason: Some("max_tokens".into()),
+                    ..reply.clone()
+                };
+                let follow_up = blank.follow_up(false).unwrap();
+                reply = blank.followed_up(follow_up, reply);
             }
             End::Held => {
                 while !self.open.load(Ordering::SeqCst) {
@@ -191,6 +203,42 @@ fn a_refused_reply_says_that_the_turn_goes_on() {
     steering.shell.prompt("Next.");
     let sent = steering.provider.requests()[2].messages.clone();
     assert_eq!(sent[..sent.len() - 1], reopened.history);
+}
+
+/// The text that followed a blank reply up after a tool round is part of what the next request
+/// and a resumed Session send, behind the results, and of no transcript.
+#[test]
+fn a_follow_up_after_a_tool_round_stays_in_the_history_and_out_of_the_transcript() {
+    let mut boot = Boot::default();
+    let journal = WaitingJournal::default();
+    let call = bash_call("t1", "echo a", "Print a marker");
+    let turns = vec![vec![call], text("The report."), text("After.")];
+    let ends = [End::Finished, End::FollowedUp];
+    let mut steering = steered(&mut boot, &journal, &ends, turns);
+    steering.shell.prompt("Report.");
+    assert!(!drawn(&steering.shell).contains("Output token limit"));
+    let reopened = journal::reopen(journal.records.lock().unwrap().clone());
+    assert!(reopened.repairs.is_empty());
+    let told = "<system-reminder>\nOutput token limit hit.";
+    assert!(
+        matches!(&reopened.history[2], Message::UserBlocks(blocks)
+            if matches!(blocks.as_slice(), [Content::ToolResult(_), Content::Text(text)]
+                if text.starts_with(told))),
+        "{:?}",
+        reopened.history
+    );
+    steering.shell.prompt("Next.");
+    let sent = steering.provider.requests()[2].messages.clone();
+    assert_eq!(sent[..sent.len() - 1], reopened.history);
+
+    let mut resumed = Boot::default();
+    let mut resumed = steered(&mut resumed, &WaitingJournal::default(), &[], vec![]);
+    let recorder = Recorder::reopened(Box::new(WaitingJournal::default()), &reopened);
+    let shell = &mut resumed.shell;
+    shell.transcript = shell.conversation.open_journal(recorder, &reopened);
+    let screen = drawn(shell);
+    assert!(screen.contains("The report."), "{screen}");
+    assert!(!screen.contains("Output token limit"), "{screen}");
 }
 
 #[test]

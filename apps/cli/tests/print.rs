@@ -96,6 +96,8 @@ mod workflow_agent_types;
 mod workflow_agents;
 #[path = "print/workflow_commands.rs"]
 mod workflow_commands;
+#[path = "print/workflow_effort.rs"]
+mod workflow_effort;
 #[cfg(windows)]
 #[path = "print/workflow_isolation.rs"]
 mod workflow_isolation;
@@ -107,6 +109,8 @@ mod workflow_names;
 #[cfg(windows)]
 #[path = "print/workflow_paths.rs"]
 mod workflow_paths;
+#[path = "print/workflow_plugins.rs"]
+mod workflow_plugins;
 #[cfg(windows)]
 #[path = "print/workflow_resume.rs"]
 mod workflow_resume;

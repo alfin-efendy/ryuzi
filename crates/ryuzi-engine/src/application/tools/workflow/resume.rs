@@ -16,12 +16,12 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::super::{Actions, Effects};
+use super::records;
 use crate::application::workflow::journal::{self, Replay};
 
 /// The journal of the run `run` of the Session whose folder is `session`.
 pub(crate) fn journal_file(session: &Path, run: &str) -> PathBuf {
-    let workflows = session.join("subagents").join("workflows");
-    workflows.join(run).join("journal.jsonl")
+    records::folder(session, run).join("journal.jsonl")
 }
 
 /// The refusal of a run that still runs, under the Task `task`.

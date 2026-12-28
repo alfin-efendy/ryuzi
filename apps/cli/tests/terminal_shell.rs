@@ -4043,7 +4043,7 @@ fn the_built_in_switch_leaves_the_shell_list_whole() {
 /// (fixtures/background/agent-options-120x40.json): the definition's prompt alone as the
 /// instructions, only the tools its `tools` and `disallowedTools` leave (without the
 /// comparator's DeferredToolPlaceholder, which this build does not have), the prompt as a plain
-/// string and no list of agent types.
+/// string and no list of agent types. The header and the composer's border name the agent.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn the_shell_runs_as_the_agent_the_options_name() {
@@ -4083,6 +4083,11 @@ fn the_shell_runs_as_the_agent_the_options_name() {
         &[("ANTHROPIC_BASE_URL", mock.base_url())],
     );
     assert!(capture.waited("reply"));
+    let screen = capture.screen("reply");
+    let place = row(screen, 3);
+    assert!(place.contains(" @reviewer · "), "{place}");
+    let border = fixture["expected"]["screens"]["start"][36].str();
+    assert_eq!(row(screen, 36), border);
     let bodies: Vec<Json> = (mock.finish().iter())
         .map(|request| Json::parse(request["bodyUtf8"].str()))
         .filter(|body| body["model"].str() == model && body["messages"].array().len() == 2)

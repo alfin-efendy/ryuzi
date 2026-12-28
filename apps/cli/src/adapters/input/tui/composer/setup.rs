@@ -20,6 +20,11 @@ impl Composer {
         }
     }
 
+    /// The @ list offers `agents` from now on.
+    pub fn set_agents(&mut self, agents: Vec<Agent>) {
+        self.agents = agents;
+    }
+
     /// The composer, offering `agents` in the @ list too.
     pub fn with_agents(self, agents: Vec<Agent>) -> Composer {
         Composer { agents, ..self }
@@ -297,5 +302,10 @@ impl Composer {
     /// c248d0ad-740f-4286-9035-b8d30907ff42, atopen2120).
     pub fn set_typing(&mut self, more: bool) {
         self.typing = more;
+    }
+
+    /// Whether more characters typed in the same write follow the key being read.
+    pub fn typing(&self) -> bool {
+        self.typing
     }
 }

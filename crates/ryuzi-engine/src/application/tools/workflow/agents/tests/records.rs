@@ -11,7 +11,9 @@ use crate::adapters::output::workflow::QuickJs;
 use crate::application::chat::CredentialMask;
 use crate::application::session::{Journal, Unsaved};
 use crate::application::tools::tests::call as tool_call;
-use crate::application::tools::workflow::records::{recorded, Header, Keeping, Place, Records};
+use crate::application::tools::workflow::records::{
+    conversation, folder, metadata, recorded, recorded_folder, Header, Keeping, Place, Records,
+};
 use crate::application::tools::workflow::{catalog, launch, Runs, SeenPhase, Standing};
 
 /// The files a run wrote, by path.
@@ -112,14 +114,94 @@ fn keep(agents: &Agents) -> Arc<Memory> {
     memory
 }
 
+/// The Model with this ID that an agent's requests go to.
+fn sent(id: &str) -> &'static ModelRef {
+    Box::leak(Box::new(ModelRef {
+        provider: "mock".into(),
+        id: id.into(),
+    }))
+}
+
 /// The agent `id` of the default type.
 pub(super) fn default_agent(id: &str) -> Began<'_> {
     Began {
         id,
         kind: NAME,
         built_in: true,
+        sent: sent("model-1"),
         model: "model-1",
         turn: "model-1",
+        effort: None,
+    }
+}
+
+/// An agent's metadata names the effort its requests carry, after its Model and before the
+/// Session's, and leaves the member out where they carry none (ADR 0097).
+#[test]
+fn an_agents_metadata_names_the_effort_its_requests_carry() {
+    let start: Start = Arc::new(|attempt: Attempt| {
+        let task = attempt.prompt.rsplit("\n  ").next().unwrap().to_owned();
+        let effort = (task == "careful").then_some("xhigh");
+        let _ = (attempt.begin)(Began {
+            effort,
+            ..default_agent(&task)
+        });
+        Box::new(move || Spawned {
+            id: task,
+            ..completed("done", 5, 1)
+        })
+    });
+    let agents = Agents::new(start, 1, None, None);
+    let memory = kept(&agents, Header::default());
+    let answers = ["careful", "plain"].map(|task| call(&agents, task, None, None));
+    settled(&agents, 2);
+    drop(answers);
+    agents.stop();
+    let told = |id: &str| memory.read(&format!("subagents/workflows/wf_1/agent-{id}.meta.json"));
+    assert!(
+        told("careful").contains(
+            r#""model":"model-1","modelNotNamed":true,"effort":"xhigh","pickedEffortModel":"model-1""#
+        ),
+        "{}",
+        told("careful")
+    );
+    assert!(!told("plain").contains("effort\":"), "{}", told("plain"));
+}
+
+/// The metadata of a workflow's agent says of its Model what the Agent tool's says: the family its
+/// call named with the ID that was sent while the agent runs on one of that family, else that ID,
+/// marked (ADR 0096, ADR 0099).
+#[test]
+fn an_agents_metadata_names_a_family_only_where_it_ran() {
+    for (id, told) in [
+        (
+            "claude-opus-5-6",
+            r#""model":"opus","resolvedModel":"claude-opus-5-6","pickedEffortModel""#,
+        ),
+        (
+            "gpt-mock",
+            r#""model":"gpt-mock","modelNotNamed":true,"pickedEffortModel""#,
+        ),
+    ] {
+        let start: Start = Arc::new(move |attempt: Attempt| {
+            let _ = (attempt.begin)(Began {
+                sent: sent(id),
+                model: id,
+                ..default_agent("a1")
+            });
+            Box::new(move || Spawned {
+                id: "a1".into(),
+                ..completed("done", 5, 1)
+            })
+        });
+        let agents = Agents::new(start, 1, None, None);
+        let memory = kept(&agents, Header::default());
+        let answer = call(&agents, "task", Some(json!({"model": "opus"})), None);
+        settled(&agents, 1);
+        drop(answer);
+        agents.stop();
+        let meta = memory.read("subagents/workflows/wf_1/agent-a1.meta.json");
+        assert!(meta.contains(told), "{meta}");
     }
 }
 
@@ -711,7 +793,7 @@ return 1;
             None,
             Some(agents),
             |_| Ok("output".into()),
-            catalog(found, &QuickJs::default()),
+            catalog(found, Vec::new(), &QuickJs::default()),
         )
         .unwrap();
         let deadline = std::time::Instant::now() + WAIT;
@@ -799,6 +881,119 @@ fn a_call_that_never_started_is_told_under_the_model_it_chose() {
     assert_eq!(progress[0]["state"], "start");
     assert_eq!(progress[0]["model"], "probe-model");
     assert_eq!(progress[1]["model"], "model-0");
+}
+
+/// An agent tells the effort level its requests carry from its start on, and the snapshot keeps it
+/// as `effort`; a call that waits, one whose agent's level is not known and a snapshot of before
+/// that member tell none (ADR 0098).
+#[test]
+fn an_agents_effort_is_told_once_it_starts_and_kept_in_the_snapshot() {
+    let (asked, attempts) = mpsc::channel();
+    let asked = Mutex::new(asked);
+    let start: Start = Arc::new(move |attempt: Attempt| {
+        let (go, held) = mpsc::channel::<()>();
+        lock(&asked).send(go).unwrap();
+        let _ = held.recv_timeout(WAIT);
+        let known = attempt.label == "known";
+        let id = attempt.label.clone();
+        (attempt.begin)(Began {
+            effort: known.then_some("high"),
+            ..default_agent(&id)
+        });
+        Box::new(move || Spawned {
+            id,
+            ..completed("Done.", 5, 0)
+        })
+    });
+    let agents = Agents::new(start, 1, None, None);
+    let memory = kept(&agents, Header::default());
+    let efforts = |ended| -> Vec<Option<String>> {
+        let (_, calls) = agents.progress_seen(ended);
+        calls.into_iter().map(|call| call.effort).collect()
+    };
+    let known = call(&agents, "known", None, None);
+    let unknown = call(&agents, "unknown", None, None);
+    let go = attempts.recv_timeout(WAIT).unwrap();
+    assert_eq!(efforts(false), [None, None], "no agent started");
+    go.send(()).unwrap();
+    known.answer();
+    attempts.recv_timeout(WAIT).unwrap().send(()).unwrap();
+    unknown.answer();
+    agents.stop();
+    agents.ended("completed", None, None, Duration::ZERO);
+
+    assert_eq!(efforts(true), [Some("high".to_owned()), None]);
+    kept_as_seen(&agents, &memory);
+    let mut snapshot = memory.snapshot();
+    let progress = snapshot["workflowProgress"].as_array_mut().unwrap();
+    assert_eq!(progress[0]["effort"], "high");
+    assert_eq!(progress[1].get("effort"), None);
+    progress[0].as_object_mut().unwrap().remove("effort");
+    let older = recorded(&snapshot.to_string()).unwrap();
+    assert_eq!(older.agents[0].effort, None);
+    assert_eq!(older.agents[0].label, "known");
+}
+
+/// What a snapshot or a journal holds is joined to a path only when it is a plain name: an ID with
+/// anything but letters, digits, `-` and `_` has no folder, no conversation and no metadata.
+#[test]
+fn a_record_names_no_run_or_agent_by_a_path() {
+    let session = Path::new("session");
+    let run = "wf_0a1b2c3d-4e5";
+    let runs = folder(session, run);
+    assert_eq!(recorded_folder(session, run), Some(runs.clone()));
+    let file = |name: &str| Some(runs.join(name));
+    assert_eq!(conversation(&runs, "a1-B_2"), file("agent-a1-B_2.jsonl"));
+    assert_eq!(metadata(&runs, "a1-B_2"), file("agent-a1-B_2.meta.json"));
+    for id in [
+        "",
+        ".",
+        "..",
+        "a/b",
+        r"a\b",
+        "../a",
+        "/a",
+        "C:a",
+        r"\\host\share",
+        "a.b",
+        "a b",
+    ] {
+        assert_eq!(recorded_folder(session, id), None, "{id:?}");
+        assert_eq!(conversation(&runs, id), None, "{id:?}");
+        assert_eq!(metadata(&runs, id), None, "{id:?}");
+    }
+}
+
+/// What a Client needs to open an agent: its ID, under which the run's folder keeps its
+/// conversation and metadata, the type its call named, and the previews of its task and of what
+/// came of it.
+#[test]
+fn an_agent_tells_where_its_conversation_is_and_what_came_of_it() {
+    let (agents, memory) = recording(None, Header::default(), answer_long_or_fail);
+    let one = call(&agents, "one", None, None);
+    let options = json!({"agentType": "Explore"});
+    let two = call(&agents, "two", Some(options), None);
+    settled(&agents, 2);
+    drop((one, two));
+    agents.stop();
+    agents.ended("completed", None, None, Duration::ZERO);
+
+    kept_as_seen(&agents, &memory);
+    let folder = agents.folder().unwrap();
+    assert_eq!(folder, Path::new("session/subagents/workflows/wf_1"));
+    let [one, two] = agents.progress_seen(true).1.try_into().unwrap();
+    assert_eq!((one.id.as_deref(), one.kind), (Some("a1"), None));
+    assert_eq!(one.task.as_deref(), Some("one"));
+    assert_eq!(one.result, Some(format!("{}…", "x".repeat(400))));
+    assert_eq!((one.error, one.cached), (None, false));
+    assert_eq!(two.kind.as_deref(), Some("Explore"));
+    assert_eq!(two.error.as_deref(), Some("API Error: 500 down"));
+    let meta = metadata(&folder, "a1").unwrap();
+    assert!(memory.0.lock().unwrap().contains_key(&meta), "{meta:?}");
+    assert_eq!(
+        conversation(&folder, "a1"),
+        Some(meta.with_file_name("agent-a1.jsonl"))
+    );
 }
 
 /// While an agent runs, each block of its replies is heard: its row tells the tokens of its last

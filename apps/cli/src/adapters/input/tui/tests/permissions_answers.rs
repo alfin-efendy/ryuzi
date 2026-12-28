@@ -46,7 +46,7 @@ impl Question {
 
 /// The panel with `question` open, over the local rules `rule` and another or over two added
 /// folders, and the log of what it saves.
-fn asking<'a>(
+pub(super) fn asking<'a>(
     boot: &'a mut Boot,
     question: Question,
     rule: &str,
