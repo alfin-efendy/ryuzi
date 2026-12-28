@@ -755,10 +755,11 @@ impl Dialog {
     }
 
     /// Whether `key` answers the page: Enter, or an option's number outside a text field. The
-    /// screen-reader mode reads a number as text until Enter.
+    /// screen-reader mode reads a number as text until Enter. The review's Cancel answers nothing.
     pub fn answers(&self, key: Key) -> bool {
         match key.folded_digit() {
-            Key::Enter => true,
+            Key::Enter => !self.on_review() || self.review_focus == 0,
+            Key::Char('2') if self.on_review() => false,
             Key::Char('0'..='9') => !self.reader.get() && !self.on_other(),
             _ => false,
         }

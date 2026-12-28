@@ -579,6 +579,28 @@ fn a_new_page_of_a_question_keeps_the_same_rules() {
     assert!(first(&rows, "❯ 1. [✔] A"), "{rows:#?}");
 }
 
+/// Cancel on the review of the answers is a No as well: it needs no pause.
+#[test]
+fn a_cancel_of_the_answers_in_one_go_with_a_lost_key_is_taken() {
+    for cancel in [&[DOWN, "\r"][..], &["2"]] {
+        let mut boot = Boot::default();
+        let mut scene = Scene::new(tests::three_question_shell(&mut boot));
+        scene.settle();
+        for ms in [0, 100] {
+            scene.press(ms, "\x1b[C");
+        }
+        scene.read(200, "\x1b[C");
+        scene.read(300, "x");
+        scene.settle();
+        let rows = scene.shell.conversation.panel_at(120, 40).unwrap();
+        assert!(rows.iter().any(|row| row == "❯ 1. Submit answers"), "{rows:#?}");
+        for (ms, key) in (500..).step_by(200).zip(cancel) {
+            scene.press(ms, key);
+        }
+        assert!(!scene.asking(), "{cancel:?}");
+    }
+}
+
 /// Scrolling the plan makes no key early, but a plan that no frame shows is not approved, nor
 /// by the Enter that follows in one go.
 #[test]
