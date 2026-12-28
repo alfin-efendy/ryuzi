@@ -681,6 +681,7 @@ impl Pairing {
             awaited: None,
             opening,
             tap: None,
+            servers: None,
         };
         let queued = Queued {
             child,
@@ -993,6 +994,7 @@ fn blueprint<E: Effects>(actions: &Actions<E>, name: &str, kind: Kind<'_>) -> Bl
     child.active_agent = Some(name.to_owned());
     child.observer = true;
     child.mcp_tools.clear();
+    child.untold_guidance.clear();
     child.agent_exclusions.extend([
         messaging::SEND.name,
         messaging::LIST.name,

@@ -22,6 +22,7 @@ use super::hooks::PromptHooks;
 use super::session::{Opened, Reopen};
 use super::tools::bash::Timeouts;
 use super::tools::mcp::Mcp;
+use super::tools::mcp_clients::StartServer;
 use super::tools::{web_search, Actions, Attachments, Effects, ExpandSkill, FindSkills};
 use crate::domain::agent::{self, Agent};
 use crate::domain::command::Catalog;
@@ -67,6 +68,9 @@ pub trait ToolServers {
         entrypoint: Entrypoint,
         workspace: &Path,
     ) -> Option<(Box<dyn Mcp>, Vec<String>)>;
+    /// What starts the servers that the definitions of `--agents` have of their own, each when a
+    /// sub-agent of its type runs.
+    fn own(&self, entrypoint: Entrypoint, workspace: &Path) -> StartServer;
 }
 
 /// The hooks of a Workspace's settings files and of its plugins.
@@ -605,6 +609,7 @@ pub fn open<E: Effects + Send + 'static, A: Access>(
     // RYUZI_SUBAGENT_MODEL, RYUZI_SUBAGENT_MODEL_FORCE, RYUZI_SUBAGENT_EFFORT and
     // RYUZI_WORKFLOW_SUBAGENT_MODEL: the comparator's CLAUDE_CODE_ variables of those names (ADR
     // 0004).
+    actions.start_servers_with(ports.tool_servers.own(entrypoint, &workspace));
     actions.set_subagent_defaults(super::tools::agent::Defaults::from_env(environment));
     // RYUZI_DISABLE_WORKFLOWS, RYUZI_WORKFLOWS and the RYUZI_WORKFLOW_SIZE_WARNING_ variables:
     // the comparator's CLAUDE_CODE_ variables of those names (ADR 0004).
