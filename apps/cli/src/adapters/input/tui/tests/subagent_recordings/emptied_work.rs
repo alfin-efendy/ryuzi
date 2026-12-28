@@ -118,29 +118,22 @@ fn a_jobs_prompt_goes_to_another_provider_by_a_yes_alone() {
     }
 }
 
-/// A shell in Session [`REWIND_ID`] whose file of saved jobs holds a due one of Session `maker`,
-/// and the second Provider.
-fn with_saved_job<'a>(
+/// A shell in Session [`REWIND_ID`] and the second Provider.
+fn with_second<'a>(
     boot: &'a mut Boot,
     scratch: &Scratch,
-    maker: &str,
-) -> (Shell<'a>, ToolRecord, Arc<Recording>) {
-    with_saved_job_at(boot, scratch, maker, 0.0)
-}
-
-/// As [`with_saved_job`], for a job that is due at `at`.
-fn with_saved_job_at<'a>(
-    boot: &'a mut Boot,
-    scratch: &Scratch,
-    maker: &str,
-    at: f64,
 ) -> (Shell<'a>, ToolRecord, Arc<Recording>) {
     let extra = vec![text("NOTED"), text("NOTED")];
     let (mut shell, record) = rewind_turns(boot, scratch, 1, extra);
     let (_, second) = providers(Vec::new());
     let second = second.shared();
     shell.conversation.add_provider(second.clone());
-    let mut due = job(FOUND, at);
+    (shell, record, second)
+}
+
+/// Puts a due job of Session `maker` in the file of saved jobs.
+fn save_job(record: &ToolRecord, scratch: &Scratch, maker: &str) {
+    let mut due = job(FOUND, 0.0);
     due.durable = true;
     due.session = Some(maker.into());
     let task = json!({"id": due.id, "cron": due.cron, "prompt": due.prompt, "createdAt": 0,
@@ -149,8 +142,7 @@ fn with_saved_job_at<'a>(
     let file = scratch.0.join(".ryuzi").join("scheduled_tasks.json");
     let tasks = json!({ "tasks": [task] }).to_string();
     (record.files.lock().unwrap()).push((file, tasks.into_bytes()));
-    plant(&record, due);
-    (shell, record, second)
+    plant(record, due);
 }
 
 /// A job that the project's file keeps holds words of the conversation that made it all the same.
@@ -159,32 +151,33 @@ fn a_saved_jobs_prompt_goes_to_another_provider_by_a_yes_alone() {
     for case in CASES {
         let scratch = Scratch::new("emptied-saved-job");
         let mut boot = Boot::default();
-        let (mut shell, record, second) = with_saved_job(&mut boot, &scratch, REWIND_ID);
+        let (mut shell, record, second) = with_second(&mut boot, &scratch);
+        save_job(&record, &scratch, REWIND_ID);
         goes_by_a_yes_alone((&mut shell, &record), &second, (case, &scratch), || ());
     }
 }
 
-/// /resume leaves the conversation that /clear began, and comes back to it: the saved job of the
-/// one emptied before it still runs in this shell, so it is asked about as before.
+/// The saved job of a conversation that /resume left still runs in this shell, so it is asked about
+/// in the one that /resume went to.
 #[test]
 fn a_saved_job_is_asked_about_after_another_session_was_resumed() {
-    let scratch = Scratch::new("emptied-job-back");
-    let mut boot = Boot::default();
-    let later = 4e12;
-    let (mut shell, _record, _second) = with_saved_job_at(&mut boot, &scratch, REWIND_ID, later);
-    let began = |shell: &mut Shell<'_>| {
-        Clear.empties(shell, &scratch);
+    for yes in [false, true] {
+        let scratch = Scratch::new("emptied-job-left");
+        let mut boot = Boot::default();
+        let (mut shell, record, second) = with_second(&mut boot, &scratch);
+        Clear.empties(&mut shell, &scratch);
         shell.prompt("Say hello.");
-        shell.session.clone()
-    };
-    let (back, away) = (began(&mut shell), began(&mut shell));
-    assert_ne!(back, away);
-    let yes = |_: &Shell<'_>, _: &Dialog| Ok(Said::Proceed);
-    let resumed = shell.resume_selected(Resume::Previous(back), None, yes);
-    assert!(resumed.unwrap());
-    Rewind.empties(&mut shell, &scratch);
-    shell.enter("/model openai::far");
-    assert!(question(&shell).is_some() && !moved(&shell));
+        let left = shell.session.clone();
+        assert_ne!(left, REWIND_ID);
+        shell.session_data = Some(scratch.0.clone());
+        let proceed = |_: &Shell<'_>, _: &Dialog| Ok(Said::Proceed);
+        let resumed = shell.resume_selected(Resume::Previous(REWIND_ID.into()), None, proceed);
+        assert!(resumed.unwrap());
+        assert_eq!(shell.session, REWIND_ID);
+        save_job(&record, &scratch, &left);
+        let case = ((Rewind, yes), &scratch);
+        goes_by_a_yes_alone((&mut shell, &record), &second, case, || ());
+    }
 }
 
 /// One of another Session, perhaps of an earlier day, is not asked about at each change.
@@ -193,7 +186,8 @@ fn a_saved_job_of_another_session_is_not_asked_about() {
     for by in [Clear, Rewind] {
         let scratch = Scratch::new("emptied-others-job");
         let mut boot = Boot::default();
-        let (mut shell, _record, second) = with_saved_job(&mut boot, &scratch, "another");
+        let (mut shell, record, second) = with_second(&mut boot, &scratch);
+        save_job(&record, &scratch, "another");
         by.empties(&mut shell, &scratch);
         shell.enter("/model openai::far");
         assert_eq!(question(&shell), None, "{by:?}");

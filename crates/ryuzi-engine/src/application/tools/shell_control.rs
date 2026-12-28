@@ -170,11 +170,8 @@ impl<E: Effects> Actions<E> {
     /// was not left first ([`Actions::leave_session`]) goes on in this one with what works for it,
     /// as after /clear.
     pub fn set_session(&mut self, id: &str, results: PathBuf) {
-        if let Some((before, _)) = self.session.replace((id.to_owned(), results)) {
-            let mut emptied = self.emptied.get(&before).cloned().unwrap_or_default();
-            emptied.push(before);
-            self.emptied.insert(id.to_owned(), emptied);
-        }
+        self.had.insert(id.to_owned());
+        self.session = Some((id.to_owned(), results));
     }
 
     /// Ends the Session's part of the Actions. A notification still queued
@@ -358,8 +355,9 @@ impl<E: Effects> Actions<E> {
 
     /// Whether what works for the conversation is still at work, or left something the conversation
     /// is still to be told: an agent, a workflow, a background command, a monitor, a call of a tool
-    /// server, or a job it made that is still to run. What each of them tells holds words or
-    /// output of the conversation it began in, and goes where the conversation goes (ADR 0100).
+    /// server, or a job that is still to run, made by it or by one this process had in hand. What
+    /// each of them tells holds words or output of the conversation it began in, and goes where
+    /// the conversation goes (ADR 0100).
     pub fn awaits_reports(&mut self) -> bool {
         self.take_arrivals();
         let agents = &self.agents;
