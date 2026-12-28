@@ -982,7 +982,7 @@ fn print_background_monitor_ceiling() {
 }
 
 /// One run of the case `case` of the wait fixture, `expected`, whose background command sleeps
-/// `seconds`.
+/// `seconds`. In the case `foreground` the command runs in the Turn, so that nothing is waited for.
 fn waited(case: &str, expected: &Value, flags: &[&str], seconds: u64) -> (Output, Run, FreshDirs) {
     let dirs = workspace(json!({"allow":["Bash(sleep:*)"]}));
     let sleep = format!("sleep {seconds}");
@@ -1000,7 +1000,7 @@ fn waited(case: &str, expected: &Value, flags: &[&str], seconds: u64) -> (Output
             ),
         ],
         _ => {
-            let mut input = json!({"command":sleep,"run_in_background":true});
+            let mut input = json!({"command":sleep,"run_in_background":case != "foreground"});
             if case == "timeout" {
                 input["timeout"] = expected["timeoutMs"].clone();
             }
@@ -1060,9 +1060,16 @@ fn compare_wait(cases: &[&str]) {
             };
             assert!(run.took.as_secs() >= wait, "{case} {:?}", run.took);
             if run.took.as_secs() >= wait + 7 {
-                // Too long, or a busy machine: what the same run takes with nothing to wait for
-                // is no part of the wait.
-                let idle = waited(case, expected, flags, 0).1.took;
+                // Too long, or a busy machine: what a run takes that has nothing to wait for is
+                // no part of the wait.
+                let (
+                    plain,
+                    Run {
+                        took: idle, bodies, ..
+                    },
+                    _,
+                ) = waited("foreground", expected, flags, 0);
+                assert!(plain.status.success() && bodies.len() == 2, "{plain:?}");
                 assert!(
                     run.took.saturating_sub(idle).as_secs() < wait + 7,
                     "{case} {:?}, {idle:?} without a wait",
