@@ -3222,13 +3222,15 @@ impl Template {
         worker.tool_results.clone_from(&self.tool_results);
         worker.read.clone_from(&self.read);
         worker.goes_on_after_no = true;
+        // Each attempt is a conversation of its own, which starts with the skills of the type.
+        let opening = defined::opening(&worker, &ready.kind, &prompt);
         let started = Instant::now();
         let mut child = Child {
             turn: turn_on(task_id(started), ready.model, ready.effort),
             call: self.call.clone(),
             description: label.to_owned(),
             started,
-            kind: ready.kind,
+            kind: ready.kind.name,
             name: None,
             built_in: ready.built_in,
             prompt,
@@ -3250,7 +3252,7 @@ impl Template {
             resumed: None,
             folder: None,
             awaited: None,
-            opening: Vec::new(),
+            opening,
             tap: None,
             servers: None,
         };

@@ -5,7 +5,7 @@
 use super::super::structured_output;
 use super::super::workflow::agents::{Requested, BINDS_NOTHING, LEFT_OUT, NAME};
 use super::super::TOOLS;
-use super::defined::unsupported;
+use super::defined;
 use super::denied::{denied, settings_name, without_tools, Denied};
 use super::{
     attribution_reminder, left, restrict, task_id, types, Agent, Context, Instant, Kind, Scope,
@@ -20,12 +20,12 @@ const NOTE: &str = "A workflow script started you. Your final message goes back 
 
 That a workflow script computed your task and that it carries none of the user's authority is not by itself a reason to leave the task undone: it is the step this workflow gave you. Do that step, and only that step.";
 
-/// An agent ready for its worker: its judgement and context, its type, and the Model and effort
-/// its type asks for.
+/// An agent ready for its worker: its judgement and context, its type, whose skills it starts
+/// with, and the Model and effort its type asks for.
 pub(super) struct Readied {
     pub(super) judgement: super::super::Judgement,
     pub(super) context: Context,
-    pub(super) kind: String,
+    pub(super) kind: Agent,
     pub(super) built_in: bool,
     pub(super) model: Option<Picked>,
     pub(super) effort: Option<String>,
@@ -57,10 +57,7 @@ impl Template {
     /// type's own; the clamp stays with the agent.
     pub(super) fn ready(&self, asked: &Requested) -> Result<Readied, Refusal> {
         let narrowing = &*asked.narrowing;
-        let (policy, mode) = {
-            let live = super::super::judged(&self.live);
-            (live.policy.clone(), live.shell_mode())
-        };
+        let policy = super::super::judged(&self.live).policy.clone();
         let given = narrowing.agent_type.as_deref();
         let named = given.map(|name| self.named(name, &policy)).transpose()?;
         // With a schema the note tells to answer through StructuredOutput (`ie.schema?ga:ca`).
@@ -79,13 +76,16 @@ impl Template {
             },
             Some(Kind::File(agent)) => (agent.clone(), noted(&agent.instructions, note), false),
         };
+        // A type's mode counts as it does for a sub-agent that runs within its call: the engine
+        // starts both with one runner, and names no mode for either (chunk-dy1shxyf.js, `rW`;
+        // chunk-4zpg8dzx.js, `es`; read from source).
+        let own_mode = defined::mode(&kind)?;
         let (model, effort) = match given {
             // The default type keeps the Session's Model and effort.
             None => (asked.model.clone(), asked.effort.clone()),
             // The type's Model and effort stand over the variables' and under what is pinned
             // ([`super::super::workflow::agents::Pinned`]).
             Some(_) => {
-                unsupported(&kind, mode)?;
                 let defined = &kind.definition;
                 let model = match defined.model.as_deref() {
                     Some(model) if !asked.pinned.model => {
@@ -108,6 +108,9 @@ impl Template {
             .extend(LEFT_OUT.iter().map(|tool| (*tool).to_owned()));
         let mut judgement = self.judgement.clone();
         judgement.active_agent = Some(kind.name.clone());
+        if let Some(mode) = own_mode {
+            judgement.declare_mode(mode);
+        }
         // A workflow's agent is offered ListAgents, as a foreground sub-agent is
         // (fixtures/background/workflow-agents-print.json, one: agentRequest.toolsOffered).
         judgement.foreground_child = true;
@@ -160,7 +163,7 @@ impl Template {
             judgement.append_listings(environment, judgement.announcement().as_deref());
         }
         Ok(Readied {
-            kind: kind.name,
+            kind,
             built_in,
             judgement,
             context,
