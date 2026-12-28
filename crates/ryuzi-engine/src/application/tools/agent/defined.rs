@@ -21,20 +21,6 @@ pub(super) fn mode(agent: &Agent) -> Result<Option<DeclaredMode>, String> {
     }
 }
 
-/// Refuses a call of a type whose `--agents` definition sets a member that is not applied to the
-/// agent it starts, a teammate or a workflow's agent, and that would otherwise run unrestricted:
-/// a permission mode other than `mode`, the one the agent runs in, or a hook (ruling 05).
-pub(super) fn unsupported(agent: &Agent, mode: Mode) -> Result<(), String> {
-    let defined = &agent.definition;
-    match defined.permission_mode {
-        Some(named) if named != DeclaredMode::Mode(mode) => {
-            Err(not_applied(agent, "permissionMode"))
-        }
-        _ if defined.hooks => Err(not_applied(agent, "hooks")),
-        _ => Ok(()),
-    }
-}
-
 fn not_applied(agent: &Agent, member: &str) -> String {
     format!(
         "Agent type '{}' was not started: its definition sets {member}, which is not supported yet for a sub-agent. Take {member} out of the definition in --agents to run this type.",
@@ -740,21 +726,52 @@ mod tests {
         assert_eq!(judged(&session).active_agent, None);
     }
 
-    /// A teammate takes neither the mode nor the skills of its definition in the comparator, and
-    /// is refused as before while the mode would change.
+    /// A teammate starts whatever mode its type names and runs in the Session's: neither freer nor
+    /// more bound than one of a type that names none, also once the person changes the mode. It
+    /// gets no skill of its type either (chunk-azkw7jhh.js, `dt`, read from source).
     #[test]
-    fn a_teammate_is_not_started_in_another_mode() {
+    fn a_teammate_runs_in_the_sessions_mode_whatever_its_type_names() {
+        let kinds = MODES.iter().map(|mode| mode.name()).chain(["auto"]);
+        let kinds: Vec<&str> = kinds.collect();
+        for at_launch in MODES {
+            for kind in &kinds {
+                let (mut memory, mut other) = (Memory::default(), Memory::default());
+                let mut actions = session(Entrypoint::Shell, at_launch, &mut memory);
+                let input = format!(
+                    r#"{{"description":"Work","prompt":"Look.","name":"mate","subagent_type":"{kind}"}}"#
+                );
+                let child = prepare(&mut actions, &call("a", "Agent", &input), &[], "", true);
+                let child = child.unwrap();
+                assert!(child.opening.is_empty());
+                let mut worker = working(&mut actions, &child, &mut other);
+                for now in [at_launch, Mode::Default, Mode::AcceptEdits, Mode::Plan] {
+                    actions.set_shell_mode(now);
+                    let what = format!("{kind} in {now:?}, started in {at_launch:?}");
+                    assert_eq!(worker.mode(), now, "{what}");
+                    let expected = expected(Entrypoint::Shell, now);
+                    assert_eq!(outcome(&mut worker, "a.txt"), expected, "{what}");
+                }
+            }
+        }
+    }
+
+    /// A type with a hook starts no teammate either, as long as Ryuzi runs no hook of a definition
+    /// (ruling 05).
+    #[test]
+    fn a_type_with_a_hook_starts_no_teammate() {
         let mut memory = Memory::default();
         let mut actions = session(Entrypoint::Shell, Mode::Default, &mut memory);
-        let input = r#"{"description":"Work","prompt":"Look.","name":"mate","subagent_type":"acceptEdits"}"#;
+        let mut hooked = naming("plan");
+        hooked.definition.hooks = true;
+        actions.enable_agents(&Default::default(), vec![hooked], None);
+        let input =
+            r#"{"description":"Work","prompt":"Look.","name":"mate","subagent_type":"plan"}"#;
         let refused = prepare(&mut actions, &call("a", "Agent", input), &[], "", true);
         let refused = refused.map(|_| ()).unwrap_err();
         assert!(
-            refused.contains("sets permissionMode, which is not supported yet"),
+            refused.contains("sets hooks, which is not supported yet"),
             "{refused}"
         );
-        let input = input.replace("acceptEdits", "default");
-        assert!(prepare(&mut actions, &call("b", "Agent", &input), &[], "", true).is_ok());
     }
 
     fn skill(name: &str) -> Command {

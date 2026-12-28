@@ -837,6 +837,57 @@ fn a_teammates_calls_follow_the_sessions_permissions() {
     assert_eq!(mate_requests(&bodies, "MATE_ALPHA").len(), 4);
 }
 
+/// A type that names a mode starts a teammate, which runs in the Session's mode all the same: one
+/// that names acceptEdits asks before it writes in the default mode, and one that names plan writes
+/// without a question where the Session accepts edits. Neither gets the skill its type names
+/// (chunk-azkw7jhh.js, `dt`, read from source, not measured).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_teammate_runs_in_the_sessions_mode_whatever_its_type_names() {
+    for (session, named) in [("default", "acceptEdits"), ("acceptEdits", "plan")] {
+        let input = json!({"description": "Worker Alpha", "prompt": "MATE_ALPHA: report ready.",
+            "subagent_type": "moded", "name": "alpha"});
+        let write = json!({"file_path": "made.txt", "content": "MADE_27\n"});
+        let shell = Team::new(&[
+            lead(call("toolu_a", "Agent", input)),
+            lead(say("SPAWNED")),
+            mate("MATE_ALPHA", 500, call("toolu_write", "Write", write)),
+            mate("MATE_ALPHA", 0, say("ALPHA-ONE")),
+            lead(say("NOTED-ONE")),
+        ]);
+        let skill = shell.ws.join(".ryuzi/skills/mate-skill");
+        fs::create_dir_all(&skill).unwrap();
+        fs::write(
+            skill.join("SKILL.md"),
+            "---\nname: mate-skill\ndescription: D\n---\nMATE_SKILL_BODY\n",
+        )
+        .unwrap();
+        let types = json!({"moded": {"description": "D", "prompt": "MODED_PROMPT",
+            "permissionMode": named, "skills": ["mate-skill"]}});
+        let mut steps = Vec::new();
+        steps.extend(submit("go", "Run the team probe."));
+        if session == "default" {
+            steps.push(wait_for_within("asked", "create made.txt?", WAIT));
+            steps.push(keys("yes", &["Enter"]));
+        }
+        steps.push(wait_for_within("noted", "NOTED-ONE", WAIT));
+        let ws = shell.ws.clone();
+        let types = types.to_string();
+        let options = ["--permission-mode", session, "--agents", &types];
+        let (_, bodies, _probe) = shell.run_with(&options, steps);
+        let (written, error) = result(&bodies, "toolu_write");
+        assert!(
+            !error && ws.join("made.txt").is_file(),
+            "{session}: {written}"
+        );
+        let mate = mate_requests(&bodies, "MATE_ALPHA");
+        assert_eq!(mate.len(), 2, "{session}");
+        let first = mate[0].to_string();
+        assert!(first.contains("MODED_PROMPT"), "{session}: {first}");
+        assert!(!first.contains("MATE_SKILL_BODY"), "{session}: {first}");
+    }
+}
+
 /// t-view: a teammate's view shows its task and what was said; a line typed there is its next
 /// prompt, as written.
 #[test]

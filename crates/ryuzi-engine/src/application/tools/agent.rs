@@ -2782,13 +2782,10 @@ fn prepare<E: Effects>(
     if forked && call.text("isolation") == Some("remote") {
         return Err(FORK_REMOTE.to_owned());
     }
-    // A teammate takes neither the mode nor the skills of its definition (chunk-8w67w3pp.js and
-    // chunk-azkw7jhh.js, read from source).
+    // A teammate takes neither the mode nor the skills of its definition: it starts, and runs as
+    // one of a type that names neither (chunk-azkw7jhh.js, `dt`, read from source).
     let own_mode = match &file {
-        Some(file) if teammate => {
-            defined::unsupported(file, actions.judged().shell_mode()).map(|()| None)?
-        }
-        Some(file) => defined::mode(file)?,
+        Some(file) => defined::mode(file)?.filter(|_| !teammate),
         None => None,
     };
     // A definition's isolation acts as the call's (agent-options-print.json, m-isolation), but
