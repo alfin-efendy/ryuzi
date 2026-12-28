@@ -1181,6 +1181,7 @@ fn lone_esc_hold_and_meta_pairs() {
             again(
                 wait_gone("esc-2", "draft text"),
                 r#""keys": ["Esc", "Esc"]"#,
+                2,
             ),
             keys("ctrl-c-1", &["Ctrl+C"]),
         ];
@@ -1231,7 +1232,11 @@ fn lone_esc_hold_and_meta_pairs() {
             keys("esc", &["Esc"]),
             wait_gone("expired", CTRL_C_HINT),
             keys_apart("ctrl-c-esc-ctrl-c", &["Ctrl+C", "Esc", "Ctrl+C"], 260),
-            again(wait_exit("exit"), r#""keys": ["Ctrl+C", "Esc", "Ctrl+C"]"#),
+            again(
+                wait_exit("exit"),
+                r#""keys": ["Ctrl+C", "Esc", "Ctrl+C"]"#,
+                3,
+            ),
         ];
         let capture = probe.launch(&workspace, size, &steps);
         let context = format!("{renderer}: Esc in the Ctrl+C window");

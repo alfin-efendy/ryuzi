@@ -20,6 +20,8 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Map, Value};
+use windows_sys::Win32::Foundation::FILETIME;
+use windows_sys::Win32::System::Threading::GetSystemTimes;
 
 use conpty::{Output, Session};
 use screen::{Replies, Screen};
@@ -173,6 +175,10 @@ struct Runner {
     last_output: Instant,
     /// When this step last sent input.
     last_input: Option<Instant>,
+    /// When each input of the run was written, and the processors' times then.
+    written: Vec<(Instant, [u64; 2])>,
+    /// A wait gave up because the program took its input in time ([`Runner::in_time`]).
+    in_vain: bool,
     /// Scenario field `settle.inputLog`.
     progress: Option<Progress>,
     /// What the program had read before the step's last input.
@@ -324,6 +330,21 @@ const ACTIONS: [&str; 19] = [
     "closeConsole",
     "snapshot",
 ];
+
+/// For how long the machine's processors were idle, and for how long they ran in all.
+fn processors() -> [u64; 2] {
+    let zero = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
+    let mut times = [zero; 3];
+    let [idle, kernel, user] = &mut times;
+    // SAFETY: three writable times; the kernel's holds the idle time too.
+    unsafe { GetSystemTimes(idle, kernel, user) };
+    let [idle, kernel, user] =
+        times.map(|time| u64::from(time.dwHighDateTime) << 32 | u64::from(time.dwLowDateTime));
+    [idle, kernel + user]
+}
 
 impl Runner {
     fn ms(&self) -> u64 {
@@ -643,6 +664,10 @@ impl Runner {
             if self.unread() && pressed.elapsed() < Duration::from_millis(UNREAD_MS) {
                 continue;
             }
+            if self.in_time(again) {
+                self.in_vain = true;
+                return Ok(false);
+            }
             if let Some(keys) = again.get("keys").and_then(Value::as_array) {
                 self.press(keys, u64_field(again, "gapMs", 60))?;
             } else {
@@ -654,9 +679,30 @@ impl Runner {
         }
     }
 
+    /// Whether a program that reports its input had handled the last `presses` ones within
+    /// `withinMs` of the first of them, while the machine's processors were idle for at least
+    /// `idlePercent` percent. What they ask must have shown then: pressed again, a key that the
+    /// program missed would go unseen.
+    fn in_time(&self, again: &Value) -> bool {
+        let presses = u64_field(again, "presses", 1).max(1) as usize;
+        let within = Duration::from_millis(u64_field(again, "withinMs", 400));
+        let first = self.written.iter().rev().nth(presses - 1);
+        let (Some(progress), Some((first, before))) = (&self.progress, first) else {
+            return false;
+        };
+        let handled = progress
+            .done_at
+            .filter(|_| progress.count > self.read_before && !progress.busy() && !progress.lent());
+        let [idle, all] = processors();
+        let idle = idle.saturating_sub(before[0]) * 100 / all.saturating_sub(before[1]).max(1);
+        handled.is_some_and(|at| at.duration_since(*first) < within)
+            && idle >= u64_field(again, "idlePercent", 30)
+    }
+
     /// What the program reads from now on answers this input.
     fn note_input(&mut self) {
         self.last_input = Some(Instant::now());
+        self.written.push((Instant::now(), processors()));
         if let Some(progress) = &mut self.progress {
             progress.follow();
             self.read_before = progress.count;
@@ -673,6 +719,7 @@ impl Runner {
         let begin = self.ms();
         self.last_input = None;
         self.units_written = None;
+        self.in_vain = false;
         if let Some(keys) = step.get("keys").and_then(Value::as_array) {
             self.press(keys, gap)?;
         } else if let Some(text) = str_field(step, "text") {
@@ -962,6 +1009,8 @@ fn run(scenario_path: &Path, out_dir: &Path) -> Result<()> {
         last_output: start,
         last_input: None,
         progress: str_field(&settle, "inputLog").map(|path| Progress::new(path.into())),
+        written: Vec::new(),
+        in_vain: false,
         read_before: 0,
         units_before: 0,
         units_written: None,
@@ -1001,8 +1050,11 @@ fn run(scenario_path: &Path, out_dir: &Path) -> Result<()> {
             Ok(record) => {
                 let matched = record["outcome"].get("matched").and_then(Value::as_bool);
                 if matched == Some(false) && step.get("required") == Some(&Value::Bool(true)) {
-                    step_failures
-                        .push(json!({ "step": i, "reason": "required wait did not match" }));
+                    let reason = match runner.in_vain {
+                        true => "the program took the input in time without what the wait is for",
+                        false => "required wait did not match",
+                    };
+                    step_failures.push(json!({ "step": i, "reason": reason }));
                     break;
                 }
                 // A driver can inspect the completed snapshot and the application's
@@ -1535,6 +1587,44 @@ mod tests {
             screen_after("late", &answer, settle, &steps),
             "ready go taken 1"
         );
+        let _ = std::fs::remove_file(&log);
+    }
+
+    /// Nor once the program took the last ones in time and did nothing: the wait then fails.
+    #[test]
+    fn a_wait_does_not_press_again_what_the_program_took_in_time() {
+        let log = std::env::temp_dir().join(format!("conpty-missed-{}.log", std::process::id()));
+        let path = log.to_string_lossy().replace('\'', "''");
+        let line = |line: &str| format!("[IO.File]::AppendAllText('{path}', \"{line}`n\");");
+        // The program answers its third key only, and says that it handled each one.
+        let key = |n: u32| {
+            let read = format!("1 read {n} 1`n1 done {n}");
+            format!("$null=[Console]::ReadKey($true);{}", line(&read))
+        };
+        let answer = format!(
+            "{}[Console]::Write(' go');{}{}{}[Console]::Write(' third')",
+            line("1 read 1 1`n1 done 1"),
+            key(2),
+            key(3),
+            key(4)
+        );
+        let screen = |within: u64| {
+            let steps = [
+                serde_json::json!({ "label": "go", "waitFor": "go", "timeoutMs": 20000 }),
+                serde_json::json!({ "label": "key", "keys": ["a"] }),
+                serde_json::json!({
+                    "label": "wait", "waitFor": "third", "timeoutMs": 20000,
+                    "again": {
+                        "keys": ["b"], "everyMs": 300, "withinMs": within, "idlePercent": 0
+                    }
+                }),
+            ];
+            let settle = serde_json::json!({ "quietMs": 100, "inputLog": log.to_string_lossy() });
+            let _ = std::fs::remove_file(&log);
+            screen_after("missed", &answer, settle, &steps)
+        };
+        assert_eq!(screen(60_000), "ready go");
+        assert_eq!(screen(0), "ready go third");
         let _ = std::fs::remove_file(&log);
     }
 

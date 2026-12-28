@@ -74,7 +74,7 @@ Each step also accepts these options:
 
 - `label`
 - `timeoutMs` (default 15000): how long a wait lasts at most. With `inputLog` it counts from when the program has handled the input it read, and the program gets 60 s for that.
-- `again` `{keys, gapMs, everyMs}` or `{raw, everyMs}`, for a wait: while it is not met, this input is written every `everyMs` (default 1000, counted as `timeoutMs` is), for a key whose answer shows only for a moment; not while a program with an `inputLog` has yet to read the last input.
+- `again` `{keys, gapMs, everyMs}` or `{raw, everyMs}`, for a wait: while it is not met, this input is written every `everyMs` (default 1000, counted as `timeoutMs` is), for a key whose answer shows only for a moment; not while a program with an `inputLog` has yet to read the last input. When such a program handled the last `presses` inputs (default 1) within `withinMs` (default 400) of the first of them, on a machine whose processors were idle for at least `idlePercent` percent since (default 30), nothing is written again and the wait fails: the program missed what it was asked.
 - `required`: if a required step fails, the run stops.
 - `settle: false`
 - `quietMs` and `maxMs`

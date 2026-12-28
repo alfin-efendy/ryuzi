@@ -192,7 +192,7 @@ fn bypass() -> Vec<Stage> {
                 quick(keys("arm", &["Ctrl+C"])),
                 // The hint shows and the exit stays armed for 800 ms: a shell that takes a key up
                 // later gets it again.
-                again(quick(see("Ctrl+C", EXIT_HINT)), r#""keys": ["Ctrl+C"]"#),
+                again(quick(see("Ctrl+C", EXIT_HINT)), r#""keys": ["Ctrl+C"]"#, 1),
                 quick(keys("quit", &["Ctrl+C"])),
                 wait_exit("Ctrl+C again"),
             ],

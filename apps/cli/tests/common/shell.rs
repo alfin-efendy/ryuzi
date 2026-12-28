@@ -486,10 +486,18 @@ fn exit_waits(pair: Step, first: Option<&str>) -> ExitSteps {
 }
 
 /// `step`, a wait, that writes `input` again each second until it is met: `"keys": …` or
-/// `"raw": …`, for keys that mean something only when the shell takes them up in time.
-pub fn again(step: Step, input: &str) -> Step {
+/// `"raw": …`, for keys that mean something only when the shell takes them up in time. The wait is
+/// for what the last `presses` keys before it ask together. It fails when the shell took them in
+/// time and did not do it: only a late shell gets them again.
+pub fn again(step: Step, input: &str, presses: usize) -> Step {
     let body = step.0.trim_end().strip_suffix('}').expect("a JSON object");
-    Step(format!(r#"{body}, "again": {{{input}, "gapMs": 300}}}}"#))
+    let within = match presses {
+        1 => EXIT_WINDOW_MS / 2,
+        _ => EXIT_WINDOW_MS,
+    };
+    Step(format!(
+        r#"{body}, "again": {{{input}, "gapMs": 300, "presses": {presses}, "withinMs": {within}}}}}"#
+    ))
 }
 
 /// `steps` whose required waits for a hint such as 'Press Ctrl-C again to exit', or for what two
@@ -502,23 +510,21 @@ fn with_hint_keys(steps: Vec<Step>) -> Vec<Step> {
         let step = &written[at];
         let before = &written[at.checked_sub(1)?];
         let asked = step.get("waitFor").is_some() && exit_presses(before) == 2;
-        if !(asked || waits_for_hint(step))
-            || step.get("required").is_none()
-            || step.get("again").is_some()
-        {
+        let hint = waits_for_hint(step);
+        if !(asked || hint) || step.get("required").is_none() || step.get("again").is_some() {
             return None;
         }
         ["keys", "raw"].into_iter().find_map(|kind| {
             let input = before.get(kind)?.to_text();
-            Some(format!(r#""{kind}": {input}"#))
+            Some((format!(r#""{kind}": {input}"#), if hint { 1 } else { 2 }))
         })
     };
-    let inputs: Vec<Option<String>> = (0..steps.len()).map(input).collect();
+    let inputs: Vec<Option<(String, usize)>> = (0..steps.len()).map(input).collect();
     steps
         .into_iter()
         .zip(inputs)
         .map(|(step, input)| match input {
-            Some(input) => again(step, &input),
+            Some((input, presses)) => again(step, &input, presses),
             None => step,
         })
         .collect()

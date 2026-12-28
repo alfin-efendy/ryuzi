@@ -472,7 +472,7 @@ fn kitty_keys_reach_the_same_handlers_as_legacy_keys() {
                 "panel-confirm" => {
                     steps.push(raw(&format!("{label}-key"), bytes));
                     let pair = format!(r#""raw": {}"#, quote(&bytes.repeat(2)));
-                    steps.push(again(wait_gone(label, "Esc to close"), &pair));
+                    steps.push(again(wait_gone(label, "Esc to close"), &pair, 2));
                     return;
                 }
                 // The stopped Turn's queued prompt becomes the next one.
