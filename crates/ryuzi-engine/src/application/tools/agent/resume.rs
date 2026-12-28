@@ -316,7 +316,7 @@ impl<E: Effects> Actions<E> {
         child.mate = Some(cancel.clone());
         child.turn = child.turn.fresh();
         call.clone_into(&mut child.call);
-        // It has the Session's permissions as they are now, and its definition names no mode.
+        // It has the Session's permissions as they are now, whatever mode its definition names.
         let session = self.session_judgement();
         judged(&child.judgement).resume_in(&judged(&session), Vec::new(), None);
         let queued = Queued {

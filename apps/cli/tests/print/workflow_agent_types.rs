@@ -851,12 +851,12 @@ fn a_session_that_bypasses_permissions_holds_over_the_mode_of_a_workflows_type()
 
 /// The skills a type names follow the agent's task in its first message, once each, and only
 /// those the Model can load, as for a sub-agent (agent-modes-print.json, skills; one runner
-/// starts both, read from source).
+/// starts both, read from source). One that a rule denies is left out, as there.
 #[test]
 fn a_types_skills_follow_the_task_of_a_workflows_agent() {
     let types = json!({
         "skilled": {"description": "D", "prompt": "P",
-                    "skills": ["second", "nosuch", "manual", "second", "probe-skill"]},
+                    "skills": ["second", "nosuch", "manual", "denied", "second", "probe-skill"]},
         "bare": {"description": "D", "prompt": "P"},
     });
     let named = [
@@ -876,10 +876,15 @@ fn a_types_skills_follow_the_task_of_a_workflows_agent() {
             "---\nname: manual\ndescription: D\ndisable-model-invocation: true\n---\nMANUAL_BODY\n",
         ),
         (
+            ".ryuzi/skills/denied/SKILL.md",
+            "---\nname: denied\ndescription: D\n---\nDENIED_BODY\n",
+        ),
+        (
             ".ryuzi/skills/probe-skill/SKILL.md",
             "---\nname: probe-skill\ndescription: D\n---\nPROBE_SKILL_BODY\n",
         ),
     ];
+    scenario.settings["permissions"]["deny"] = json!(["Skill(denied)"]);
     let run = scenario.run();
     assert_eq!(run.returned(), json!({"skilled": "ONE", "bare": "TWO"}));
     let blocks = run.agent("skilled")["messages"][0]["content"].clone();

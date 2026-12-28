@@ -194,6 +194,7 @@ impl Judgement {
 mod tests {
     use super::super::super::permission::{Kind, Places, Policy, Rule, Source};
     use super::super::super::tests::{call, places, reply, Memory};
+    use super::super::super::workflow::agents::{Narrowing, Requested};
     use super::super::super::{run_turn, Check, ClientCapabilities, Grant, Report};
     use super::super::{prepare, run, run_with_questions, Owner};
     use super::super::{Answer, Cancel, Child, Scope, ToolUse, TurnRequest};
@@ -264,7 +265,11 @@ mod tests {
 
     /// What becomes of a Write in the Workspace.
     fn outcome(actions: &mut Actions<&mut Memory>, file: &str) -> &'static str {
-        match actions.check(&write(file)) {
+        outcome_of(actions, &write(file))
+    }
+
+    fn outcome_of(actions: &mut Actions<&mut Memory>, call: &ToolUse) -> &'static str {
+        match actions.check(call) {
             Check::Run(_) => "runs",
             Check::Ask(_) => "asks",
             Check::ModeDenied(_) => "refused by the mode",
@@ -323,6 +328,70 @@ mod tests {
                         let bypass = worker.judged().policy.bypass_available;
                         assert_eq!(bypass, mode != Mode::Plan, "{what}");
                         assert_eq!(actions.mode(), now, "the Session's own mode stays");
+                    }
+                }
+            }
+        }
+    }
+
+    /// A workflow's agent of a type is judged as a sub-agent of that type is, at each of its
+    /// attempts: in every mode of the Session, in one the person changes to while it runs, and
+    /// under the Session's rules, an allow rule in plan mode among them (chunk-dy1shxyf.js, which
+    /// starts it with the runner of a sub-agent and names no mode; read from source).
+    #[test]
+    fn a_workflows_agent_is_judged_as_a_sub_agent_of_its_type_is() {
+        let kinds = MODES.iter().map(|mode| mode.name());
+        let kinds: Vec<&str> = kinds.chain(["auto", "plain"]).collect();
+        let calls = [
+            write("allowed.txt"),
+            write("other.txt"),
+            call("b", "Bash", r#"{"command":"mkdir made"}"#),
+            call("b", "Bash", r#"{"command":"mkdir allowed"}"#),
+        ];
+        for entrypoint in CLIENTS {
+            for (at_launch, kind) in MODES
+                .iter()
+                .flat_map(|at| kinds.iter().map(|it| (*at, *it)))
+            {
+                let mut memories = [(); 4].map(|()| Memory::default());
+                let [memory, other, first, second] = &mut memories;
+                let mut actions = session(entrypoint, at_launch, memory);
+                for rule in ["Edit(allowed.txt)", "Bash(mkdir allowed)"] {
+                    let rule = Rule::parse(rule).unwrap();
+                    let policy = &mut actions.judged().policy;
+                    policy.add(Kind::Allow, rule, Source::Project);
+                }
+                let child = launched(&mut actions, kind);
+                let template = actions.workflow_template("toolu_wf");
+                let narrowing = Narrowing {
+                    agent_type: Some(kind.to_owned()),
+                    ..Narrowing::default()
+                };
+                let asked = Requested {
+                    narrowing: std::sync::Arc::new(narrowing),
+                    ..Requested::default()
+                };
+                let mut sub_agent = working(&mut actions, &child, other);
+                let mut attempts = [first, second].map(|memory| {
+                    let made = template.worker(memory, "Look.".into(), "label", &asked, None);
+                    let Ok((attempt, _)) = made else {
+                        panic!("no agent of the type {kind}");
+                    };
+                    attempt.judged().agents = Scope::Child(vec!["Write", "Bash"]);
+                    attempt
+                });
+                for now in [at_launch].into_iter().chain(MODES) {
+                    match entrypoint {
+                        Entrypoint::Shell => actions.set_shell_mode(now),
+                        _ => actions.set_mode(now),
+                    }
+                    for attempt in &mut attempts {
+                        let what = format!("{entrypoint:?}: {kind} from {at_launch:?} in {now:?}");
+                        assert_eq!(attempt.mode(), sub_agent.mode(), "{what}");
+                        for call in &calls {
+                            let expected = outcome_of(&mut sub_agent, call);
+                            assert_eq!(outcome_of(attempt, call), expected, "{what}: {call:?}");
+                        }
                     }
                 }
             }
