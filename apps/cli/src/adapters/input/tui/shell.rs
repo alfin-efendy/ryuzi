@@ -4061,7 +4061,7 @@ impl Shell<'_> {
                 // the frame is printed, and once printed it stays above the frame. A command
                 // typed in shell mode gets its output only at its end
                 // (own-colours-120x40.json, bang-classic).
-                let pending = self
+                let growing = self
                     .transcript
                     .last()
                     .filter(|entry| {
@@ -4082,16 +4082,17 @@ impl Shell<'_> {
                     })
                     .map(|_| self.transcript.len() - 1);
                 // So does the completion row that counts what runs, with what stands under it
-                // (exit-dialog-kinds-120x40.json, classic-idle).
+                // (exit-dialog-kinds-120x40.json, classic-idle), such as that command.
                 let already = if switching { 0 } else { drawing.printed };
-                let pending = pending
-                    .or_else(|| self.held_from(already, frame.detailed))
+                let pending = [self.held_from(already, frame.detailed), growing]
+                    .into_iter()
+                    .flatten()
                     .map(|at| {
                         let entries = self.transcript[at..].iter().filter(|e| prints(e));
                         let rows = entries.flat_map(|entry| classic_rows(entry, width, &frame));
                         (at, rows.collect::<Vec<_>>())
                     })
-                    .filter(|(_, held)| held.len() + rows.len() < height);
+                    .find(|(_, held)| held.len() + rows.len() < height);
                 let entry_count = (pending.as_ref()).map_or(self.drawn_entries(), |(at, _)| *at);
                 let entries = match (was_detailed, frame.detailed) {
                     (false, true) => &self.transcript[..drawing.printed],

@@ -556,6 +556,15 @@ fn only_the_last_completion_row_counts_what_runs() {
     shell.key(Key::Enter);
     shell.wait(|shell| !shell.conversation.busy());
     assert_eq!(tails(&shell.screen()), [None, Some("1 shell")]);
+    // A job's Turn shows no prompt: its row takes nothing away, its interruption does.
+    let fired = view::Entry::Row("∷ Running scheduled task (Jan 1 9:00am)".into());
+    shell.transcript.push(fired);
+    shell.tick(Instant::now());
+    assert_eq!(tails(&shell.screen()), [None, Some("1 shell")]);
+    let interrupted = format!("∷ {}", conversation::INTERRUPTION);
+    shell.transcript.push(view::Entry::Row(interrupted));
+    shell.tick(Instant::now());
+    assert_eq!(tails(&shell.screen()), [None, None]);
 }
 
 /// The rows the classic renderer wrote, with what it can still redraw at their end.
@@ -628,6 +637,53 @@ fn the_classic_completion_row_follows_the_count() {
     shell.enter("Wait for second turn.");
     assert_eq!(screen.draw(&mut shell), [None]);
     assert_eq!(screen.count("❯ /exit"), 1);
+}
+
+/// A command typed in shell mode is not under the completion row yet while it runs: the row keeps
+/// its count (exit-dialog-kinds-120x40.json, shell-mode), also once the command was stopped
+/// (shell-mode-ctrlc, press-c-asked-1), in the classic renderer too. One that ended follows it.
+#[test]
+fn a_running_shell_mode_command_leaves_the_count() {
+    for classic in [false, true] {
+        let mut boot = Boot::default();
+        let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let turns = vec![background_calls(1), text("Started."), text("Seen.")];
+        let held = Some(("wait", release.clone()));
+        let (mut shell, record) = tool_shell(&mut boot, turns, allow_bash(), held);
+        shell.prompt("Start background work.");
+        let mut printed = classic.then(|| Printed::new(&mut shell));
+        let mut shown = |shell: &mut Shell| match &mut printed {
+            Some(printed) => {
+                printed.draw(shell);
+                printed.rows.clone()
+            }
+            None => shell.screen(),
+        };
+        let typed = |rows: &[String]| rows.iter().filter(|row| *row == "! wait").count();
+        assert_eq!(tails(&shown(&mut shell)), [Some("1 shell")]);
+        for runs in [2, 3] {
+            shell.key(Key::Char('!'));
+            shell.enter("wait");
+            shell.wait(|_| record.ran().len() == runs);
+            let rows = shown(&mut shell);
+            assert_eq!(tails(&rows), [Some("1 shell")], "classic {classic}");
+            assert_eq!(typed(&rows), 1);
+            if runs == 2 {
+                shell.key(Key::Esc);
+                shell.wait(|shell| !shell.conversation.busy());
+                let rows = shown(&mut shell);
+                assert_eq!(tails(&rows), [Some("1 shell")], "classic {classic}");
+                for _ in 0.."wait".len() + 1 {
+                    shell.key(Key::Backspace);
+                }
+            }
+        }
+        release.store(true, std::sync::atomic::Ordering::SeqCst);
+        shell.wait(|shell| !shell.conversation.busy());
+        let rows = shown(&mut shell);
+        assert_eq!(tails(&rows)[0], None, "classic {classic}");
+        assert_eq!(typed(&rows), 1, "classic {classic}");
+    }
 }
 
 /// A completion row with no room above the classic frame is printed for good, so without a count

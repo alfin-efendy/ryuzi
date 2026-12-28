@@ -80,27 +80,30 @@ impl Conversation {
     }
 
     /// The index of the completion row that nothing follows. A notice or a row that tells of no
-    /// Turn follows nothing (chunk-95501bc6.js `Dy`), nor does the `/exit` that the classic
-    /// renderer prints above its open question (exit-dialog-kinds-120x40.json, classic-idle).
+    /// Turn follows nothing (chunk-95501bc6.js `Dy`), nor does a command of shell mode while it
+    /// runs (exit-dialog-kinds-120x40.json, shell-mode), nor the `/exit` that the classic
+    /// renderer prints above its open question (classic-idle there).
     fn counting_row(&self, transcript: &[Entry]) -> Option<usize> {
         let asked = self.classic
             && self.exit_dialog_open()
             && matches!(transcript.last(), Some(Entry::Submitted { .. }));
         let shown = &transcript[..transcript.len() - usize::from(asked)];
-        let aside = |entry: &Entry| {
-            matches!(
-                entry,
-                Entry::Notice(_)
-                    | Entry::Row(_)
-                    | Entry::Summary(_)
-                    | Entry::Summarized(_)
-                    | Entry::ToolError(_)
-                    | Entry::Folded(_)
-            )
+        let aside = |entry: &Entry| match entry {
+            // A job's Turn shows no prompt of its own, only that it was interrupted.
+            Entry::Row(row) => !row.ends_with(INTERRUPTION),
+            Entry::Notice(_)
+            | Entry::Summary(_)
+            | Entry::Summarized(_)
+            | Entry::ToolError(_)
+            | Entry::Folded(_) => true,
+            _ => false,
         };
         let is_completion =
             |entry: &Entry| matches!(entry, Entry::Row(row) if row.starts_with(WORKED));
-        let at = shown.iter().rposition(|e| is_completion(e) || !aside(e))?;
+        let typed = self.user_shell_entry();
+        let mut entries = shown.iter().enumerate();
+        let at =
+            entries.rposition(|(at, e)| is_completion(e) || !(aside(e) || typed == Some(at)))?;
         is_completion(&shown[at]).then_some(at)
     }
 
