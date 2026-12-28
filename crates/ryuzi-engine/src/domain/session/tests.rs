@@ -53,8 +53,23 @@ fn an_empty_session_switches_provider_without_consent() {
     assert_eq!(session.pending(), None);
 }
 
-/// What agents still report counts as content of an empty Session: another Provider, and none
-/// active yet, gets it by consent alone. Another Model of the same Provider needs none.
+/// The Model the person said yes to replaces the launch's configured one: a later login to that
+/// one's Provider does not make it the Session's again.
+#[test]
+fn a_consent_ends_the_configured_model() {
+    let mut session = Session::default();
+    session.configure(unconnected("openai-default", &["openai"]), true);
+    session.restore(vec![Message::User("First prompt.".into())]);
+    let chosen = model("anthropic", "anthropic-default");
+    let asked = session.choose(chosen.clone());
+    assert!(matches!(asked, Choice::Confirm(_)), "{asked:?}");
+    assert_eq!(session.confirm(), Some(chosen.clone()));
+    assert_eq!(session.login("openai", None, None), Login::Kept);
+    assert_eq!(session.active(), Some(&chosen));
+}
+
+/// What earlier work still reports counts as content of an empty Session: another Provider, and
+/// none active yet, gets it by consent alone. Another Model of the same Provider needs none.
 #[test]
 fn an_empty_session_whose_agents_report_waits_for_consent() {
     let mut session = Session::default();

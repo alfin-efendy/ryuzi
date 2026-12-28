@@ -118,7 +118,7 @@ pub struct Consent {
     pub target: ModelRef,
     /// How many messages of history the target would receive with the next prompt.
     pub messages: usize,
-    /// Whether it would receive what agents of the Session still report too.
+    /// Whether it would receive what earlier work of the Session still reports too.
     pub reports: bool,
 }
 
@@ -361,7 +361,7 @@ impl Session {
     }
 
     /// Leaving a Combo can change accounts even when both Models have the same Provider. With
-    /// `reports`, agents of the Session have something to report yet, which goes where the
+    /// `reports`, earlier work of the Session has something to report yet, which goes where the
     /// conversation goes: that counts as content also in an empty Session.
     pub fn choose_recipient(
         &mut self,
@@ -398,6 +398,7 @@ impl Session {
         if revision != self.revision {
             return None;
         }
+        self.configured = None;
         self.active = Some(model.clone());
         self.protect_transfer();
         Some(model)
