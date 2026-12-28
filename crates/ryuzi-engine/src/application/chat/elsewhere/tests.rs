@@ -13,6 +13,7 @@ use super::*;
 use crate::adapters::output::credentials::Memory;
 use crate::adapters::output::openai::OpenAi;
 use crate::adapters::output::recording::Recording;
+use crate::application::combo::Combo;
 
 const HOME_KEY: &str = "test-home-key";
 const AWAY_KEY: &str = "test-away-key";
@@ -213,6 +214,77 @@ fn a_yes_for_sub_agents_is_none_for_the_conversation() {
         two.chat.choose_headless("away::far"),
         Err(Refused::Consent { .. })
     ));
+}
+
+/// The Combo `team` with a target on each of `providers`.
+fn team(providers: &[&str]) -> Combo {
+    let target = |provider: &&str| json!({"provider": provider, "account": "a", "model": "m"});
+    let targets: Vec<_> = providers.iter().map(target).collect();
+    let settings = json!({"combos": {"team": {"strategy": "priority", "targets": targets}}});
+    let mut combos = crate::application::combo::parse_combos(&settings).unwrap();
+    combos.remove("team").unwrap()
+}
+
+/// A no leaves an emptied conversation on its Combo, which another Model would end.
+#[test]
+fn a_refused_model_leaves_the_combo_as_it_was() {
+    let mut two = two(true);
+    two.chat.finish("An answer.");
+    two.chat.restore(Vec::new());
+    let key = Credential::api_key(HOME_KEY);
+    two.chat.select_combo(team(&["home"]), vec![key]).unwrap();
+    let before = two.chat.active().cloned();
+    two.chat.expect_reports(true);
+    assert!(matches!(
+        two.chat.choose("away::far"),
+        Ok(Choice::Confirm(_))
+    ));
+    assert_eq!(two.chat.combo_name(), Some("team"));
+    two.chat.cancel();
+    assert_eq!(two.chat.combo_name(), Some("team"));
+    assert_eq!(two.chat.active(), before.as_ref());
+    two.chat.choose("away::far").unwrap();
+    two.chat.confirm().unwrap();
+    assert_eq!(two.chat.combo_name(), None);
+}
+
+/// Of what waits for the next prompt, a note of the conversation is asked about in an emptied one,
+/// and a folder that the person added is not. With history the note goes with the same prompt.
+#[test]
+fn a_waiting_note_is_asked_about_and_a_folder_is_not() {
+    let mut two = two(true);
+    two.chat.finish("An answer.");
+    two.chat.add_directory(Path::new("added"));
+    two.chat.restore(Vec::new());
+    assert!(matches!(
+        two.chat.choose("away::far"),
+        Ok(Choice::Selected(_))
+    ));
+    two.chat.append_local(Message::User("More.".into()));
+    two.chat
+        .note_prompt_context(Message::System("A note.".into()));
+    for (history, reports) in [(1, false), (0, true)] {
+        let Ok(Choice::Confirm(consent)) = two.chat.choose("home::main") else {
+            panic!("no question with {history} messages");
+        };
+        assert_eq!((consent.messages, consent.reports), (history, reports));
+        two.chat.cancel();
+        two.chat.restore(Vec::new());
+    }
+}
+
+/// A Combo is asked about for the Providers alone that an emptied conversation is not on, and
+/// only while earlier work has something to report.
+#[test]
+fn a_combo_names_the_providers_that_reports_would_go_to() {
+    let mut two = two(true);
+    two.chat.finish("An answer.");
+    two.chat.restore(Vec::new());
+    let all = team(&["home", "away", "other"]);
+    assert_eq!(two.chat.combo_reports_to(&all), [""; 0]);
+    two.chat.expect_reports(true);
+    assert_eq!(two.chat.combo_reports_to(&all), ["Away", "Other"]);
+    assert_eq!(two.chat.combo_reports_to(&team(&["home"])), [""; 0]);
 }
 
 /// Several sub-agents that wait for one Provider share a question. A no refuses them all, with a

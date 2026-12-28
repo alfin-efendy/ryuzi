@@ -164,6 +164,26 @@ impl Chat {
             self.session.record_responder(model);
         }
     }
+    /// The names of the Providers of `combo` that an empty Session is not on, when what its
+    /// earlier work still reports could go there ([`Chat::expect_reports`]): [`Chat::select_combo`]
+    /// needs the person's consent for them first.
+    pub fn combo_reports_to(&self, combo: &Combo) -> Vec<String> {
+        if !self.has_reports() || !self.session.is_empty() {
+            return Vec::new();
+        }
+        let active = self.active().map(|model| model.provider.clone());
+        let own = active.map(|provider| self.own_providers(&provider));
+        let mut names: Vec<String> = Vec::new();
+        for target in &combo.targets {
+            let is_own = (own.iter()).any(|own| own.contains(&target.provider));
+            let name = self.name(&target.provider).unwrap_or(&target.provider);
+            if !is_own && !names.iter().any(|known| known == name) {
+                names.push(name.to_owned());
+            }
+        }
+        names
+    }
+
     pub fn select_combo(
         &mut self,
         combo: Combo,

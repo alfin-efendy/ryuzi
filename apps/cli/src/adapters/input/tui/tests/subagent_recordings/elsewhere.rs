@@ -52,7 +52,7 @@ fn typed_of<'a>(
 }
 
 /// As [`typed_of`], with several types, with `teams` or without, and the `first` Provider.
-fn types_of<'a>(
+pub(super) fn types_of<'a>(
     boot: &'a mut Boot,
     types: &[(&str, &str)],
     teams: bool,
@@ -699,7 +699,7 @@ fn a_turn_of_a_due_job_refuses_another_provider() {
 }
 
 /// The type `name` whose definition is `definition`.
-fn defined(name: &str, definition: Definition) -> Agent {
+pub(super) fn defined(name: &str, definition: Definition) -> Agent {
     let mut agent = agent(name, "Works");
     agent.definition = Box::new(definition);
     agent
@@ -723,7 +723,7 @@ fn silent() -> Definition {
 
 /// A shell on the first Provider, which answers `first`, with the types `agents` and access to
 /// the second one, which answers `second`.
-fn shell_of<'a>(
+pub(super) fn shell_of<'a>(
     boot: &'a mut Boot,
     agents: Vec<Agent>,
     switches: Switches,
@@ -744,7 +744,7 @@ fn shell_of<'a>(
 }
 
 /// The reply that launches `name`, of the type `kind`, with the prompt `prompt`.
-fn launching(id: &str, kind: &str, name: &str, prompt: &str) -> Vec<Content> {
+pub(super) fn launching(id: &str, kind: &str, name: &str, prompt: &str) -> Vec<Content> {
     queued(&json!({"id": id, "name": "Agent", "input": {
         "description": name, "prompt": prompt, "subagent_type": kind, "name": name}}))
 }
@@ -759,7 +759,7 @@ fn sending(to: &str, message: &str) -> [Vec<Content>; 3] {
 }
 
 /// Whether a request of `provider` carries the result of the call `id`.
-fn answers(provider: &Recording, id: &str) -> bool {
+pub(super) fn answers(provider: &Recording, id: &str) -> bool {
     let carries = |request: &Request| {
         matches!(request.messages.last(), Some(Message::UserBlocks(blocks))
             if matches!(blocks.first(), Some(Content::ToolResult(result))
