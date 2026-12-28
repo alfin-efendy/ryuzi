@@ -452,7 +452,14 @@ fn a_digit_in_text_that_runs_on_over_the_prompt_approves_nothing() {
 /// Keys pressed as the first frame is written, when nobody can say what the person saw.
 #[test]
 fn text_and_answers_pressed_as_the_prompt_appears_stay_the_composers() {
-    for (key, draft) in [("x", "x"), ("y", "y"), ("1", "1"), ("\r", "")] {
+    let paste = "\x1b[200~1\ry\x1b[201~";
+    for (key, draft) in [
+        ("x", "x"),
+        ("y", "y"),
+        ("1", "1"),
+        ("\r", ""),
+        (paste, "1\ny"),
+    ] {
         all_end(End::Asks, |scene| {
             scene.press_during_draw(0, key);
             scene.settle();
