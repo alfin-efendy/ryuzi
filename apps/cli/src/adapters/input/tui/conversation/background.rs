@@ -1608,13 +1608,18 @@ impl Conversation {
                 agents.focus = agents.focus.and_then(|i| i.checked_sub(1));
             }
             // In a view too, the first Escape drops the pointer alone. The next one stops a
-            // running sub-agent, whose view stays, and closes any other view
-            // (subagent-row-ends-120x40.json, view-escape-run-1 and stopped-view-run-1;
-            // teammate-view-tools-120x40.json, mate-escape-run-1, for the first one).
+            // running sub-agent or interrupts a teammate's Turn, and the view stays, as it does
+            // over a teammate at rest. It closes any other view (subagent-row-ends-120x40.json,
+            // view-escape-run-1 and stopped-view-run-1; team-interrupt-120x40.json, t-escape).
             Input::Key(Key::Esc) if agents.focus.is_some() => agents.focus = None,
             Input::Key(Key::Esc) if agents.view.is_some() => match agents.viewed_running() {
                 Some(id) => self.stop_sub_agent(&id),
-                None => agents.view = None,
+                None => match self.viewed_teammate().map(|mate| mate.id.clone()) {
+                    Some(id) => {
+                        self.agents.mates.team.interrupt(&id);
+                    }
+                    None => self.agents.view = None,
+                },
             },
             Input::Key(Key::Enter) if agents.focus.is_some() || agents.view.is_some() => {
                 match agents.focus {
