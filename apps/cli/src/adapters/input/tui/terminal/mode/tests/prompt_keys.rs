@@ -1139,3 +1139,20 @@ fn an_enter_typed_as_an_onboarding_picker_appears_chooses() {
         assert_eq!(tour.unwrap().is_some(), chooses, "tour {keys:?}");
     }
 }
+
+/// As the pickers before them, the security notes of a first launch: an Enter typed before they
+/// were on the screen does not pass them.
+#[test]
+fn an_enter_typed_as_the_security_notes_appear_passes_them() {
+    use crate::adapters::input::tui::onboarding;
+    let notes = [" Security notes:".to_owned()];
+    // From the last case on: notes that take an early Enter fail there, where in the first one
+    // they would wait for ever.
+    for (keys, passes) in ENTERS.into_iter().rev() {
+        let passed = at_the_first_frame(keys, |console, shown| {
+            let mut terminal = Terminal::new(shown).unwrap();
+            onboarding::read_notes(console, &mut terminal, &[], &notes)
+        });
+        assert_eq!(passed.unwrap(), passes, "{keys:?}");
+    }
+}
