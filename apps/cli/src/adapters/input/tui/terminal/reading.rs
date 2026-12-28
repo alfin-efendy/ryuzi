@@ -43,6 +43,8 @@ pub(super) struct Read {
     pub(super) waited: Duration,
     /// How much later than that the text can have arrived.
     late: Duration,
+    /// As in [`Arrival`].
+    stood: bool,
     partial: bool,
     /// Check for a lone new unit before decoding. A retained prefix can
     /// produce a replacement character ahead of an interrupt.
@@ -55,6 +57,7 @@ impl Read {
             at: Instant::now(),
             waited: Duration::ZERO,
             late: Duration::ZERO,
+            stood: false,
             partial,
             lone_interrupt,
         }
@@ -64,6 +67,7 @@ impl Read {
     pub(super) fn since(mut self, came: Arrival) -> Self {
         self.waited = self.at.saturating_duration_since(came.from);
         self.late = came.by.saturating_duration_since(came.from);
+        self.stood = came.stood;
         self
     }
 
@@ -74,11 +78,15 @@ impl Read {
     }
 }
 
-/// When input came to the console: between two moments, which are one where it woke the reader.
+/// When input came to the console: `from` one moment on and `by` another, as the reader cannot
+/// tell the moment itself.
 #[derive(Clone, Copy)]
 pub(super) struct Arrival {
     from: Instant,
     by: Instant,
+    /// Whether it stood unread as a later frame was published. It can have come long before the
+    /// reader ran, so nobody knows whether that frame was on the screen by then.
+    stood: bool,
 }
 
 impl Arrival {
@@ -88,15 +96,7 @@ impl Arrival {
         Self {
             from: woke,
             by: woke,
-        }
-    }
-
-    /// Input found at `found`, which stood there when the reader came to wait for it if that was
-    /// at work `since` the moment given.
-    pub(super) fn found(since: Option<Instant>, found: Instant) -> Self {
-        Self {
-            from: since.unwrap_or(found),
-            by: found,
+            stood: false,
         }
     }
 }
@@ -107,7 +107,8 @@ impl Arrival {
 pub(super) struct Reader {
     pub(super) frame: u64,
     /// The records that stood unread as a frame was published, oldest first: the frame they came
-    /// under, how many, and since when they were counted: what follows them came in after that.
+    /// under, how many, and since when they were counted: they came in before the count, and what
+    /// follows them after that moment.
     /// Several frames can follow each other before a busy reader reads.
     unread: VecDeque<(u64, usize, Instant)>,
     pub(super) reset_decoder: bool,
@@ -128,6 +129,18 @@ impl Reader {
         }
     }
 
+    /// When the next batch came, which the reader would date `from` one moment on and `by` another.
+    /// A reader that a key wakes can run only after a frame was published over that key: what was
+    /// counted for the frame came before it.
+    pub(super) fn arrival(&self, from: Instant, by: Instant) -> Arrival {
+        let counted = self.unread.front().map(|&(.., counted)| counted);
+        Arrival {
+            from: counted.map_or(from, |counted| from.min(counted)),
+            by,
+            stood: counted.is_some(),
+        }
+    }
+
     /// Since when the input can have arrived that stands unread after a batch of `taken` records.
     /// The batch `came` then and was counted at `counted`, and `more` than it can have stood.
     pub(super) fn rest_since(
@@ -139,7 +152,7 @@ impl Reader {
     ) -> Instant {
         match self.unread.front() {
             _ if !more => counted,
-            Some(&(_, count, published)) if taken >= count => published.max(came.from),
+            Some(&(_, count, published)) if taken >= count => published,
             _ => came.from,
         }
     }
@@ -158,7 +171,7 @@ impl Reader {
 
     /// The next frame stands from now on, with `available` records still unread, counted since
     /// `counted`.
-    fn publish(&mut self, available: usize, counted: Instant) {
+    pub(super) fn publish(&mut self, available: usize, counted: Instant) {
         let known: usize = self.unread.iter().map(|(_, count, _)| count).sum();
         // The editor reads the same input.
         self.consumed(known.saturating_sub(available));
@@ -329,8 +342,8 @@ impl Console {
                     let at = read.at;
                     let partial = read.partial;
                     let arrived = read.arrived();
-                    if frame + 1 == self.discard_before && self.shown.is_some_and(|s| arrived >= s)
-                    {
+                    let seen = !read.stood && self.shown.is_some_and(|shown| arrived >= shown);
+                    if seen && frame + 1 == self.discard_before {
                         frame = self.discard_before;
                     }
                     let gap = arrived.saturating_duration_since(self.taken);
@@ -589,7 +602,8 @@ impl Console {
     }
 
     /// As [`Self::first_frame`], right after the frame was written that [`Self::begin_prompt`]
-    /// announced: a key that arrives from now on acts on it, also before it is published.
+    /// announced: a key that arrives from now on acts on it, also before it is published. One that
+    /// nobody has read by then does not: it can have been typed before the frame stood.
     pub fn first_frame_shown(&mut self) -> io::Result<()> {
         let shown = Instant::now();
         self.first_frame()?;
@@ -967,13 +981,19 @@ fn the_rest_of_a_batch_arrived_after_what_parts_them() {
     let at = |ms| start + Duration::from_millis(ms);
     let mut reader = Reader::default();
     reader.publish(2, at(100));
-    let came = Arrival::at(at(50));
+    let came = reader.arrival(at(50), at(300));
     assert_eq!(reader.next_batch(3), Some((0, 2)));
     assert_eq!(reader.rest_since(2, true, came, at(300)), at(100));
     reader.consumed(2);
-    let came = Arrival::found(Some(at(100)), at(400));
+    let came = reader.arrival(at(100), at(400));
     assert_eq!(reader.next_batch(1), Some((1, 1)));
     assert_eq!(reader.rest_since(1, false, came, at(500)), at(500));
+    // A reader that the first key woke, and that ran only after the next frame was counted.
+    reader.publish(1, at(600));
+    let came = reader.arrival(at(700), at(800));
+    assert_eq!((came.from, came.by), (at(600), at(800)));
+    assert_eq!(reader.next_batch(2), Some((1, 1)));
+    assert_eq!(reader.rest_since(1, true, came, at(800)), at(600));
 }
 
 #[cfg(test)]

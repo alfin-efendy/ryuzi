@@ -3,7 +3,9 @@
 use std::sync::{Arc, Mutex};
 
 use super::super::keys::is_interrupt;
-use super::reading::{Arrival, Read, Reader, Received};
+#[cfg(windows)]
+use super::reading::Arrival;
+use super::reading::{Read, Reader, Received};
 
 #[cfg(not(windows))]
 pub(super) use other::{available, spawn};
@@ -135,25 +137,71 @@ mod windows {
         }
     }
 
-    /// A console that holds `keys`. While it hands over the first of them, for as long as a busy
-    /// machine takes, `next` is typed.
+    /// A console that holds the key `a`. `b` is typed while it answers one call for as long as a
+    /// busy machine takes.
     #[cfg(test)]
     struct Busy {
         keys: std::cell::RefCell<Vec<u16>>,
         next: std::cell::Cell<Option<u16>>,
+        when: When,
         typed: std::cell::Cell<Instant>,
+    }
+
+    /// When `b` is typed.
+    #[cfg(test)]
+    enum When {
+        /// As the console begins to hand over `a`.
+        Taken,
+        /// Before the console has counted `a`.
+        Counted,
+        /// While the reader waits. A frame is published before the reader that it wakes runs.
+        Waiting(Arc<Mutex<Reader>>),
+    }
+
+    #[cfg(test)]
+    impl Busy {
+        const CALL: std::time::Duration = std::time::Duration::from_millis(60);
+
+        fn new(when: When) -> Self {
+            Self {
+                keys: vec![u16::from(b'a')].into(),
+                next: Some(u16::from(b'b')).into(),
+                when,
+                typed: Instant::now().into(),
+            }
+        }
+
+        fn type_next(&self) {
+            if let Some(unit) = self.next.take() {
+                self.typed.set(Instant::now());
+                self.keys.borrow_mut().push(unit);
+            }
+        }
     }
 
     #[cfg(test)]
     impl Records for Busy {
         fn wait(&self, milliseconds: u32) -> io::Result<bool> {
-            match (self.keys.borrow().is_empty(), milliseconds) {
-                (true, INFINITE) => Err(io::ErrorKind::UnexpectedEof.into()),
-                (empty, _) => Ok(!empty),
+            let empty = self.keys.borrow().is_empty();
+            if !empty || milliseconds != INFINITE {
+                return Ok(!empty);
             }
+            let (When::Waiting(reader), true) = (&self.when, self.next.get().is_some()) else {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            };
+            self.type_next();
+            reader.lock().unwrap().publish(1, Instant::now());
+            // It was typed by now.
+            self.typed.set(Instant::now());
+            thread::sleep(Self::CALL);
+            Ok(true)
         }
 
         fn count(&self) -> io::Result<usize> {
+            if matches!(self.when, When::Counted) {
+                thread::sleep(Self::CALL);
+                self.type_next();
+            }
             Ok(self.keys.borrow().len())
         }
 
@@ -166,10 +214,9 @@ mod windows {
                     ..Default::default()
                 };
             }
-            if let Some(unit) = self.next.take() {
-                self.typed.set(Instant::now());
-                self.keys.borrow_mut().push(unit);
-                thread::sleep(std::time::Duration::from_millis(60));
+            if matches!(self.when, When::Taken) {
+                self.type_next();
+                thread::sleep(Self::CALL);
             }
             Ok(records.len())
         }
@@ -183,11 +230,7 @@ mod windows {
         use crate::adapters::input::tui::terminal::{reading, Event};
         let mut console = reading::console();
         let started = Instant::now();
-        let busy = Busy {
-            keys: vec![u16::from(b'a')].into(),
-            next: Some(u16::from(b'b')).into(),
-            typed: started.into(),
-        };
+        let busy = Busy::new(When::Taken);
         read(&busy, &console.wake, &console.reader);
         for key in ['a', 'b'] {
             let read = console.next(None).unwrap();
@@ -196,6 +239,36 @@ mod windows {
         }
         let late = console.last_read.checked_duration_since(busy.typed.get());
         assert_eq!(late.unwrap_or_default(), std::time::Duration::ZERO);
+    }
+
+    /// A key that woke the reader is dated no later than a frame published over it, though the
+    /// reader ran only after that: it answers nothing that the frame was the first to show.
+    #[test]
+    fn a_key_typed_before_a_frame_is_not_dated_late_by_a_reader_that_runs_after_it() {
+        let mut console = crate::adapters::input::tui::terminal::reading::console();
+        let busy = Busy::new(When::Waiting(Arc::clone(&console.reader)));
+        read(&busy, &console.wake, &console.reader);
+        for _ in ["a", "b"] {
+            console.next(None).unwrap();
+        }
+        assert!(console.last_read <= busy.typed.get());
+        assert!(console.read_by() >= busy.typed.get());
+        assert_eq!(console.input_frame, 0);
+    }
+
+    /// A key that comes between the reader's wake and its count is read with the one that woke it.
+    /// A pause after the two is counted from the later one, not from the wake.
+    #[test]
+    fn a_pause_after_a_batch_starts_no_sooner_than_its_last_key() {
+        let mut console = crate::adapters::input::tui::terminal::reading::console();
+        let busy = Busy::new(When::Counted);
+        read(&busy, &console.wake, &console.reader);
+        console.next(None).unwrap();
+        assert!(console.queued(), "both keys are in one read");
+        let typed = busy.typed.get();
+        assert!(console.last_read <= typed);
+        let early = typed.saturating_duration_since(console.read_by());
+        assert_eq!(early, std::time::Duration::ZERO);
     }
 
     const INFINITE: u32 = 0xFFFF_FFFF;
@@ -289,10 +362,14 @@ mod windows {
             if !stood && !console.wait(INFINITE).unwrap_or(false) {
                 return;
             }
-            let came = Arrival::found(stood.then_some(since), Instant::now());
+            // A key that wakes the reader comes now, one that stood there already came at some
+            // moment since the last batch was counted.
+            let from = if stood { since } else { Instant::now() };
             let mut state = reader.lock().unwrap();
             let counted = Instant::now();
             let Ok(count) = console.count() else { return };
+            // More can have joined it while the reader waited for the lock and for the count.
+            let came = state.arrival(from, Instant::now());
             let Some((frame, mut remaining)) = state.next_batch(count) else {
                 return;
             };
@@ -421,7 +498,7 @@ mod other {
     use std::thread;
     use std::time::Instant;
 
-    use super::{Arc, Arrival, Mutex, Reader, Received};
+    use super::{Arc, Mutex, Reader, Received};
 
     pub fn available() -> io::Result<usize> {
         let mut count: libc::c_int = 0;
@@ -464,7 +541,8 @@ mod other {
                 }
                 return;
             }
-            let came = Arrival::found(stood.then_some(since), Instant::now());
+            // As in the Windows reader.
+            let from = if stood { since } else { Instant::now() };
             let mut state = reader.lock().unwrap();
             // The editor may have consumed the input that woke poll while
             // this thread was waiting for the reader lock.
@@ -485,6 +563,7 @@ mod other {
             if read <= 0 {
                 return;
             }
+            let came = state.arrival(from, Instant::now());
             // A read that got all it asked for can have left more.
             since = state.rest_since(count, read as usize == count, came, counted);
             state.consumed(read as usize);

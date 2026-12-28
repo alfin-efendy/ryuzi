@@ -35,12 +35,13 @@ impl Keyboard {
         while !units.is_empty() {
             let mut reader = self.reader.lock().unwrap();
             let (frame, count) = reader.batch(units.len());
+            let came = reader.arrival(from, by);
             reader.consumed(count);
             let batch: Vec<u16> = units.drain(..count).collect();
             let text = String::from_utf16(&batch).unwrap();
             let mut read = Read::new(false, text == "\x03");
             read.at = by;
-            let read = read.since(Arrival::found(Some(from), by));
+            let read = read.since(came);
             self.wake.send(Received::Text(frame, text, read)).unwrap();
         }
     }
@@ -994,17 +995,109 @@ fn a_pause_that_the_reader_cannot_vouch_for_approves_nothing() {
     }
 }
 
-/// The Session picker over one saved Session. Each key of `keys` is read as the picker's first
-/// frame is written, `after` that frame stood on the screen or before; Escape follows once it is
-/// published. Whether a Session was chosen, and how often the picker was drawn.
-fn picked_at_the_first_frame(before: &str, during: &str, after: &str) -> (bool, usize) {
+/// A key read once the first frame of a screen is written and before it is published: while the
+/// console is asked how much it holds.
+struct Coming {
+    /// Empty once that frame is written.
+    unwritten: Typed,
+    key: &'static str,
+    wake: Sender<Received>,
+    /// The frame that stands.
+    frame: u64,
+    /// What the console holds then all the same.
+    held: usize,
+    /// Told that it was counted.
+    counted: Sender<()>,
+}
+
+thread_local! {
+    static COMING: RefCell<Option<Coming>> = const { RefCell::new(None) };
+}
+
+fn count_as_a_key_comes() -> io::Result<usize> {
+    let Some(mut coming) = COMING.take() else {
+        return Ok(0);
+    };
+    if !coming.unwritten.borrow().is_empty() {
+        coming.frame += 1;
+        COMING.set(Some(coming));
+        return Ok(0);
+    }
+    let read = Received::Text(coming.frame, coming.key.into(), Read::new(false, false));
+    coming.wake.send(read).unwrap();
+    coming.counted.send(()).unwrap();
+    Ok(coming.held)
+}
+
+/// What the start-up screen `open` takes of three texts: one typed before its first frame is
+/// begun, one while that is written, and one once it stands but is not published yet. The reader
+/// runs late for the first two, as on a busy machine, and for the second only once the frame is
+/// published. Two presses of Ctrl+C then leave a screen on which nothing was chosen.
+fn at_the_first_frame<T>(
+    [before, during, after]: [&'static str; 3],
+    open: impl FnOnce(&mut Console, Pressed) -> T,
+) -> T {
+    let mut console = console();
+    let keyboard = Keyboard {
+        reader: Arc::clone(&console.reader),
+        wake: console.wake.clone(),
+    };
+    let late = Duration::from_secs(1);
+    keyboard.read(before, Instant::now() + late);
+    // Its first frame is written with the draw that finds this.
+    let unwritten = Typed::default();
+    (unwritten.borrow_mut()).push_back(("", "", Instant::now()));
+    let (counted, published) = std::sync::mpsc::channel();
+    COMING.set(Some(Coming {
+        unwritten: Rc::clone(&unwritten),
+        key: after,
+        wake: console.wake.clone(),
+        frame: 0,
+        held: during.len(),
+        counted,
+    }));
+    console.available = count_as_a_key_comes;
+    let shown = Pressed {
+        shown: TestBackend::new(120, 40),
+        keyboard: keyboard.clone(),
+        keys: unwritten,
+        resized: Resized::default(),
+    };
+    let reader = std::thread::spawn(move || {
+        if published.recv().is_ok() {
+            // The lock is free once the frame is published.
+            keyboard.read(during, Instant::now() + late);
+            keyboard.read("\x03", Instant::now() + late);
+            keyboard.read("\x03", Instant::now() + late);
+        }
+    });
+    let taken = open(&mut console, shown);
+    COMING.set(None);
+    reader.join().unwrap();
+    taken
+}
+
+/// Whether an Enter typed before a picker's first frame, while that is written, or once it stands
+/// chooses.
+const ENTERS: [([&str; 3], bool); 5] = [
+    (["", "", "\r"], true),
+    (["", "\r", ""], false),
+    (["\r", "", ""], false),
+    (["\r", "\r", ""], false),
+    (["\r", "\r", "\r"], true),
+];
+
+/// An Enter typed with the Session picker on the screen chooses, also before its frame is
+/// published. One typed before that chooses nothing.
+#[test]
+fn an_enter_typed_as_the_session_picker_appears_chooses() {
     use crate::adapters::input::tui::resume;
     use crate::adapters::output::journal::{Entrypoint, Projects};
     use crate::adapters::output::profile::tests::Scratch;
     use crate::application::session::Store;
     use crate::domain::journal::Record;
     use crate::domain::session::Message;
-    let scratch = Scratch::new(&format!("first-frame-{:?}", std::thread::current().id()));
+    let scratch = Scratch::new("picker-first-frame");
     let store = Projects {
         data: scratch.0.join("profile"),
         workspace: scratch.0.join("ws"),
@@ -1013,50 +1106,36 @@ fn picked_at_the_first_frame(before: &str, during: &str, after: &str) -> (bool, 
     };
     let saved = Record::Message(Message::User("SAVED".into()));
     store.create("saved").append(&saved).unwrap();
-    let mut console = console();
-    let keyboard = Keyboard {
-        reader: Arc::clone(&console.reader),
-        wake: console.wake.clone(),
-    };
-    // A busy machine can date it later than it was typed.
-    keyboard.read(before, Instant::now() + Duration::from_secs(1));
-    let mut frames = 0;
-    let chosen = resume::choose(
-        &mut console,
-        &Boot::default(),
-        &store.workspace,
-        Some(&store),
-        None,
-        |_| None,
-        |_, _| {
-            frames += 1;
-            if frames == 1 {
-                let written = Instant::now();
-                keyboard.read(during, written);
-                // The frame stands long before this one, and is not published yet.
-                keyboard.read(after, written + Duration::from_secs(1));
-                let last = Received::Text(2, "\x1b[27u".into(), Read::new(false, false));
-                keyboard.wake.send(last).unwrap();
-            }
-            Ok(())
-        },
-    )
-    .unwrap();
-    (chosen.is_some(), frames)
+    for (keys, chooses) in ENTERS {
+        let chosen = at_the_first_frame(keys, |console, mut shown| {
+            let (boot, own) = (Boot::default(), &store.workspace);
+            let draw = |_, _| shown.flush();
+            resume::choose(console, &boot, own, Some(&store), None, |_| None, draw).unwrap()
+        });
+        assert_eq!(chosen.is_some(), chooses, "{keys:?}");
+    }
 }
 
-/// An Enter typed with the picker on the screen chooses, also before its frame is published. One
-/// typed before that chooses nothing.
+/// As the Session picker, the theme picker of a first launch and the step that offers the lessons.
 #[test]
-fn an_enter_typed_as_the_session_picker_appears_chooses() {
-    for (keys, chosen) in [
-        (["", "", "\r"], true),
-        (["", "\r", ""], false),
-        (["\r", "", ""], false),
-        (["\r", "\r", ""], false),
-    ] {
-        let [before, during, after] = keys;
-        let (picked, _) = picked_at_the_first_frame(before, during, after);
-        assert_eq!(picked, chosen, "{keys:?}");
+fn an_enter_typed_as_an_onboarding_picker_appears_chooses() {
+    use crate::adapters::input::tui::keybindings::Chords;
+    use crate::adapters::input::tui::onboarding;
+    use crate::adapters::input::tui::theme::{Picker, Theme};
+    let screen = (&[][..], 120);
+    for (keys, chooses) in ENTERS {
+        let theme = at_the_first_frame(keys, |console, shown| {
+            let mut terminal = Terminal::new(shown).unwrap();
+            let mut theme = Theme::from_environment(Some("dark".into()));
+            let mut picker = Picker::new(&theme, String::new());
+            onboarding::choose_theme(console, &mut terminal, screen, &mut theme, &mut picker)
+        });
+        assert_eq!(theme.unwrap().is_some(), chooses, "theme {keys:?}");
+        let tour = at_the_first_frame(keys, |console, shown| {
+            let mut terminal = Terminal::new(shown).unwrap();
+            let bindings = (&mut None, &mut Chords::default());
+            onboarding::take_tour(console, &mut terminal, screen, bindings)
+        });
+        assert_eq!(tour.unwrap().is_some(), chooses, "tour {keys:?}");
     }
 }
