@@ -737,6 +737,11 @@ impl Runner {
         &self.file_agents
     }
 
+    /// The name of the agent the main conversation runs as ([`Actions::run_as`]).
+    pub fn main_name(&self) -> Option<&str> {
+        self.main.as_ref().map(|agent| agent.name.as_str())
+    }
+
     pub fn discard_launches(&mut self) {
         while let Some(queued) = self.queued.pop_front() {
             queued.child.inbox.close();
@@ -1773,6 +1778,7 @@ impl Child {
             command: String::new(),
             started: self.started,
             moved_at_timeout: None,
+            monitor: false,
         }
     }
 }

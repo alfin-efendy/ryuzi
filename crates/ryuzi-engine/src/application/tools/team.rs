@@ -286,6 +286,7 @@ impl Teammate {
                 command: String::new(),
                 started: self.turn_started,
                 moved_at_timeout: None,
+                monitor: false,
             },
             running: Vec::new(),
             launched: Some(Launched {

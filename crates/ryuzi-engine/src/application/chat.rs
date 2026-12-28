@@ -2909,6 +2909,31 @@ impl Chat {
         move |selected| offers.for_sub_agent(&main, selected)
     }
 
+    /// The selection a launch makes whose main agent's definition names the Model `family`, where
+    /// its other options name `otherwise`: a Model of that family on the Provider `otherwise` is
+    /// on, as a sub-agent's family names one ([`Chat::subagent_resolver`]). `otherwise` stays
+    /// where that Provider lists none, so a family sends no conversation to another Provider, and
+    /// so does a Combo, which names its own Models.
+    pub fn main_family(&self, family: &str, otherwise: &str) -> String {
+        let offers = self.offers();
+        let selection = SelectedModel::parse(otherwise);
+        let (main, connected) = match selection.resolve(None, &offers) {
+            Ok(main) => (main, true),
+            Err(Unresolved::NotConnected(Unconnected { id, providers })) => {
+                let provider = providers.into_iter().next().unwrap_or_default();
+                (ModelRef { provider, id }, false)
+            }
+            Err(_) => return otherwise.to_owned(),
+        };
+        let offer = offers.iter().find(|offer| offer.provider == main.provider);
+        match offer.and_then(|offer| main.family_member(family, offer.models)) {
+            None => otherwise.to_owned(),
+            Some(member) if member == main => otherwise.to_owned(),
+            Some(member) if connected || selection.is_qualified() => member.qualified(),
+            Some(member) => member.id,
+        }
+    }
+
     /// Who writes the progress summaries of the sub-agents launched on `outgoing` (ADR 0001,
     /// amendment of 2026-12-24): the haiku family of their Provider, as a sub-agent's family
     /// names a Model ([`Chat::subagent_resolver`]), or the sub-agent's own Model where that

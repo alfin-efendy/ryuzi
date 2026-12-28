@@ -574,6 +574,7 @@ pub(super) fn session<P: Profile>(
         provider_access: assembly::Selecting {
             chat,
             sources: models,
+            family: launch.models.family.clone(),
             route: opened.reopened.route.clone(),
             combos: &combos::resolve,
             public: public(),
@@ -791,11 +792,11 @@ pub(super) fn session<P: Profile>(
         Some(_) => None,
         None => conversation.back_to_worktree(&mut opened, &workspace),
     };
-    let shown = shown_folder(
+    let shown = conversation.place(shown_folder(
         &conversation
             .moved_folder()
             .unwrap_or_else(|| workspace.clone()),
-    );
+    ));
     conversation.set_classic(renderer == Renderer::Classic);
     let mut transcript = conversation.open_launch(opened.recorder, &opened.reopened);
     transcript.extend(notice);
@@ -1013,7 +1014,7 @@ pub(super) fn launched(
 ) -> Conversation {
     let mut sources = sources;
     Conversation::resolve_saved_alias(&chat, &mut sources);
-    let selected = assembly::select(&mut chat, sources, route, &combos::resolve, &public());
+    let selected = assembly::select(&mut chat, sources, None, route, &combos::resolve, &public());
     conversation(Conversation::new(chat, pin, save), selected)
 }
 

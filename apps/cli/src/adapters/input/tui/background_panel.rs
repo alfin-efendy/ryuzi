@@ -26,15 +26,46 @@ pub(super) fn model_name(model: &str) -> String {
     }
 }
 
-/// How the footer and the list count the commands and the moved MCP calls that run: two kinds
-/// at once are background tasks (bg-mcp-task-tty-120x40.json, two and mixed).
-pub(super) fn counted(shells: usize, calls: usize) -> Option<String> {
-    let s = |count| if count == 1 { "" } else { "s" };
-    match (shells, calls) {
-        (0, 0) => None,
-        (shells, 0) => Some(format!("{shells} shell{}", s(shells))),
-        (0, calls) => Some(format!("{calls} MCP task{}", s(calls))),
-        (shells, calls) => Some(format!("{} background tasks", shells + calls)),
+/// How many commands, commands of Monitors and moved MCP calls run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Count {
+    pub shells: usize,
+    pub monitors: usize,
+    calls: usize,
+}
+
+impl Count {
+    pub fn of<'a>(commands: impl Iterator<Item = &'a RunningShell>, calls: usize) -> Count {
+        let (monitors, shells): (Vec<_>, Vec<_>) = commands.partition(|command| command.monitor);
+        Count {
+            shells: shells.len(),
+            monitors: monitors.len(),
+            calls,
+        }
+    }
+
+    pub fn total(self) -> usize {
+        self.shells + self.monitors + self.calls
+    }
+
+    /// How the footer and the list count them: commands and Monitors beside each other
+    /// (bg-monitor-tty-120x40.json, MON_T1; both at once
+    /// exit-dialog-kinds-120x40.json, move-mix), and
+    /// either beside moved calls as background tasks (bg-mcp-task-tty-120x40.json, two and
+    /// mixed).
+    pub fn said(self) -> Option<String> {
+        let some = |count: usize, one: &str| match count {
+            0 => None,
+            1 => Some(format!("1 {one}")),
+            _ => Some(format!("{count} {one}s")),
+        };
+        let commands = [some(self.shells, "shell"), some(self.monitors, "monitor")];
+        let commands: Vec<String> = commands.into_iter().flatten().collect();
+        match (commands.is_empty(), self.calls) {
+            (true, calls) => some(calls, "MCP task"),
+            (false, 0) => Some(commands.join(", ")),
+            (false, _) => Some(format!("{} background tasks", self.total())),
+        }
     }
 }
 
@@ -247,11 +278,8 @@ impl Panel {
         if !self.detail {
             rows.push("  Background".into());
             if self.agents.is_empty() {
-                let count = self.shells.len();
-                rows.push(match self.calls.len() {
-                    0 => format!("  {count} shells"),
-                    calls => format!("  {}", counted(count, calls).unwrap_or_default()),
-                });
+                let count = Count::of(self.shells.iter(), self.calls.len());
+                rows.push(format!("  {}", count.said().unwrap_or_default()));
             }
             rows.push(String::new());
             let cut = 50.min(width.saturating_sub(16));

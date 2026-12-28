@@ -1949,7 +1949,7 @@ impl Shell<'_> {
         self.clear_discovered_skills();
         view::set_max_prose_width(settings::max_prose_width(&self.workspace));
         let notice = (self.conversation).back_to_worktree(&mut opened, &self.workspace);
-        self.shown = shown_folder(&self.folder());
+        self.shown = self.conversation.place(shown_folder(&self.folder()));
         self.session = opened.id;
         self.conversation.set_session_id(&self.session);
         self.transcript = self

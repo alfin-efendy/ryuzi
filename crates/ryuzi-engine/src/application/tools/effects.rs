@@ -394,6 +394,10 @@ pub trait Effects {
     fn ended_task(&mut self, _wait: Option<Duration>) -> Option<(String, i32)> {
         None
     }
+    /// What tells whether background command `id` ended, before [`Effects::ended_task`] does.
+    fn task_over(&self, _id: &str) -> Option<super::board::Over> {
+        None
+    }
     fn stop_task(&mut self, _id: &str) -> bool {
         false
     }
@@ -949,6 +953,10 @@ impl Effects for Box<dyn Effects + Send> {
 
     fn ended_task(&mut self, wait: Option<Duration>) -> Option<(String, i32)> {
         (**self).ended_task(wait)
+    }
+
+    fn task_over(&self, id: &str) -> Option<super::board::Over> {
+        (**self).task_over(id)
     }
 
     fn stop_task(&mut self, id: &str) -> bool {

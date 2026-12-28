@@ -1,6 +1,8 @@
 //! Where a launch's Model comes from (ADR 0020): there is no Default Model, so the Model is the
 //! first source that names one. Print mode and the shell read the same sources.
 
+use crate::domain::model::family_id;
+
 /// Where a launch's Model may come from, highest precedence first.
 pub struct ModelSources {
     /// `--model`.
@@ -25,6 +27,17 @@ pub enum Origin {
 impl ModelSources {
     pub fn pick(&self) -> Option<(String, Origin)> {
         self.pick_for(None)
+    }
+
+    /// [`ModelSources::pick_for`] for a launch whose main agent's definition names the Model
+    /// `family`: where no source names a Model, the comparator's of that family.
+    pub fn pick_beside(
+        &self,
+        family: Option<&str>,
+        route: Option<&str>,
+    ) -> Option<(String, Origin)> {
+        self.pick_for(route)
+            .or_else(|| Some((family_id(family?)?.to_owned(), Origin::Option)))
     }
 
     /// The selection the first non-empty source names, as written, and that source. `None` when
