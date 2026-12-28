@@ -1389,9 +1389,11 @@ type Ready<'a, E> = dyn FnMut(&Actions<E>, &'static str) + 'a;
 
 const WAIT_STEP: Duration = Duration::from_millis(50);
 
-/// How long print mode waits for an observer at work once nothing else runs, the Turns that
-/// reports start meanwhile included (chunk-jweyq8hm.js, `hc`, `vD`, `bD` and `windDownDeadline`).
-const OBSERVER_WAIT: Duration = Duration::from_secs(5);
+/// How long print mode waits for observers at work and for moved calls to tool servers once
+/// nothing else runs, the Turns that reports and ended calls start meanwhile included
+/// (chunk-jweyq8hm.js, `hc`, `vD`, `bD` and `windDownDeadline`). It then stops them without a word
+/// (fixtures/background/mcp-move-trouble-print.json, stdio-late).
+const LAST_WAIT: Duration = Duration::from_secs(5);
 
 /// How long print mode waits after its last Turn before it stops the monitors, background
 /// sub-agents, workflows and moved calls to tool servers still running:
@@ -1462,7 +1464,7 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
 ) -> Result<T, ExitCode> {
     let interrupt = run.interrupt.clone();
     let ceiling = background_ceiling(|name| env::var(name).ok());
-    // Since when nothing but observers runs.
+    // Since when nothing but observers and moved calls runs.
     let mut alone: Option<Instant> = None;
     while completed(&outcome) && awaited(&run.actions()) {
         let idle = Instant::now();
@@ -1504,15 +1506,17 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
             if !awaited(&actions) {
                 return Ok(outcome);
             }
-            if actions.only_observers() && actions.next_wakeup().is_none() {
-                alone.get_or_insert_with(Instant::now);
-                actions.recheck_observers();
-            } else {
-                alone = None;
-                actions.resume_observers();
+            let wakes = actions.next_wakeup().is_some();
+            match actions.works() || wakes {
+                true => alone = None,
+                false => _ = alone.get_or_insert_with(Instant::now),
             }
-            // A ceiling below the observers' time does not cut it: it is told once that is over.
-            let late = alone.is_some_and(|since| since.elapsed() >= OBSERVER_WAIT);
+            match actions.only_observers() && !wakes {
+                true => actions.recheck_observers(),
+                false => actions.resume_observers(),
+            }
+            // A ceiling below that time does not cut it: it is told once the time is over.
+            let late = alone.is_some_and(|since| since.elapsed() >= LAST_WAIT);
             if !ceiling.is_zero()
                 && idle.elapsed() >= ceiling
                 && actions.wait_ceiling_applies()
@@ -1572,6 +1576,7 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
             }
             if late {
                 actions.stop_observers();
+                actions.stop_mcp_tasks();
                 return Ok(outcome);
             }
             drop(actions);
