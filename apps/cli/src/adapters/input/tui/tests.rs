@@ -9147,6 +9147,19 @@ fn plan_dialog_resize_before_escape() {
     assert_eq!(shell.conversation.mode(), Mode::Plan);
 }
 
+/// A background agent's prompt that waited while /tui changed the renderer takes no key before a
+/// frame there shows it.
+#[test]
+fn a_waiting_agents_prompt_needs_a_frame_of_the_new_renderer() {
+    let mut boot = Boot::default();
+    let (mut shell, _) = agent_permission(&mut boot);
+    shell.conversation.drawn();
+    shell.conversation.defer_prompt();
+    shell.conversation.renderer_changed();
+    shell.conversation.show_waiting_prompt();
+    assert!(shell.conversation.undrawn_prompt());
+}
+
 #[test]
 fn plan_dialog_long_feedback() {
     let mut boot = Boot::default();

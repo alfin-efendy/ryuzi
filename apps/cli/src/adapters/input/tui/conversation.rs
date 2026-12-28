@@ -2850,13 +2850,19 @@ impl Conversation {
         }
     }
 
-    /// A /tui command read before the old frame may have deferred its question.
+    /// No frame shows the open prompt any more: another renderer, or a dialog over the prompt, has
+    /// the screen. A /tui command read before the old frame may have deferred its question.
     pub fn renderer_changed(&mut self) {
         Self::set_drawn(self.panel.as_mut(), PromptFrame::Pending);
-        Self::set_drawn(
-            self.running.as_mut().and_then(|r| r.waiting.as_mut()),
-            PromptFrame::Pending,
-        );
+        self.waiting_covered();
+    }
+
+    /// A prompt that waits, a background agent's too, needs a new frame to take keys.
+    fn waiting_covered(&mut self) {
+        let waiting = self.running.as_mut().and_then(|r| r.waiting.as_mut());
+        for prompt in [self.agents.deferred.as_mut(), waiting] {
+            Self::set_drawn(prompt, PromptFrame::Pending);
+        }
     }
 
     fn set_drawn(panel: Option<&mut Panel>, value: PromptFrame) {
@@ -2878,13 +2884,7 @@ impl Conversation {
     pub fn show_waiting_prompt(&mut self) {
         if self.panel.is_some() {
             // Earlier input can open a panel over an already drawn question.
-            // Once it closes, the question needs a new frame to take keys, a background
-            // agent's too.
-            Self::set_drawn(self.agents.deferred.as_mut(), PromptFrame::Pending);
-            Self::set_drawn(
-                self.running.as_mut().and_then(|r| r.waiting.as_mut()),
-                PromptFrame::Pending,
-            );
+            self.waiting_covered();
         } else {
             self.panel = self
                 .agents

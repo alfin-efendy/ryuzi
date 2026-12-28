@@ -866,3 +866,33 @@ fn a_digit_given_again_counts_once_the_pause_is_over() {
         });
     }
 }
+
+/// The export dialog lies over a background agent's prompt that the Enter of /export came too
+/// early for. It has its keys, and what is typed on as it closes does not answer the prompt.
+#[test]
+fn the_export_dialog_has_its_keys_over_a_prompt() {
+    for ms in [500, 3000] {
+        let mut boot = Boot::default();
+        let mut asked = ask(Prompt::AgentPermission, &mut boot);
+        let scene = &mut asked.scene;
+        for key in "/export".chars() {
+            scene.read(0, &key.to_string());
+        }
+        scene.press_during_draw(100, "\r");
+        scene.settle();
+        let shows = |scene: &Scene<'_>, text: &str| {
+            let rows = scene.shell.screen();
+            assert!(
+                rows.iter().any(|row| row.contains(text)),
+                "{text}: {rows:#?}"
+            );
+        };
+        shows(scene, "Export conversation");
+        scene.press(ms, DOWN);
+        scene.press(ms + 400, "\r");
+        shows(scene, "Enter to save");
+        scene.press(ms + 5000, &format!("{ESCAPE}{ESCAPE}\r"));
+        shows(scene, "Export cancelled");
+        assert_eq!(asked.end(), End::Asks, "{ms}");
+    }
+}

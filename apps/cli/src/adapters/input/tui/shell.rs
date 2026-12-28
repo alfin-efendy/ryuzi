@@ -530,6 +530,10 @@ impl Shell<'_> {
         }
         self.conversation.summary_notice = None;
         self.sync_effort_levels();
+        if self.export.is_some() {
+            // The dialog covers an open prompt, which takes keys again from its next frame on.
+            self.conversation.renderer_changed();
+        }
         if !input.cancels() {
             // A key for the /rewind panel was routed as the console gave it.
             let routed = self.conversation.rewind_open()
