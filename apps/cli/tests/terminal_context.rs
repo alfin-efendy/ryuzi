@@ -236,6 +236,59 @@ fn shell_system_prompt_missing_append_file_refuses_launch() {
     system_prompt_case(&fixture, "missing --append-system-prompt-file");
 }
 
+/// The shell's main agent, named by `--agent` or by the `agent` setting, has its own instructions
+/// for the main prompt also where an option replaces that, and what the append options give
+/// follows them (chunk-apeq4vjx.js, `dKs`, read from source; the background Session of
+/// background/bg-launch-values-piped.json, agent-append, has both).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn an_appended_text_follows_the_instructions_of_the_shells_main_agent() {
+    let agents = r#"{"reviewer": {"description": "D", "prompt": "REVIEWER_PROMPT"}}"#;
+    let option = [
+        "--agent",
+        "reviewer",
+        "--system-prompt",
+        "REPLACED",
+        "--append-system-prompt-file",
+        "append.txt",
+    ];
+    for (named, setting, expected) in [
+        (
+            &option[..],
+            "",
+            "REVIEWER_PROMPT\n\nAPPENDED_FILE\n\nAPPENDED_TEXT",
+        ),
+        (
+            &[],
+            "{\"agent\": \"reviewer\"}\n",
+            "REVIEWER_PROMPT\n\nAPPENDED_TEXT",
+        ),
+    ] {
+        let probe = Probe::new();
+        let workspace = probe.dir("ws");
+        fs::write(workspace.join("append.txt"), "APPENDED_FILE\n").unwrap();
+        probe.seed_profile(&[&workspace]);
+        if !setting.is_empty() {
+            probe.write_settings(setting);
+        }
+        let mock = MockProvider::start(&probe.dir("mock"), "REPLIED");
+        let given = ["--model", "claude-opus-5-5", "--agents", agents];
+        let append = ["--append-system-prompt", "APPENDED_TEXT"];
+        let args = [&given[..], named, &append].concat();
+        let mut steps = vec![
+            wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+            text("prompt", "Reply with one line."),
+            keys("send", &["Enter"]),
+            wait_for("reply", "REPLIED"),
+        ];
+        steps.extend(exit_by_ctrl_c_twice());
+        let env = [("ANTHROPIC_BASE_URL", mock.base_url())];
+        probe.launch_with(&args, &workspace, SIZE, &steps, &env);
+        let body = Json::parse(mock.finish()[0]["bodyUtf8"].str());
+        assert_eq!(body["system"].array()[2]["text"].str(), expected);
+    }
+}
+
 /// The 'claude' layout of the fixture with Ryuzi's names (ADR 0026): the profile's, the parent's
 /// and the workspace's AGENTS.md, an import, a rule and AGENTS.local.md load at start in that
 /// order with their kinds; the Read of child\notes.txt attaches child\AGENTS.md after its

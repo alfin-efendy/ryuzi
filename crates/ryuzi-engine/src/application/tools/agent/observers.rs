@@ -686,6 +686,10 @@ impl Pairing {
         worker.judgement = judgement.clone();
         worker.agents = blueprint.runner.for_worker();
         worker.agents.live = Some(blueprint.live.clone());
+        // Held to the narrower of the mode it was armed in and the Session's now, for the whole of
+        // the delivery (chunk-6mffxqnw.js, `spawnFirstRun`; chunk-r8434nwf.js, `Bo`; read from
+        // source).
+        worker.judged().hold_mode();
         worker.agents.observing = Some(observing.clone());
         worker.agents.watching = Some(self.clone());
         worker.session.clone_from(&blueprint.session);
@@ -1032,6 +1036,15 @@ fn watchers<'a>(
         .collect()
 }
 
+/// Why no observer of the type `kind` starts, if so: its definition has a hook, which Ryuzi does
+/// not run yet.
+fn refusal(kind: Kind<'_>) -> Option<String> {
+    match kind {
+        Kind::File(agent) => super::defined::mode(agent).err(),
+        Kind::BuiltIn(_) => None,
+    }
+}
+
 /// What a worker of the observer type `kind` is made from, armed by the conversation of
 /// `actions`: the type's own instructions and tools as a background sub-agent has them, without
 /// those that act beyond it, and ObserverReport.
@@ -1048,6 +1061,7 @@ fn blueprint<E: Effects>(actions: &Actions<E>, name: &str, kind: Kind<'_>) -> Bl
     child.foreground_child = false;
     child.active_agent = Some(name.to_owned());
     child.observer = true;
+    child.hold_mode();
     child.mcp_tools.clear();
     child.untold_guidance.clear();
     child.agent_exclusions.extend([
@@ -1113,7 +1127,8 @@ fn blueprint<E: Effects>(actions: &Actions<E>, name: &str, kind: Kind<'_>) -> Bl
 }
 
 /// The observers the definition `observed` declares, for its conversation named `name`, whose
-/// reports go to the sub-agent `target`, or the main conversation.
+/// reports go to the sub-agent `target`, or the main conversation. One that is refused is left
+/// out, which the launch said ([`Actions::refused_observers`]).
 fn declared<E: Effects>(
     actions: &Actions<E>,
     observed: &Agent,
@@ -1127,6 +1142,7 @@ fn declared<E: Effects>(
     let (agents, built_ins) = (&actions.agents.file_agents, &actions.agents.built_ins);
     let observed_name = tag_name(name);
     (watchers(agents, built_ins, &judged, member).into_iter())
+        .filter(|(_, found)| refusal(*found).is_none())
         .map(|(kind, found)| {
             let (results, shares) = match found {
                 Kind::File(agent) => (
@@ -1227,6 +1243,26 @@ impl<E: Effects> Actions<E> {
             let shell = self.judged().entrypoint == Entrypoint::Shell;
             self.agents.observing = Some(Observing::new(deliver, shell));
         }
+    }
+
+    /// Why each observer that would start but for a hook of its type does not, once each, in the
+    /// words a call of the type is refused with: nobody calls an observer, so the launch says it.
+    pub(in crate::application) fn refused_observers(&self) -> Vec<String> {
+        if !self.agents.observers_on {
+            return Vec::new();
+        }
+        let judged = self.judged();
+        let (agents, built_ins) = (&self.agents.file_agents, &self.agents.built_ins);
+        let mut refused = Vec::new();
+        let members = agents
+            .iter()
+            .filter_map(|it| it.definition.observer.as_ref());
+        for (_, kind) in members.flat_map(|it| watchers(agents, built_ins, &judged, it)) {
+            if let Some(why) = refusal(kind).filter(|why| !refused.contains(why)) {
+                refused.push(why);
+            }
+        }
+        refused
     }
 
     /// The Session's observers, once they run, for a Client that shows them while a Turn holds
@@ -1477,8 +1513,9 @@ mod tests {
     use super::*;
     use crate::application::tools::agent::Switches;
     use crate::application::tools::tests::{call, places, reply, Memory};
-    use crate::application::tools::{Answer, Grant};
+    use crate::application::tools::{Answer, Check, Grant, Mode};
     use crate::domain::agent::agent;
+    use crate::domain::permission::{Rule, Source};
     use crate::domain::turn::Reply;
     use std::sync::mpsc::{channel, Receiver};
 
@@ -1494,7 +1531,9 @@ mod tests {
         };
         let mut actions = Actions::new(Default::default(), places(), memory);
         actions.enable_agents_with(&Context::default(), agents, None, switches);
-        actions.run_as(&mut Context::default(), "lead").unwrap();
+        actions
+            .run_as(&mut Context::default(), "lead", &Default::default())
+            .unwrap();
         let (started, deliveries) = channel();
         let started = Mutex::new(started);
         actions.observe_with(Arc::new(move |_, observer| {
@@ -1711,6 +1750,186 @@ mod tests {
         assert!(anew
             .iter()
             .all(|new| watching.iter().all(|old| old.id != new.id)));
+    }
+
+    /// An observer runs in the mode it was armed in where the Session's allows more since, and in
+    /// the Session's where that allows less; what a delivery begins in, it does not go beyond.
+    /// The one that watches a sub-agent with the conversation that started it was armed when that
+    /// one was (chunk-1rt1r4f8.js, `W`; chunk-6mffxqnw.js, `spawnFirstRun`; chunk-r8434nwf.js,
+    /// `Bo`; chunk-4zpg8dzx.js, `es`; read from source, not measured).
+    #[test]
+    fn an_observer_goes_beyond_neither_the_mode_it_was_armed_in_nor_the_sessions() {
+        let modes = [
+            Mode::Default,
+            Mode::AcceptEdits,
+            Mode::Plan,
+            Mode::DontAsk,
+            Mode::BypassPermissions,
+        ];
+        let narrower = |held: Mode, now: Mode| if held.widens(now) { now } else { held };
+        for shell in [false, true] {
+            let change = |actions: &mut Actions<&mut Memory>, mode| match shell {
+                true => actions.set_shell_mode(mode),
+                false => actions.set_mode(mode),
+            };
+            for armed in modes {
+                let mut memory = Memory::default();
+                let (mut actions, observing, _deliveries) = lead(&mut memory);
+                actions.judged().policy.bypass_available = true;
+                if shell {
+                    actions.judged().entrypoint = Entrypoint::Shell;
+                }
+                change(&mut actions, armed);
+                actions.observed_turn_begins(&Message::User("Task".into()), true);
+                let main = actions.tap.as_ref().unwrap().observers[0].clone();
+                change(&mut actions, Mode::AcceptEdits);
+                let shared = watch_sub_agent(&actions, None, "worker", "a1", "worker").unwrap();
+                for observer in [main, shared.observers[0].clone()] {
+                    for (now, then) in modes.iter().flat_map(|now| modes.map(|then| (*now, then))) {
+                        change(&mut actions, now);
+                        let segment = Segment {
+                            items: Vec::new(),
+                            prompt: Some("Task".into()),
+                            opens: true,
+                        };
+                        observing.post(&observer, segment);
+                        let mut other = Memory::default();
+                        let (worker, ..) = observer.next(&observing, &mut other, home).unwrap();
+                        let what = format!("{shell}: {} armed in {armed:?}", observer.observed);
+                        let begun = narrower(armed, now);
+                        assert_eq!(worker.mode(), begun, "{what}, {now:?}");
+                        change(&mut actions, then);
+                        let mode = narrower(begun, then);
+                        assert_eq!(worker.mode(), mode, "{what}, {now:?}, then {then:?}");
+                        assert_eq!(actions.mode(), then, "the Session's own mode stays");
+                    }
+                }
+            }
+        }
+    }
+
+    /// What becomes of an observer's Write in the Workspace: one armed in the default mode does
+    /// not write once the Session accepts edits, nor does one armed in accept edits once the
+    /// Session is back in the default mode.
+    #[test]
+    fn an_observer_writes_only_where_both_modes_let_it() {
+        for shell in [false, true] {
+            for (armed, now, runs) in [
+                (Mode::Default, Mode::AcceptEdits, false),
+                (Mode::AcceptEdits, Mode::Default, false),
+                (Mode::Plan, Mode::BypassPermissions, false),
+                (Mode::AcceptEdits, Mode::AcceptEdits, true),
+                (Mode::AcceptEdits, Mode::BypassPermissions, true),
+            ] {
+                let mut memory = Memory::default();
+                let (mut actions, observing, _deliveries) = lead(&mut memory);
+                if shell {
+                    actions.judged().entrypoint = Entrypoint::Shell;
+                }
+                let change = |actions: &mut Actions<&mut Memory>, mode| match shell {
+                    true => actions.set_shell_mode(mode),
+                    false => actions.set_mode(mode),
+                };
+                change(&mut actions, armed);
+                actions.observed_turn_begins(&Message::User("Task".into()), true);
+                let observer = actions.tap.as_ref().unwrap().observers[0].clone();
+                change(&mut actions, now);
+                let segment = Segment {
+                    items: Vec::new(),
+                    prompt: Some("Task".into()),
+                    opens: true,
+                };
+                observing.post(&observer, segment);
+                let mut other = Memory::default();
+                let (mut worker, ..) = observer.next(&observing, &mut other, home).unwrap();
+                worker.judged().agents = Scope::Child(vec!["Write"]);
+                let input = r#"{"file_path":"D:\\p\\ws\\a.txt","content":"x"}"#;
+                let check = worker.check(&call("w", "Write", input));
+                let what = format!("{shell}: armed in {armed:?}, {now:?}: {check:?}");
+                assert_eq!(matches!(check, Check::Run(_)), runs, "{what}");
+            }
+        }
+    }
+
+    /// One armed in dontAsk asks nobody when the Session goes on to plan while a delivery runs, as
+    /// a sub-agent whose definition names dontAsk (chunk-4zpg8dzx.js, `es`; read from source).
+    #[test]
+    fn an_observer_that_asks_nobody_asks_nobody_once_the_session_plans() {
+        let mut memory = Memory::default();
+        let (mut actions, observing, _deliveries) = lead(&mut memory);
+        actions.judged().entrypoint = Entrypoint::Shell;
+        actions.set_shell_mode(Mode::DontAsk);
+        actions.observed_turn_begins(&Message::User("Task".into()), true);
+        let observer = actions.tap.as_ref().unwrap().observers[0].clone();
+        let segment = Segment {
+            items: Vec::new(),
+            prompt: Some("Task".into()),
+            opens: true,
+        };
+        observing.post(&observer, segment);
+        let mut other = Memory::default();
+        let (mut worker, ..) = observer.next(&observing, &mut other, home).unwrap();
+        worker.judged().agents = Scope::Child(vec!["Write"]);
+        actions.set_shell_mode(Mode::Plan);
+        let input = r#"{"file_path":"D:\\p\\ws\\a.txt","content":"x"}"#;
+        let Check::ModeDenied(refused) = worker.check(&call("w", "Write", input)) else {
+            panic!("the Write is not refused");
+        };
+        let expected = "Permission to use Write has been denied. ";
+        assert!(refused.content.starts_with(expected), "{}", refused.content);
+    }
+
+    /// The observers that a hook of their type keeps from starting are named once each, whoever
+    /// declares them, as far as they would start without it: among the first four of a member,
+    /// denied by no rule, with observers on. The others start.
+    #[test]
+    fn the_observers_a_hook_keeps_from_starting_are_named_once() {
+        let mut hooked = agent("hooked", "Watches");
+        hooked.definition.hooks = true;
+        let watched = |name: &str, observers: &str| {
+            let mut watched = agent(name, "Works");
+            watched.definition.observer = Some(observers.into());
+            watched
+        };
+        for (member, denied, on, told) in [
+            ("hooked, w1", false, true, true),
+            ("w1, hooked, nosuch", false, true, true),
+            ("w1, a, b, c, hooked", false, true, false),
+            ("hooked, w1", true, true, false),
+            ("hooked, w1", false, false, false),
+        ] {
+            let agents = vec![
+                watched("lead", member),
+                watched("worker", member),
+                agent("w1", "Watches"),
+                hooked.clone(),
+            ];
+            let switches = Switches {
+                observers: on,
+                ..Switches::default()
+            };
+            let mut memory = Memory::default();
+            let mut actions = Actions::new(Default::default(), places(), &mut memory);
+            if denied {
+                let rule = Rule::parse("Agent(hooked)").unwrap();
+                let policy = &mut actions.judged().policy;
+                policy.add(RuleKind::Deny, rule, Source::Project);
+            }
+            actions.enable_agents_with(&Context::default(), agents, None, switches);
+            let what = format!("{member}, {denied}, {on}");
+            let refusal = "Agent type 'hooked' was not started: its definition sets hooks, ";
+            let refused = actions.refused_observers();
+            assert_eq!(refused.len(), usize::from(told), "{what}: {refused:?}");
+            assert!(refused.iter().all(|line| line.starts_with(refusal)));
+            actions.observe_with(Arc::new(|_, _| {}));
+            let lead = actions.agents.file_agents[0].clone();
+            let started = declared(&actions, &lead, "lead", None);
+            assert!(
+                started.iter().all(|observer| observer.kind == "w1"),
+                "{what}"
+            );
+            assert_eq!(started.len(), 1, "{what}");
+        }
     }
 
     /// Leaving the Session stops its observers: a delivery that runs is cut, what waits for them

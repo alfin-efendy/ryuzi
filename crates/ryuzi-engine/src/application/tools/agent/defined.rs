@@ -21,20 +21,6 @@ pub(super) fn mode(agent: &Agent) -> Result<Option<DeclaredMode>, String> {
     }
 }
 
-/// Refuses a call of a type whose `--agents` definition sets a member that is not applied to the
-/// agent it starts, a teammate or a workflow's agent, and that would otherwise run unrestricted:
-/// a permission mode other than `mode`, the one the agent runs in, or a hook (ruling 05).
-pub(super) fn unsupported(agent: &Agent, mode: Mode) -> Result<(), String> {
-    let defined = &agent.definition;
-    match defined.permission_mode {
-        Some(named) if named != DeclaredMode::Mode(mode) => {
-            Err(not_applied(agent, "permissionMode"))
-        }
-        _ if defined.hooks => Err(not_applied(agent, "hooks")),
-        _ => Ok(()),
-    }
-}
-
 fn not_applied(agent: &Agent, member: &str) -> String {
     format!(
         "Agent type '{}' was not started: its definition sets {member}, which is not supported yet for a sub-agent. Take {member} out of the definition in --agents to run this type.",
@@ -157,6 +143,20 @@ impl Judgement {
         let modes = std::mem::take(&mut self.declared_modes);
         modes.iter().for_each(|declared| self.enter(*declared));
         self.declared_modes = modes;
+        if let Some(held) = self.held_to {
+            let current = self.shell_mode();
+            match held.widens(current) {
+                true => self.asks_nobody |= held == Mode::DontAsk && current == Mode::Plan,
+                false => self.change_to(held),
+            }
+        }
+    }
+
+    /// Holds this observer to the mode it is in now, from here on: where the Session's allows
+    /// more, it stays in this one (chunk-4zpg8dzx.js, `es`; chunk-4z78tg5j.js, `W_`; read from
+    /// source).
+    pub(super) fn hold_mode(&mut self) {
+        self.held_to = Some(self.shell_mode());
     }
 
     /// The rules stay the Session's own in every mode (chunk-4zpg8dzx.js, `es`; chunk-apeq4vjx.js,
@@ -164,16 +164,22 @@ impl Judgement {
     fn enter(&mut self, declared: DeclaredMode) {
         let current = self.shell_mode();
         let mode = declared.within(current);
+        // One in plan mode whose definition names dontAsk plans on, and asks nobody.
+        let silent = declared == DeclaredMode::Mode(Mode::DontAsk);
+        self.asks_nobody |= silent && mode == Mode::Plan;
+        self.change_to(mode);
+    }
+
+    fn change_to(&mut self, mode: Mode) {
         if mode == Mode::Plan {
             // Another Session it writes to does not take it for one that could bypass
             // ([`crate::domain::cross_session::Class`]).
             self.policy.bypass_available = false;
         }
-        if mode == current {
-            // One in plan mode whose definition names dontAsk plans on, and asks nobody.
-            let silent = declared == DeclaredMode::Mode(Mode::DontAsk);
-            self.asks_nobody |= silent && mode == Mode::Plan;
-        } else if mode == Mode::Plan && self.entrypoint == Entrypoint::Shell {
+        if mode == self.shell_mode() {
+            return;
+        }
+        if mode == Mode::Plan && self.entrypoint == Entrypoint::Shell {
             // As the shell plans (ADR 0041), with no plan file: that one is the Session's.
             self.plan = Default::default();
             self.plan.active = true;
@@ -188,6 +194,7 @@ impl Judgement {
 mod tests {
     use super::super::super::permission::{Kind, Places, Policy, Rule, Source};
     use super::super::super::tests::{call, places, reply, Memory};
+    use super::super::super::workflow::agents::{Narrowing, Requested};
     use super::super::super::{run_turn, Check, ClientCapabilities, Grant, Report};
     use super::super::{prepare, run, run_with_questions, Owner};
     use super::super::{Answer, Cancel, Child, Scope, ToolUse, TurnRequest};
@@ -258,7 +265,11 @@ mod tests {
 
     /// What becomes of a Write in the Workspace.
     fn outcome(actions: &mut Actions<&mut Memory>, file: &str) -> &'static str {
-        match actions.check(&write(file)) {
+        outcome_of(actions, &write(file))
+    }
+
+    fn outcome_of(actions: &mut Actions<&mut Memory>, call: &ToolUse) -> &'static str {
+        match actions.check(call) {
             Check::Run(_) => "runs",
             Check::Ask(_) => "asks",
             Check::ModeDenied(_) => "refused by the mode",
@@ -317,6 +328,70 @@ mod tests {
                         let bypass = worker.judged().policy.bypass_available;
                         assert_eq!(bypass, mode != Mode::Plan, "{what}");
                         assert_eq!(actions.mode(), now, "the Session's own mode stays");
+                    }
+                }
+            }
+        }
+    }
+
+    /// A workflow's agent of a type is judged as a sub-agent of that type is, at each of its
+    /// attempts: in every mode of the Session, in one the person changes to while it runs, and
+    /// under the Session's rules, an allow rule in plan mode among them (chunk-dy1shxyf.js, which
+    /// starts it with the runner of a sub-agent and names no mode; read from source).
+    #[test]
+    fn a_workflows_agent_is_judged_as_a_sub_agent_of_its_type_is() {
+        let kinds = MODES.iter().map(|mode| mode.name());
+        let kinds: Vec<&str> = kinds.chain(["auto", "plain"]).collect();
+        let calls = [
+            write("allowed.txt"),
+            write("other.txt"),
+            call("b", "Bash", r#"{"command":"mkdir made"}"#),
+            call("b", "Bash", r#"{"command":"mkdir allowed"}"#),
+        ];
+        for entrypoint in CLIENTS {
+            for (at_launch, kind) in MODES
+                .iter()
+                .flat_map(|at| kinds.iter().map(|it| (*at, *it)))
+            {
+                let mut memories = [(); 4].map(|()| Memory::default());
+                let [memory, other, first, second] = &mut memories;
+                let mut actions = session(entrypoint, at_launch, memory);
+                for rule in ["Edit(allowed.txt)", "Bash(mkdir allowed)"] {
+                    let rule = Rule::parse(rule).unwrap();
+                    let policy = &mut actions.judged().policy;
+                    policy.add(Kind::Allow, rule, Source::Project);
+                }
+                let child = launched(&mut actions, kind);
+                let template = actions.workflow_template("toolu_wf");
+                let narrowing = Narrowing {
+                    agent_type: Some(kind.to_owned()),
+                    ..Narrowing::default()
+                };
+                let asked = Requested {
+                    narrowing: std::sync::Arc::new(narrowing),
+                    ..Requested::default()
+                };
+                let mut sub_agent = working(&mut actions, &child, other);
+                let mut attempts = [first, second].map(|memory| {
+                    let made = template.worker(memory, "Look.".into(), "label", &asked, None);
+                    let Ok((attempt, _)) = made else {
+                        panic!("no agent of the type {kind}");
+                    };
+                    attempt.judged().agents = Scope::Child(vec!["Write", "Bash"]);
+                    attempt
+                });
+                for now in [at_launch].into_iter().chain(MODES) {
+                    match entrypoint {
+                        Entrypoint::Shell => actions.set_shell_mode(now),
+                        _ => actions.set_mode(now),
+                    }
+                    for attempt in &mut attempts {
+                        let what = format!("{entrypoint:?}: {kind} from {at_launch:?} in {now:?}");
+                        assert_eq!(attempt.mode(), sub_agent.mode(), "{what}");
+                        for call in &calls {
+                            let expected = outcome_of(&mut sub_agent, call);
+                            assert_eq!(outcome_of(attempt, call), expected, "{what}: {call:?}");
+                        }
                     }
                 }
             }
@@ -740,21 +815,52 @@ mod tests {
         assert_eq!(judged(&session).active_agent, None);
     }
 
-    /// A teammate takes neither the mode nor the skills of its definition in the comparator, and
-    /// is refused as before while the mode would change.
+    /// A teammate starts whatever mode its type names and runs in the Session's: neither freer nor
+    /// more bound than one of a type that names none, also once the person changes the mode. It
+    /// gets no skill of its type either (chunk-azkw7jhh.js, `dt`, read from source).
     #[test]
-    fn a_teammate_is_not_started_in_another_mode() {
+    fn a_teammate_runs_in_the_sessions_mode_whatever_its_type_names() {
+        let kinds = MODES.iter().map(|mode| mode.name()).chain(["auto"]);
+        let kinds: Vec<&str> = kinds.collect();
+        for at_launch in MODES {
+            for kind in &kinds {
+                let (mut memory, mut other) = (Memory::default(), Memory::default());
+                let mut actions = session(Entrypoint::Shell, at_launch, &mut memory);
+                let input = format!(
+                    r#"{{"description":"Work","prompt":"Look.","name":"mate","subagent_type":"{kind}"}}"#
+                );
+                let child = prepare(&mut actions, &call("a", "Agent", &input), &[], "", true);
+                let child = child.unwrap();
+                assert!(child.opening.is_empty());
+                let mut worker = working(&mut actions, &child, &mut other);
+                for now in [at_launch, Mode::Default, Mode::AcceptEdits, Mode::Plan] {
+                    actions.set_shell_mode(now);
+                    let what = format!("{kind} in {now:?}, started in {at_launch:?}");
+                    assert_eq!(worker.mode(), now, "{what}");
+                    let expected = expected(Entrypoint::Shell, now);
+                    assert_eq!(outcome(&mut worker, "a.txt"), expected, "{what}");
+                }
+            }
+        }
+    }
+
+    /// A type with a hook starts no teammate either, as long as Ryuzi runs no hook of a definition
+    /// (ruling 05).
+    #[test]
+    fn a_type_with_a_hook_starts_no_teammate() {
         let mut memory = Memory::default();
         let mut actions = session(Entrypoint::Shell, Mode::Default, &mut memory);
-        let input = r#"{"description":"Work","prompt":"Look.","name":"mate","subagent_type":"acceptEdits"}"#;
+        let mut hooked = naming("plan");
+        hooked.definition.hooks = true;
+        actions.enable_agents(&Default::default(), vec![hooked], None);
+        let input =
+            r#"{"description":"Work","prompt":"Look.","name":"mate","subagent_type":"plan"}"#;
         let refused = prepare(&mut actions, &call("a", "Agent", input), &[], "", true);
         let refused = refused.map(|_| ()).unwrap_err();
         assert!(
-            refused.contains("sets permissionMode, which is not supported yet"),
+            refused.contains("sets hooks, which is not supported yet"),
             "{refused}"
         );
-        let input = input.replace("acceptEdits", "default");
-        assert!(prepare(&mut actions, &call("b", "Agent", &input), &[], "", true).is_ok());
     }
 
     fn skill(name: &str) -> Command {

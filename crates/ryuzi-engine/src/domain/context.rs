@@ -299,6 +299,14 @@ impl SystemOptions {
     }
 }
 
+/// The main prompt `main` with the text the append options add after it.
+pub fn with_appended(main: String, append: Option<&str>) -> String {
+    match append {
+        Some(append) => format!("{main}\n\n{append}"),
+        None => main,
+    }
+}
+
 /// The system field (ADR 0044): Ryuzi's client line for `mode` with no cache breakpoint where the
 /// comparator holds its billing header, the identity line (the Provider's identity line in both
 /// clients, switched by an append option in print mode only, ADR 0081), and the main prompt,
@@ -308,13 +316,8 @@ pub fn system_blocks(mode: &str, options: &SystemOptions) -> Vec<SystemBlock> {
         ("print", Some(_)) => IDENTITY_APPENDED,
         _ => IDENTITY,
     };
-    let mut main = options
-        .replace
-        .clone()
-        .unwrap_or_else(|| MAIN_PROMPT.to_owned());
-    if let Some(append) = &options.append {
-        main = format!("{main}\n\n{append}");
-    }
+    let main = (options.replace.clone()).unwrap_or_else(|| MAIN_PROMPT.to_owned());
+    let main = with_appended(main, options.append.as_deref());
     vec![
         SystemBlock {
             text: format!("Ryuzi {}, {mode} mode.", crate::identity::VERSION),

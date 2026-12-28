@@ -1211,6 +1211,91 @@ fn the_end_of_a_turn_is_sent_while_stdin_is_open() {
     assert_eq!((ran.stderr.as_str(), ran.code), ("", Some(0)));
 }
 
+/// An observer whose type has a hook is not started as long as Ryuzi runs no hook of a definition,
+/// as a call of such a type is refused (ruling 05). Nobody calls an observer, so the launch says
+/// it, once, in the words of that refusal; the other observers and the Turn go on.
+#[test]
+fn an_observer_whose_type_has_a_hook_is_not_started_and_the_launch_says_so() {
+    let hook = json!({"PostToolUse": [{"hooks": [{"type": "command", "command": "exit 0"}]}]});
+    let types = json!({"hooked": {"description": "D", "prompt": "OBS_HOOKED: watch.",
+        "hooks": hook}});
+    let types = types.to_string();
+    let said = "Agent type 'hooked' was not started: its definition sets hooks, which is not \
+                supported yet for a sub-agent. Take hooks out of the definition in --agents to \
+                run this type.\n";
+    for on in [true, false] {
+        let mut replies = vec![("main", "", text_script("msg_1", "LEAD_DONE"))];
+        if on {
+            replies.push(("OBS_WATCHER", "", text_script("msg_2", "OBS_ONE")));
+        }
+        let case = led("hooked, watcher", &replies);
+        let argv = [&LED[..], &["--agents", &types, "Say done."]].concat();
+        let switch = |command: &mut Command| {
+            if on {
+                observed(command);
+            }
+        };
+        let ran = case.run_with(&argv, "", true, None, switch).finish();
+        let stderr = ran.stderr.replace("\r\n", "\n");
+        assert_eq!(
+            (stderr.as_str(), ran.code),
+            (if on { said } else { "" }, Some(0))
+        );
+        assert!(case.requests(&["OBS_HOOKED"]).is_empty());
+        assert_eq!(case.requests(&["OBS_WATCHER"]).len(), usize::from(on));
+    }
+}
+
+/// An observer runs in the mode of the conversation it watches, whatever its type names: one that
+/// names acceptEdits writes nothing while the Session asks, and one that names plan writes where
+/// the Session accepts edits. The engine starts each delivery with that conversation's mode, over
+/// which a type's does not count (chunk-6mffxqnw.js, `spawnFirstRun`; chunk-r8434nwf.js, `W_`;
+/// chunk-4zpg8dzx.js, `es`; read from source, not measured).
+#[test]
+fn an_observer_runs_in_the_sessions_mode_whatever_its_type_names() {
+    for (session, named, writes) in [
+        ("default", "acceptEdits", false),
+        ("default", "bypassPermissions", false),
+        ("acceptEdits", "plan", true),
+        ("plan", "acceptEdits", false),
+    ] {
+        let write = json!({"file_path": "observed.txt", "content": "TEXT\n"}).to_string();
+        let case = led(
+            "moded",
+            &[
+                ("main", "", text_script("msg_1", "LEAD_DONE")),
+                (
+                    "OBS_MODED",
+                    "",
+                    tool_use_script("msg_2", "toolu_w", "Write", &write),
+                ),
+                ("OBS_MODED", "", text_script("msg_3", "OBS_ONE")),
+            ],
+        );
+        let types = json!({"moded": {"description": "D", "prompt": "OBS_MODED: watch.",
+            "tools": ["Write"], "permissionMode": named}});
+        let types = types.to_string();
+        let more = [
+            "--permission-mode",
+            session,
+            "--agents",
+            &types,
+            "Say done.",
+        ];
+        let argv = [&LED[..], &more].concat();
+        let ran = case.run_with(&argv, "", true, None, observed).finish();
+        let what = format!("{named} in {session}");
+        assert_eq!((ran.stderr.as_str(), ran.code), ("", Some(0)), "{what}");
+        let answered = case.requests(&["OBS_MODED", "toolu_w", "tool_result"]);
+        assert_eq!(answered.len(), 1, "{what}");
+        assert_eq!(
+            case.dirs.workspace.join("observed.txt").exists(),
+            writes,
+            "{what}"
+        );
+    }
+}
+
 /// While another observer is at work the run goes on, so an idle one is sent the end of the last
 /// Turn too (chunk-1rt1r4f8.js, `Ae`: each observer has a loop of its own; not measured).
 #[test]

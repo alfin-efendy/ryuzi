@@ -129,9 +129,13 @@ impl Scenario {
         let settings = dirs.workspace.join(".ryuzi").join("settings.local.json");
         std::fs::write(settings, self.settings.to_string()).unwrap();
         for (name, content) in &self.files {
-            std::fs::write(dirs.workspace.join(name), content).unwrap();
+            let file = dirs.workspace.join(name);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, content).unwrap();
         }
-        let ws = dirs.workspace.to_string_lossy().replace('\\', "\\\\\\\\");
+        let escaped = |path: &std::path::Path| path.to_string_lossy().replace('\\', "\\\\\\\\");
+        let ws = escaped(&dirs.workspace);
+        let outside = escaped(&dirs.harness().join("outside"));
         let routed = |script: String| format!("@match {OFFERS_WORKFLOW}\n\n{script}");
         let input = json!({"script": self.script}).to_string();
         let mut queue = vec![
@@ -143,7 +147,8 @@ impl Scenario {
             )),
             routed(text_script("msg_after49", "AFTER-FORTY-NINE")),
         ];
-        queue.extend((self.agents.into_iter()).map(|reply| reply.replace("{ws}", &ws)));
+        let placed = |reply: String| reply.replace("{ws}", &ws).replace("{outside}", &outside);
+        queue.extend(self.agents.into_iter().map(placed));
         queue.push(routed(text_script("msg_note49", "NOTIFIED-FORTY-NINE")));
         let mock = provider(&dirs, &[], &queue);
         let mut argv: Vec<String> = [
@@ -722,30 +727,184 @@ fn a_built_in_type_whose_listed_tools_are_all_denied_is_unavailable() {
     assert_eq!(run.usage(), recorded_usage(&case));
 }
 
-/// A type whose definition sets another permission mode or a hook, which Ryuzi applies to no
-/// sub-agent yet (ticket 05), starts no workflow agent either: selecting a definition never
-/// runs one outside the Session's rules.
+/// A type whose definition sets a hook, which Ryuzi runs for no sub-agent yet (ticket 05), starts
+/// no workflow agent either: selecting a definition never runs one without its hook.
 #[test]
-fn a_type_whose_definition_sets_what_ryuzi_cannot_apply_is_refused() {
-    let calls = [
-        ("moded", "{ agentType: 'moded' }"),
-        ("hooked", "{ agentType: 'hooked' }"),
-    ];
+fn a_type_whose_definition_sets_a_hook_is_refused() {
+    let calls = [("hooked", "{ agentType: 'hooked' }")];
     let mut scenario = Scenario::unmeasured(&calls, &[], Vec::new());
     let agents = json!({
-        "moded": {"description": "Another mode", "prompt": "MODED",
-                  "permissionMode": "bypassPermissions"},
-        "hooked": {"description": "A hook", "prompt": "HOOKED", "hooks": {"PreToolUse": []}},
+        "hooked": {"description": "A hook", "prompt": "HOOKED", "permissionMode": "plan",
+                   "hooks": {"PreToolUse": []}},
     });
     scenario.args = vec!["--agents".to_owned(), agents.to_string()];
     let run = scenario.run();
     assert_eq!(run.agents().len(), 0);
     let returned = run.returned();
-    for (name, member) in [("moded", "permissionMode"), ("hooked", "hooks")] {
-        let said = returned[name].as_str().unwrap();
-        let head = format!("Error: Agent type '{name}' was not started");
-        assert!(said.starts_with(&head) && said.contains(member), "{said}");
+    let said = returned["hooked"].as_str().unwrap();
+    let head = "Error: Agent type 'hooked' was not started";
+    assert!(said.starts_with(head) && said.contains("hooks"), "{said}");
+}
+
+/// The recording of the modes and the skills of definitions, whose sub-agents run within a call.
+fn definitions() -> Value {
+    serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/background/agent-modes-print.json"
+    ))
+    .unwrap()
+}
+
+/// Runs a workflow in a Session in the mode `session` with an agent of a type for each mode, each
+/// of which writes one file in the workspace and one outside it. The engine starts a workflow's
+/// agent with the runner of the Agent tool and names no mode for it (chunk-dy1shxyf.js, `rW`;
+/// chunk-4zpg8dzx.js, `es`; read from source), so each Write ends as that of a sub-agent of the
+/// type does (fixtures/background/agent-modes-print.json, foreground).
+fn assert_modes(session: &str) {
+    let recording = definitions();
+    let recorded = recording["foreground"][session].as_object().unwrap();
+    let mut types = json!({});
+    let mut replies = Vec::new();
+    for mode in recorded.keys() {
+        types[mode] = json!({"description": "D", "prompt": "P", "tools": ["Read", "Write"]});
+        if mode != "none" {
+            types[mode]["permissionMode"] = json!(mode);
+        }
+        let ids = [format!("toolu_{mode}_in"), format!("toolu_{mode}_out")];
+        let paths = [
+            format!("{{ws}}/{mode}.txt"),
+            format!("{{outside}}/{mode}.txt"),
+        ];
+        let mut after = None;
+        for (id, path) in ids.iter().zip(&paths) {
+            let input = json!({"file_path": path, "content": "TEXT\n"});
+            replies.push(calls(mode, after, id, "Write", &input));
+            after = Some(id.as_str());
+        }
+        replies.push(ends(mode, after, "DONE"));
     }
+    let options: Vec<(&str, String)> = (recorded.keys())
+        .map(|mode| (mode.as_str(), format!("{{ agentType: '{mode}' }}")))
+        .collect();
+    let named: Vec<(&str, &str)> = (options.iter())
+        .map(|(mode, options)| (*mode, options.as_str()))
+        .collect();
+    let mut scenario = Scenario::unmeasured(&named, &[], replies);
+    scenario.args = ["--permission-mode", session, "--agents", &types.to_string()]
+        .map(str::to_owned)
+        .into();
+    let run = scenario.run();
+    for (mode, recorded) in recorded {
+        assert_eq!(run.returned()[mode], "DONE", "{session}, {mode}");
+        let files = [
+            run.dirs.workspace.join(format!("{mode}.txt")),
+            (run.dirs.harness().join("outside")).join(format!("{mode}.txt")),
+        ];
+        let recorded = recorded.as_array().unwrap();
+        for ((file, place), name) in files.iter().zip(["in", "out"]).zip(recorded) {
+            let id = format!("toolu_{mode}_{place}");
+            let (error, text) = run.result_of(&id);
+            let what = format!("{session}, {id}: {text}");
+            let written = name == "written";
+            assert_eq!((file.exists(), error), (written, !written), "{what}");
+            assert_eq!(run.denied().contains(&id), !written, "{what}");
+            // What tells the refusals apart, up to the path and to Ryuzi's own guidance.
+            let expected = recording["texts"][name.as_str().unwrap()].as_str().unwrap();
+            let expected = expected
+                .split_once(" IMPORTANT: ")
+                .map_or(expected, |it| it.0);
+            let expected = expected
+                .replace("Claude Code", "Ryuzi")
+                .replace("Claude requested", "Ryuzi requested");
+            let (head, tail) = expected.split_once("{path}").unwrap_or((&expected, ""));
+            assert!(text.starts_with(head) && text.contains(tail), "{what}");
+        }
+    }
+}
+
+/// In the default mode a type's own mode counts, but for bypassPermissions and an auto that is
+/// not available: one that accepts edits writes in the workspace alone, one that plans nowhere.
+#[test]
+fn a_types_mode_counts_for_a_workflows_agent_in_the_default_mode() {
+    assert_modes("default");
+}
+
+#[test]
+fn a_types_mode_counts_for_a_workflows_agent_in_a_session_that_asks_nobody() {
+    assert_modes("dontAsk");
+}
+
+/// No type's mode frees a workflow's agent from a Session that plans.
+#[test]
+fn a_session_in_plan_mode_holds_over_the_mode_of_a_workflows_type() {
+    assert_modes("plan");
+}
+
+#[test]
+fn a_session_that_accepts_edits_holds_over_the_mode_of_a_workflows_type() {
+    assert_modes("acceptEdits");
+}
+
+#[test]
+fn a_session_that_bypasses_permissions_holds_over_the_mode_of_a_workflows_type() {
+    assert_modes("bypassPermissions");
+}
+
+/// The skills a type names follow the agent's task in its first message, once each, and only
+/// those the Model can load, as for a sub-agent (agent-modes-print.json, skills; one runner
+/// starts both, read from source). One that a rule denies is left out, as there.
+#[test]
+fn a_types_skills_follow_the_task_of_a_workflows_agent() {
+    let types = json!({
+        "skilled": {"description": "D", "prompt": "P",
+                    "skills": ["second", "nosuch", "manual", "denied", "second", "probe-skill"]},
+        "bare": {"description": "D", "prompt": "P"},
+    });
+    let named = [
+        ("skilled", "{ agentType: 'skilled' }"),
+        ("bare", "{ agentType: 'bare' }"),
+    ];
+    let replies = vec![says("skilled", "ONE"), says("bare", "TWO")];
+    let mut scenario = Scenario::unmeasured(&named, &[], replies);
+    scenario.args = vec!["--agents".to_owned(), types.to_string()];
+    scenario.files = vec![
+        (
+            ".ryuzi/skills/second/SKILL.md",
+            "---\nname: second\ndescription: D\n---\nSECOND_BODY\n",
+        ),
+        (
+            ".ryuzi/skills/manual/SKILL.md",
+            "---\nname: manual\ndescription: D\ndisable-model-invocation: true\n---\nMANUAL_BODY\n",
+        ),
+        (
+            ".ryuzi/skills/denied/SKILL.md",
+            "---\nname: denied\ndescription: D\n---\nDENIED_BODY\n",
+        ),
+        (
+            ".ryuzi/skills/probe-skill/SKILL.md",
+            "---\nname: probe-skill\ndescription: D\n---\nPROBE_SKILL_BODY\n",
+        ),
+    ];
+    scenario.settings["permissions"]["deny"] = json!(["Skill(denied)"]);
+    let run = scenario.run();
+    assert_eq!(run.returned(), json!({"skilled": "ONE", "bare": "TWO"}));
+    let blocks = run.agent("skilled")["messages"][0]["content"].clone();
+    let blocks: Vec<&str> = (blocks.as_array().unwrap().iter())
+        .map(|block| block["text"].as_str().unwrap())
+        .filter(|text| !text.starts_with("<system-reminder>"))
+        .collect();
+    let marks = [
+        "Task skilled:",
+        "<command-name>second</command-name>",
+        "SECOND_BODY",
+        "<command-name>probe-skill</command-name>",
+        "PROBE_SKILL_BODY",
+    ];
+    assert_eq!(blocks.len(), marks.len(), "{blocks:?}");
+    for (block, mark) in blocks.iter().zip(marks) {
+        assert!(block.contains(mark), "{mark}: {block}");
+    }
+    let bare = run.agent("bare")["messages"][0].to_string();
+    assert!(!bare.contains("<command-name>"), "{bare}");
 }
 
 // AC2: disallowedTools and bashCommandClamp.

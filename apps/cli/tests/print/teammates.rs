@@ -665,3 +665,24 @@ fn a_lone_teammate_starts_sub_agents_but_no_teammate() {
     assert_eq!(team_block(child), None);
     assert_eq!(says_name_unavailable(child), Some(true));
 }
+
+/// What an append option gives a teammate launched alone stands between the instructions of its
+/// type and what it is told as a teammate (chunk-apeq4vjx.js, `dKs`, read from source; a-custom
+/// has the other two).
+#[test]
+fn an_appended_text_follows_the_instructions_of_a_teammates_type() {
+    let mut case = case(&alone_recording(), "a-custom");
+    let args = case["args"].as_array_mut().unwrap();
+    args.extend(["--append-system-prompt", "APPENDED_TEXT"].map(Value::from));
+    let ran = run(&case);
+    assert_eq!((ran.code, ran.stderr.as_str()), (Some(0), ""));
+    let prompt = main_prompt(&ran.requests[0]);
+    let expected = "PROBE_MATE_PROMPT_70\n\nAPPENDED_TEXT\n\n";
+    assert!(prompt.starts_with(expected), "{prompt}");
+    assert!(
+        prompt[expected.len()..]
+            .trim_start()
+            .starts_with("# Agent Teammate"),
+        "{prompt}"
+    );
+}

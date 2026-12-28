@@ -84,8 +84,11 @@ pub struct Judgement {
     /// The permission modes the definitions of this sub-agent and of those that started it name,
     /// from the outermost one, which it runs in where the Session's mode lets it.
     pub(super) declared_modes: Vec<permission::DeclaredMode>,
+    /// The mode an observer goes beyond nowhere, however much the Session's allows
+    /// ([`Judgement::hold_mode`]).
+    pub(super) held_to: Option<Mode>,
     /// Whether nobody is asked about this sub-agent's calls, though its mode asks: it plans with
-    /// the Session, and one of those definitions names dontAsk.
+    /// the Session, and one of those definitions, or what it is held to, names dontAsk.
     pub(super) asks_nobody: bool,
     /// Whether this sub-agent runs within its Agent call, or is a workflow's agent: it is offered
     /// ListAgents, which a background one is not (subagent-run-print.json, run-2 against run-1;
@@ -830,6 +833,7 @@ impl<E: Effects> Actions<E> {
                 server_exclusions: Vec::new(),
                 clamp: None,
                 declared_modes: Vec::new(),
+                held_to: None,
                 asks_nobody: false,
                 foreground_child: false,
                 teammate: None,

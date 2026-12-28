@@ -27,7 +27,9 @@ use crate::application::driver::launcher::Transcript;
 use crate::application::retry::Interrupt;
 use crate::domain::action::{Content, Outcome};
 use crate::domain::agent::{normalized, tool_name, Agent, Definition, Tools};
-use crate::domain::context::{attribution_reminder, rewind_summary, Context};
+use crate::domain::context::{
+    attribution_reminder, rewind_summary, with_appended, Context, SystemOptions,
+};
 use crate::domain::model::ModelRef;
 use crate::domain::permission::{parsed_entry, DeclaredMode, Mode, Policy};
 use crate::domain::release::Picked;
@@ -1925,12 +1927,20 @@ impl<E: Effects> Actions<E> {
     }
 
     /// Runs the main conversation of `context` as the agent type of exactly the name `name`,
-    /// once the types are enabled: its instructions alone are the conversation's, it is offered
-    /// only the tools its `tools` and `disallowedTools` leave, none if they leave none, and
-    /// without Bash its prompts carry no attribution reminder
-    /// (fixtures/background/agent-options-print.json, main-agent and main-zero). Otherwise the
-    /// refusal that ends the launch, with the types there are (agent-unknown).
-    pub fn run_as(&mut self, context: &mut Context, name: &str) -> Result<(), String> {
+    /// once the types are enabled: its instructions are the conversation's, with nothing after them
+    /// but what the append `options` give (bg-launch-values-piped.json, agent-append;
+    /// chunk-apeq4vjx.js, `dKs`), it is offered only the tools its `tools` and `disallowedTools`
+    /// leave, none if they leave none, and without Bash its prompts carry no attribution reminder
+    /// (fixtures/background/agent-options-print.json, main-agent and main-zero). The main prompt
+    /// stays where the agent has no instructions, and in print mode where the options replace it
+    /// (chunk-jweyq8hm.js, `GK`; read from source). Otherwise the refusal that ends the launch,
+    /// with the types there are (agent-unknown).
+    pub fn run_as(
+        &mut self,
+        context: &mut Context,
+        name: &str,
+        options: &SystemOptions,
+    ) -> Result<(), String> {
         let types = types(&self.agents.file_agents, &self.agents.built_ins);
         let Some((_, kind)) = types.iter().find(|(type_name, _)| *type_name == name) else {
             let names = names_of(types.iter().map(|(name, _)| *name));
@@ -1951,9 +1961,15 @@ impl<E: Effects> Actions<E> {
         // No tool left is no refusal for the main conversation (main-zero).
         let _ = restrict(&mut judged, &agent, shell);
         let bash = judged.offered(shell).iter().any(|tool| tool.name == "Bash");
+        let replaced = judged.entrypoint == Entrypoint::Print
+            && options
+                .replace
+                .as_ref()
+                .is_some_and(|text| !text.is_empty());
         drop(judged);
-        if let Some(main) = context.system.get_mut(2) {
-            main.text.clone_from(&agent.instructions);
+        let main = context.system.get_mut(2);
+        if let Some(main) = main.filter(|_| !replaced && !agent.instructions.is_empty()) {
+            main.text = with_appended(agent.instructions, options.append.as_deref());
         }
         if !bash {
             let attribution = attribution_reminder();
@@ -2776,13 +2792,10 @@ fn prepare<E: Effects>(
     if forked && call.text("isolation") == Some("remote") {
         return Err(FORK_REMOTE.to_owned());
     }
-    // A teammate takes neither the mode nor the skills of its definition (chunk-8w67w3pp.js and
-    // chunk-azkw7jhh.js, read from source).
+    // A teammate takes neither the mode nor the skills of its definition: it starts, and runs as
+    // one of a type that names neither (chunk-azkw7jhh.js, `dt`, read from source).
     let own_mode = match &file {
-        Some(file) if teammate => {
-            defined::unsupported(file, actions.judged().shell_mode()).map(|()| None)?
-        }
-        Some(file) => defined::mode(file)?,
+        Some(file) => defined::mode(file)?.filter(|_| !teammate),
         None => None,
     };
     // A definition's isolation acts as the call's (agent-options-print.json, m-isolation), but
@@ -3216,13 +3229,15 @@ impl Template {
         worker.tool_results.clone_from(&self.tool_results);
         worker.read.clone_from(&self.read);
         worker.goes_on_after_no = true;
+        // Each attempt is a conversation of its own, which starts with the skills of the type.
+        let opening = defined::opening(&worker, &ready.kind, &prompt);
         let started = Instant::now();
         let mut child = Child {
             turn: turn_on(task_id(started), ready.model, ready.effort),
             call: self.call.clone(),
             description: label.to_owned(),
             started,
-            kind: ready.kind,
+            kind: ready.kind.name,
             name: None,
             built_in: ready.built_in,
             prompt,
@@ -3244,7 +3259,7 @@ impl Template {
             resumed: None,
             folder: None,
             awaited: None,
-            opening: Vec::new(),
+            opening,
             tap: None,
             servers: None,
         };

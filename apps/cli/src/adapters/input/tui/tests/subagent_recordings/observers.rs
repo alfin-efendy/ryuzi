@@ -842,6 +842,30 @@ fn an_observers_question_is_asked_in_the_shell() {
     assert!(refused.contains("denied"), "{refused}");
 }
 
+/// An observer set up in the default mode asks about its Write though the person has the Session
+/// accept edits since: what they allowed the conversation then, it was not given (chunk-1rt1r4f8.js,
+/// `W`; chunk-6mffxqnw.js, `spawnFirstRun`; read from source, not measured).
+#[test]
+fn an_observer_asks_though_the_session_accepts_edits_since() {
+    let run = Watched::new("asks");
+    let mut boot = Boot::default();
+    let (mut shell, record, observer) = greeted(&mut boot, &run, 3);
+    shell.key(Key::BackTab);
+    assert!(shell.screen().join("\n").contains("accept edits on"));
+    shell.prompt("Say one.");
+    sent(&mut shell, &record, 1);
+    let seen = r"D:\p\ws\seen.txt";
+    let write = json!({"id": "toolu_w", "name": "Write",
+        "input": {"file_path": seen, "content": "x"}});
+    observer.send(Ok(queued(&write))).unwrap();
+    let written = || {
+        let files = record.files.lock().unwrap();
+        files.iter().any(|(file, _)| file == Path::new(seen))
+    };
+    shell.wait(|s| s.conversation.asking() || observing(&record).len() == 2);
+    assert!(shell.conversation.asking() && !written());
+}
+
 /// /tasks shows the observer at work and what it was sent (tasks). `f` there opens its view, with
 /// no pointer on its row, and leaves a row that says so; Escape then stops it (foreground).
 #[test]

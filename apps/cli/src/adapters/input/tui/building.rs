@@ -583,7 +583,8 @@ pub(super) fn session<P: Profile>(
     };
     let effects: Box<dyn Effects + Send> = Box::new(tools::Local::new(environment, false));
     let mut server_files = assembly_files::Servers::new(Vec::new(), &loaded);
-    // A trusted Workspace withholds nothing; reading a plugin's servers can give notices.
+    // A trusted Workspace withholds nothing; reading a plugin's servers can give notices, and so
+    // can the agent types' observers.
     let (assembled, notices) = assembly::open(
         inputs,
         ClientCapabilities::all(),
@@ -592,7 +593,9 @@ pub(super) fn session<P: Profile>(
     )
     .map_err(|failure| io::Error::other(super::boot::NotOpened(failure.message)))?;
     mcp_notices.extend(notices.into_iter().filter_map(|notice| match notice {
-        assembly::Notice::ToolServer(message) => Some(message),
+        assembly::Notice::ToolServer(message) | assembly::Notice::Observer(message) => {
+            Some(message)
+        }
         _ => None,
     }));
     let mut chat = assembled.chat;

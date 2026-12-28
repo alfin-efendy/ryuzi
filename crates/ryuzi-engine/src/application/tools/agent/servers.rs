@@ -561,7 +561,9 @@ mod tests {
                     if !late {
                         actions.set_mcp(two());
                     }
-                    actions.run_as(&mut Default::default(), "lead").unwrap();
+                    actions
+                        .run_as(&mut Default::default(), "lead", &Default::default())
+                        .unwrap();
                     if late {
                         actions.set_mcp(two());
                     }
@@ -682,7 +684,9 @@ mod tests {
                             judged.policy.add(Kind::Deny, rule, Source::Project);
                         }
                     }
-                    actions.run_as(&mut Default::default(), "lead").unwrap();
+                    actions
+                        .run_as(&mut Default::default(), "lead", &Default::default())
+                        .unwrap();
                     let main: Vec<_> = actions.offered().iter().map(|tool| tool.name).collect();
                     assert!(!main.contains(&"Write"), "{what}");
                     let input = json!({"description": "Work", "prompt": "Look.",
