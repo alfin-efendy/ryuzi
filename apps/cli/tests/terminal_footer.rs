@@ -491,6 +491,19 @@ fn background_footer(classic: bool, work: Work) {
             "{launch}"
         );
     }
+    if work == Work::Bash {
+        // The completion row counts the shell while it runs, in the classic renderer too, which
+        // draws the row again without it (fixtures/background/exit-dialog-kinds-120x40.json,
+        // classic-idle).
+        let completions = |label| {
+            let rows = cap.screen(label)["rows"].strings();
+            let rows = rows.into_iter().filter(|r| r.starts_with("✻ Worked for "));
+            rows.map(|r| r.trim_end().ends_with(" · 1 shell still running"))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(completions("manual"), [true]);
+        assert_eq!(completions("idle"), [false, false]);
+    }
     for label in ["manual", "accept", "plan", "focus"] {
         let screen = cap.screen(label);
         let rows = screen["rows"].strings();

@@ -103,6 +103,9 @@ pub(super) struct Shell<'a> {
     pub(super) first_composer: bool,
     /// Cell counts from the classic announcement through the composer, until the first Turn.
     pub(super) announcement_layout: Option<(usize, Vec<usize>)>,
+    /// The width of the classic frame that holds printed rows, the index of their first entry,
+    /// and the cells of the frame's rows.
+    pub(super) held_layout: Option<(usize, usize, Vec<usize>)>,
     /// The missing tools' errors the last change printed by the classic renderer held then.
     pub(super) printed_errors: usize,
     /// How many rows the detailed transcript had when the classic renderer opened it.
@@ -290,6 +293,8 @@ impl<B: Backend> Drawing<B> {
 pub(super) struct Shown {
     size: (usize, usize),
     transcript: usize,
+    /// The completion row that counts what runs, which changes with it.
+    counted: Option<String>,
     /// How often the viewed sub-agent's conversation was laid out again.
     agent_view: u64,
     draft: DraftView,
@@ -401,6 +406,7 @@ impl Shell<'_> {
             self.cancellation = Cancellation::default();
         }
         self.conversation.forget_dialog();
+        self.conversation.count_running(&mut self.transcript);
         self.follow_options(width, height);
         // What was typed for a question that this input closed answers no other one.
         if self.conversation.yes_no().is_none() {
@@ -1816,7 +1822,8 @@ impl Shell<'_> {
                 terminal.draw(|area| area.render_widget(&frame, area.area()))?;
             }
             Screen::Classic(drawn) => {
-                rewrite_inline(drawn, &[], &view::classic_frame(width, height, &frame))?;
+                let held = self.release_held(&mut drawing.printed, &frame, width);
+                rewrite_inline(drawn, &held, &view::classic_frame(width, height, &frame))?;
             }
             Screen::Reader(_) => {}
         }
@@ -2308,7 +2315,9 @@ impl Shell<'_> {
         let took = self.poll(now, false);
         self.drain_queue(now);
         let told = self.tell_ended(now);
-        self.fire_scheduled(now) || told || took
+        let fired = self.fire_scheduled(now);
+        self.conversation.count_running(&mut self.transcript);
+        fired || told || took
     }
 
     /// Tells of ended work ([`Conversation::tell_ended`]), but not before what the user queued,
@@ -3185,10 +3194,14 @@ impl Shell<'_> {
         let Screen::Classic(drawn) = &mut drawing.screen else {
             return Ok(());
         };
+        let (width, height) = size()?;
+        let (_, frame) = self.frame(drawing.message, width, height);
+        let mut held = self.release_held(&mut drawing.printed, &frame, width);
         if self.conversation.worktree_exit_open() {
-            rewrite_inline(drawn, &[], &[])?;
+            rewrite_inline(drawn, &held, &[])?;
         } else if let Some(command) = command {
-            rewrite_inline(drawn, &view::echo(&command), &[])?;
+            held.extend(view::echo(&command));
+            rewrite_inline(drawn, &held, &[])?;
         } else {
             return Ok(());
         }
@@ -3268,7 +3281,7 @@ impl Shell<'_> {
     fn switch(
         &mut self,
         console: &mut Console,
-        drawing: Drawing,
+        mut drawing: Drawing,
         target: Renderer,
         command: &str,
     ) -> io::Result<Drawing> {
@@ -3298,7 +3311,9 @@ impl Shell<'_> {
                 frame.spinner = Some("· Working…".into());
                 frame.footer = self.mode_footer(width, true);
                 let rows = view::classic_frame(width, height, &frame);
-                rewrite_inline(&mut drawn, &view::echo(command), &rows)?;
+                let mut above = self.release_held(&mut drawing.printed, &frame, width);
+                above.extend(view::echo(command));
+                rewrite_inline(&mut drawn, &above, &rows)?;
                 console.reset_modes()?;
                 terminal::write(terminal::SPARE_ROW)?;
                 console.set_modes()?;
@@ -3639,6 +3654,7 @@ impl Shell<'_> {
             status_rows,
             size: (width, height),
             transcript: self.transcript.len(),
+            counted: conversation::counted_row(&self.transcript).map(|(_, row)| row.to_owned()),
             agent_view: self.conversation.agent_view_revision(),
             draft: DraftView::new(self.composer.draft(), width)
                 .with_shell(self.composer.shell_mode(), self.composer.shell_suggestion())
@@ -3776,6 +3792,26 @@ impl Shell<'_> {
     fn verbose(&self) -> bool {
         self.conversation.preferences.mode == settings::transcript::ViewMode::Verbose
             && !self.conversation.preferences.focus
+    }
+
+    /// The index of the first entry that the classic renderer, having printed the first `printed`,
+    /// keeps in the redrawable frame because the completion row there counts what runs. The
+    /// detailed transcript is redrawn whole.
+    fn held_from(&self, printed: usize, detailed: bool) -> Option<usize> {
+        let (at, _) = conversation::counted_row(&self.transcript)?;
+        (!detailed && printed <= at).then_some(at)
+    }
+
+    /// The rows of the entries held in the frame, which the next one leaves out: they are printed
+    /// for good.
+    fn release_held(&self, printed: &mut usize, frame: &Frame<'_>, width: usize) -> Vec<String> {
+        let Some(at) = self.held_from(*printed, frame.detailed) else {
+            return Vec::new();
+        };
+        *printed = self.transcript.len();
+        let entries = self.transcript[at..].iter().filter(|e| prints(e));
+        let rows = |entry| classic_rows(&conversation::settled(entry), width, frame);
+        entries.flat_map(rows).collect()
     }
 
     /// How many transcript entries are drawn: all but a group that the running call joins, which
@@ -3921,6 +3957,7 @@ impl Shell<'_> {
     ) -> io::Result<bool> {
         let started = Instant::now();
         self.sync_effort_levels();
+        self.conversation.count_running(&mut self.transcript);
         let (width, height) = match drawing.screen {
             Screen::Fullscreen(_) => drawing.size()?,
             Screen::Classic(_) | Screen::Reader(_) => size()?,
@@ -4043,15 +4080,19 @@ impl Shell<'_> {
                             && !frame.detailed
                             && (switching || drawing.printed < self.transcript.len())
                     })
-                    .map(|entry| {
-                        let level = frame.colours.level;
-                        let mut group =
-                            view::classic_entry_rows(entry, width, frame.verbose, level);
-                        group.push(String::new());
-                        group
+                    .map(|_| self.transcript.len() - 1);
+                // So does the completion row that counts what runs, with what stands under it
+                // (exit-dialog-kinds-120x40.json, classic-idle).
+                let already = if switching { 0 } else { drawing.printed };
+                let pending = pending
+                    .or_else(|| self.held_from(already, frame.detailed))
+                    .map(|at| {
+                        let entries = self.transcript[at..].iter().filter(|e| prints(e));
+                        let rows = entries.flat_map(|entry| classic_rows(entry, width, &frame));
+                        (at, rows.collect::<Vec<_>>())
                     })
-                    .filter(|group| group.len() + rows.len() < height);
-                let entry_count = self.drawn_entries() - usize::from(pending.is_some());
+                    .filter(|(_, held)| held.len() + rows.len() < height);
+                let entry_count = (pending.as_ref()).map_or(self.drawn_entries(), |(at, _)| *at);
                 let entries = match (was_detailed, frame.detailed) {
                     (false, true) => &self.transcript[..drawing.printed],
                     (true, true) => &[][..],
@@ -4072,15 +4113,7 @@ impl Shell<'_> {
                         *drawn += 1;
                     }
                 }
-                let shown = entries.iter().filter(|entry| match entry {
-                    Entry::Summary(_)
-                    | Entry::Summarized(_)
-                    | Entry::ToolError(_)
-                    | Entry::Folded(_) => false,
-                    Entry::Group(members) => !grouped::silent(members),
-                    _ => true,
-                });
-                for entry in shown {
+                for entry in entries.iter().filter(|entry| prints(entry)) {
                     // A call's own error goes under what precedes it, over the blank row printed
                     // after that.
                     if matches!(entry, Entry::CallError { .. })
@@ -4091,22 +4124,11 @@ impl Shell<'_> {
                     {
                         *drawn += 1;
                     }
-                    printed.extend(match entry {
-                        Entry::Reply { text, .. } => {
-                            view::classic_reply_rows(text, width, frame.colours, frame.plain_code)
-                        }
-                        Entry::Submitted { .. } | Entry::SlashPrompt { .. } => {
-                            view::classic_submitted_rows(entry, width, frame.verbose, frame.colours)
-                        }
-                        _ => {
-                            let level = frame.colours.level;
-                            view::classic_entry_rows(entry, width, frame.verbose, level)
-                        }
-                    });
-                    printed.push(String::new());
+                    printed.extend(classic_rows(&conversation::settled(entry), width, &frame));
                 }
-                if let Some(group) = pending {
-                    rows.splice(..0, group);
+                let holds = pending.is_some();
+                if let Some((_, held)) = pending {
+                    rows.splice(..0, held);
                 }
                 // The detailed frame replaces even the rows already printed above the draft. One
                 // of the two transcripts takes the other's place row by row from the bottom: only
@@ -4136,6 +4158,17 @@ impl Shell<'_> {
                 }
                 self.conversation.footer.link_inline(&mut rows);
                 rendered = rendering.elapsed();
+                // The console wraps the rows of a frame when it narrows, and the held row at its
+                // top would stay above the new one. Once printed for good it is out of the frame.
+                if let Some((previous, at, cells)) = &self.held_layout {
+                    if *previous > width && *at == drawing.printed && !switching {
+                        *drawn = cells.iter().map(|n| n.div_ceil(width.max(1)).max(1)).sum();
+                    }
+                }
+                let held = holds.then(|| {
+                    let cells = rows.iter().map(|row| shown_cells(row)).collect();
+                    (width, entry_count, cells)
+                });
                 let mut layout = None;
                 if let Some((previous, cells)) = &self.announcement_layout {
                     let mut notice = view::announcement_rows(frame.announcement.as_deref(), width);
@@ -4165,6 +4198,7 @@ impl Shell<'_> {
                     }
                 }
                 self.announcement_layout = layout;
+                self.held_layout = held;
                 self.detailed_rows = detailed_rows;
                 drawing.printed = entry_count;
                 let last = self.transcript[..entry_count].last();
@@ -4241,6 +4275,30 @@ impl Shell<'_> {
     }
 }
 
+/// Whether the classic renderer prints `entry` outside the detailed transcript.
+fn prints(entry: &Entry) -> bool {
+    match entry {
+        Entry::Summary(_) | Entry::Summarized(_) | Entry::ToolError(_) | Entry::Folded(_) => false,
+        Entry::Group(members) => !grouped::silent(members),
+        _ => true,
+    }
+}
+
+/// The rows the classic renderer writes of `entry`, and the blank one after it.
+fn classic_rows(entry: &Entry, width: usize, frame: &Frame<'_>) -> Vec<String> {
+    let mut rows = match entry {
+        Entry::Reply { text, .. } => {
+            view::classic_reply_rows(text, width, frame.colours, frame.plain_code)
+        }
+        Entry::Submitted { .. } | Entry::SlashPrompt { .. } => {
+            view::classic_submitted_rows(entry, width, frame.verbose, frame.colours)
+        }
+        _ => view::classic_entry_rows(entry, width, frame.verbose, frame.colours.level),
+    };
+    rows.push(String::new());
+    rows
+}
+
 /// Whether a sub-agent's view opens with the row that names where its task came from:
 /// unless RYUZI_SUBAGENT_HISTORY turns it off (`0`, `false`, `no` or `off`).
 pub(super) fn subagent_history() -> bool {
@@ -4293,6 +4351,21 @@ fn terminal_cursor(
     Some((x, y))
 }
 
+/// The cells that `row` takes on the screen, without its styles and links.
+fn shown_cells(row: &str) -> usize {
+    let mut parts = row.split('\x1b');
+    let mut text = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        // A style ends at its letter; a link's address at the escape before a backslash.
+        let shown = match part.strip_prefix('[') {
+            Some(style) => style.split_once(|c: char| c.is_ascii_alphabetic()),
+            None => part.split_once('\\'),
+        };
+        text.push_str(shown.map_or("", |(_, shown)| shown));
+    }
+    wrap::cells(text.trim_end())
+}
+
 /// Rewrites a classic frame of `drawn` rows, which ends above the cursor, as `printed`, rows that
 /// stay above the frame from then on, and the frame's new `rows`. The cursor ends on the row below
 /// them, and `drawn` becomes the frame's new height.
@@ -4333,6 +4406,12 @@ pub(super) fn backend() -> Joined<CrosstermBackend<Stdout>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rows_cells_leave_out_its_styles_and_links() {
+        let row = "\x1b[2m──\x1b[0m \x1b]8;;http://a.b\x1b\\link\x1b]8;;\x1b\\ 漢\x1b[7m \x1b[27m";
+        assert_eq!(shown_cells(row), 10);
+    }
 
     #[test]
     fn failed_trial_returns_to_the_classic_composer() {
