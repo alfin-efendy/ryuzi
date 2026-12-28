@@ -619,6 +619,22 @@ fn a_shell_busy_by_its_own_work_fails() {
     assert_eq!(busy_failure("7 read 0 1\n7 do"), None);
 }
 
+/// So does one that takes over a second for most of its keys. A slow input among fast ones, as a
+/// long prompt is, or two keys alone do not tell that.
+#[test]
+fn a_shell_slow_with_most_of_its_input_fails() {
+    let handled = |inputs: &[(u64, u64)]| {
+        let done = |(took, idle): &(u64, u64)| format!("7 read 9 1\n7 done 9 {took} {idle}\n");
+        busy_failure(&inputs.iter().map(done).collect::<String>())
+    };
+    let (slow, fast) = ((1_001, 30), (1_000, 90));
+    let failure = handled(&[slow, fast, slow, fast, slow]).unwrap();
+    assert!(failure.contains("3 of the 5 inputs"), "{failure}");
+    assert_eq!(handled(&[slow, fast, slow, fast, slow, fast]), None);
+    assert_eq!(handled(&[slow, slow]), None);
+    assert_eq!(handled(&[(1_900, 29); 9]), None);
+}
+
 /// A shell that takes each key a second late still has drawn it on the screen of the key's step,
 /// and two presses with a step's wait between them, further apart than the window, are followed
 /// by a pair in time.

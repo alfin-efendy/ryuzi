@@ -619,25 +619,41 @@ pub fn exit_failure(records: &[Json], inputs: &[Json], reads: &[i64]) -> Option<
 
 /// Why a launch fails whose shell reported `handled` (crates/ryuzi-engine/src/adapters/output/
 /// process.rs, `report_input_read`): one of its inputs waited for longer than [`BUSY_MS`] until
-/// the shell had handled it, while the machine had processors to spare. The harness waits for a
-/// busy shell, so that no step fails by it: a shell that is slow by its own work must.
+/// the shell had handled it, or most of them for longer than [`SLOW_MS`], while the machine had
+/// processors to spare. The harness waits for a busy shell, so that no step fails by it: a shell
+/// that is slow by its own work must.
 pub fn busy_failure(handled: &str) -> Option<String> {
-    handled.lines().find_map(|line| {
+    let inputs = handled.lines().filter_map(|line| {
         let mut fields = line.split(' ').skip(1);
         let done = fields.next()? == "done";
         let mut number = fields.skip(1).map(|field| field.parse::<u64>().ok());
         let (took, idle) = (number.next()??, number.next()??);
-        (done && took > BUSY_MS && idle >= IDLE_PERCENT).then(|| {
-            format!(
-                "the shell was busy for {took} ms with what it read, more than {BUSY_MS} ms, \
-                 while the machine's processors were idle for {idle} %"
-            )
-        })
+        done.then_some((took, idle >= IDLE_PERCENT))
+    });
+    let inputs: Vec<(u64, bool)> = inputs.collect();
+    let longer = |limit: u64| (inputs.iter()).filter(move |(took, own)| *own && *took > limit);
+    if let Some((took, _)) = longer(BUSY_MS).next() {
+        return Some(format!(
+            "the shell was busy for {took} ms with what it read, more than {BUSY_MS} ms, while \
+             the machine had processors to spare"
+        ));
+    }
+    let slow = longer(SLOW_MS).count();
+    (slow >= SLOW_INPUTS && 2 * slow > inputs.len()).then(|| {
+        format!(
+            "the shell was busy for more than {SLOW_MS} ms with {slow} of the {} inputs it read, \
+             while the machine had processors to spare",
+            inputs.len()
+        )
     })
 }
 
 /// How long a shell in the debug build may take over one input: a prompt of 240 KB takes it 2 s.
 const BUSY_MS: u64 = 5_000;
+/// How long it may take over most of its inputs: a key takes it less than 0.1 s.
+const SLOW_MS: u64 = 1_000;
+/// From how many inputs on a launch tells that.
+const SLOW_INPUTS: usize = 3;
 /// From how many percent of idle time on a machine had a processor for the shell.
 const IDLE_PERCENT: u64 = 30;
 
