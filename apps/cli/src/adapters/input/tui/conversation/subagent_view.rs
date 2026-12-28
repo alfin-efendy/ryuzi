@@ -105,9 +105,15 @@ impl Said {
         self.replies = earlier;
     }
 
-    /// Another run of an observer starts, with the messages `sent` to it.
-    pub(super) fn goes_on(&mut self, sent: &[Message]) {
+    /// `agent` starts another run on `outgoing`, which can be another Model than its last one went
+    /// out on.
+    pub(super) fn goes_on(&mut self, agent: &tools::agent::Launched, outgoing: &Outgoing) {
         self.started = Instant::now();
+        self.model = outgoing.told(&outgoing.agent_route(&agent.turn));
+    }
+
+    /// The messages `sent` to an observer with its next run.
+    pub(super) fn is_sent(&mut self, sent: &[Message]) {
         for message in sent {
             let Message::UserBlocks(blocks) = message else {
                 continue;
@@ -251,6 +257,8 @@ impl Transcript for Watched {
 pub(super) struct Run<'a> {
     /// The entry before the records, which a call among them can join.
     pub(super) after: Option<&'a Entry>,
+    /// What its journal keeps of the calls' results beside the records.
+    pub(super) results: &'a KeptResults,
     /// The agent works: its calls with no result yet run. Once it ended they leave the rows of
     /// calls with no result.
     pub(super) works: bool,
@@ -333,7 +341,7 @@ impl Conversation {
             mate: false,
             works: run.works,
         };
-        let (mut entries, calls) = self.agent_entries_of(records, &KeptResults::new(), of);
+        let (mut entries, calls) = self.agent_entries_of(records, run.results, of);
         for entry in entries.iter_mut().skip(before) {
             if let Entry::Reply { text, .. } = entry {
                 *text = web_permission_text(text, true).into_owned();

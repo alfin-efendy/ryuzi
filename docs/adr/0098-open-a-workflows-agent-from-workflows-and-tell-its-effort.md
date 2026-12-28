@@ -35,7 +35,7 @@
 
 ## Consequences
 
-- A Write or an Edit in the view is told from the call's own input, as the run keeps no copy of the file: a Write shows its file and the lines it wrote, also where it replaced others, and an Edit its file, the lines it took out and those it put in, without their numbers, which the input does not name. An Edit of every match shows one of them and says `at every match`. A change of a notebook shows its cell and the words of its result.
+- A Write or an Edit in the view is told from the call's own input, as the run keeps no copy of the file: a Write shows its file and the lines it wrote, also where it replaced others, and an Edit its file, the lines it took out and those it put in, without their numbers, which the input does not name. An Edit of every match shows one of them and says `at every match`. A change of a notebook shows its cell and the words of its result. What the record keeps of a call beside its result, such as the size of a page or that a hook blocked the call, tells how the call shows, as in a directly started sub-agent's view.
 - A further message costs the same however long the conversation is. Its first look, another width and Ctrl+O still lay out all of it, up to a tenth of a second for each MB, and calls with no reply and no change between them are one entry, which is laid out as a whole when one joins it.
 - The row of a cached call among a run's agents names the Model of the Session that took the run up again, while its view names the one its agent ran on.
 - Where a Session keeps no journal, its workflows' agents open without a conversation.

@@ -58,7 +58,7 @@ impl Conversation {
         let path = journal.as_ref().and_then(|j| j.transcript_path());
         drop(journal);
         picker.pending = true;
-        picker.drawn = false;
+        picker.turned();
         self.start_operation(
             String::new(),
             "Compacting conversation…".into(),

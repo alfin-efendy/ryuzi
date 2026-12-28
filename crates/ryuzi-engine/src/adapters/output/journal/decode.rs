@@ -204,7 +204,11 @@ pub(super) fn decode_through(
 }
 
 /// Adds what `object`, whose message is `blocks`, keeps of a call's result beside its text.
-fn keep_result(object: &Map<String, Value>, blocks: &[Content], results: &mut KeptResults) {
+pub(super) fn keep_result(
+    object: &Map<String, Value>,
+    blocks: &[Content],
+    results: &mut KeptResults,
+) {
     let set = |name: &str| object.get(name) == Some(&Value::Bool(true));
     if set("holdsPersonsWords") {
         let id = object.get("sourceToolUseID").and_then(Value::as_str);

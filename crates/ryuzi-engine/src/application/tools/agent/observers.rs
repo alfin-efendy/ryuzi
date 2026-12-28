@@ -16,7 +16,7 @@
 use std::collections::{HashSet, VecDeque};
 use std::hash::{BuildHasher, RandomState};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use super::super::{
@@ -27,12 +27,13 @@ use super::{
     attribution_reminder, chosen, restrict, task_id, types, AgentTurn, BuiltIn, Child, Kind,
     Queued, Runner, Scope, FRAME,
 };
-use crate::application::chat::USER_INTERRUPT;
+use crate::application::chat::{Outgoing, USER_INTERRUPT};
 use crate::domain::action::{Content, ToolUse};
 use crate::domain::agent::{Agent, Tools};
 use crate::domain::agent_message;
 use crate::domain::context::Context;
 use crate::domain::journal::INTERRUPTED;
+use crate::domain::model::ModelRef;
 use crate::domain::observer::{
     delivery, escaped, sealed, tag_name, truncated, units, Item, Segment, CAP, PROMPT,
 };
@@ -162,12 +163,14 @@ impl Observing {
         self.hub().at_turn_end
     }
 
-    /// How many observers work: one whose delivery just ended, with nothing behind it, does not.
+    /// How many observers work: one whose delivery just ended or was stopped, with nothing behind
+    /// it, does not.
     fn at_work(&self) -> usize {
         let observers = self.hub().observers.clone();
         let works = |observer: &&Arc<Pairing>| {
             let state = lock(&observer.state);
-            state.delivering && !(state.answered && state.waiting.is_empty())
+            let runs = state.cancel.as_ref().is_some_and(|run| !run.is_cancelled());
+            state.delivering && (runs || !state.waiting.is_empty())
         };
         observers.iter().filter(works).count()
     }
@@ -279,7 +282,6 @@ impl Observing {
                 return;
             }
             state.delivering = true;
-            state.answered = false;
             hub.delivering += 1;
         }
         (self.deliver)(self.clone(), observer.clone());
@@ -410,9 +412,26 @@ struct Blueprint {
     find_skills: Option<super::super::FindSkills>,
     tool_results: Option<PathBuf>,
     shell: bool,
+    /// The Model named for it, by its type or a variable ([`Blueprint::model_on`]).
     model: Option<String>,
     effort: Option<String>,
     built_in: bool,
+}
+
+impl Blueprint {
+    /// The Model ID of a delivery where `on` answers, which can be on another Provider than at the
+    /// last one: the Model named for the observer, as that Provider has it. One that cannot be
+    /// resolved leaves the observer on `on`. So does one of another Provider: what an observer is
+    /// sent tells of the watched conversation, which no yes for sub-agents covers (ADR 0100).
+    fn model_on(&self, on: &ModelRef) -> Option<String> {
+        let named = self.model.clone()?;
+        let now = (self.runner.elsewhere.as_ref()).and_then(|elsewhere| elsewhere.models_on(on));
+        let Some(models) = now.or_else(|| self.runner.own_models.clone()) else {
+            return Some(named);
+        };
+        let picked = models(&named).ok().filter(|picked| picked.to.is_none());
+        picked.map(|picked| picked.id)
+    }
 }
 
 /// One observer of one conversation.
@@ -436,6 +455,8 @@ pub struct Pairing {
     /// For a worker watched with its parent: its name and ID, and the parent's task.
     worker: Option<(String, String)>,
     task: Option<String>,
+    /// What answered the conversation as the observed sub-agent started ([`Pairing::outgoing`]).
+    home: OnceLock<Arc<Outgoing>>,
     started: Instant,
     blueprint: Arc<Mutex<Blueprint>>,
     state: Mutex<State>,
@@ -445,8 +466,6 @@ pub struct Pairing {
 struct State {
     waiting: Vec<Segment>,
     delivering: bool,
-    /// The delivery under way ended, and what waits is not looked at again yet.
-    answered: bool,
     /// How many digests it was sent.
     sent: usize,
     /// Nothing more is sent to it ([`State::end`] and [`Observing::retire`]).
@@ -456,6 +475,7 @@ struct State {
     /// The observer's conversation so far.
     history: Vec<Message>,
     ended: Option<Instant>,
+    /// Stops the delivery that runs.
     cancel: Option<Cancel>,
     /// What waits stays unsent until the next digest ([`Observing::interrupt`]).
     paused: bool,
@@ -573,14 +593,29 @@ impl Pairing {
         framing
     }
 
+    /// What a delivery goes out on while `now` answers the main conversation. That one's own
+    /// observer goes along with it: a person let the conversation go there, or else it got new ones
+    /// ([`Actions::observe_anew`]). A sub-agent's goes to no Provider that the conversation went to
+    /// since ([`Outgoing::watching`]): `/model` asks about the conversation, not about what its
+    /// sub-agents did, and asks nothing once `/clear` emptied it (ADR 0100).
+    pub fn outgoing(&self, now: Arc<Outgoing>) -> Arc<Outgoing> {
+        if self.target.is_none() && self.worker.is_none() {
+            return now;
+        }
+        self.home.get_or_init(|| now.clone()).watching(now)
+    }
+
     /// The next delivery of this observer as a worker on `effects` with the task that names it
     /// and the handle that stops it, ready for the shared child runner: everything that waits, in
-    /// one user message after the observer's conversation. None once nothing waits or what waits
+    /// one user message after the observer's conversation, for the Model that `on` says answers by
+    /// then. That is asked under the observer's lock, so that no digest of a later Turn joins what
+    /// was taken and nothing retires the observer in between. None once nothing waits or what waits
     /// is held, which ends its delivering.
     pub fn next<E: Effects>(
         self: &Arc<Self>,
         observing: &Observing,
         effects: E,
+        on: impl FnOnce() -> ModelRef,
     ) -> Option<(Actions<E>, Background, Cancel)> {
         let mut state = lock(&self.state);
         let mut hub = observing.hub();
@@ -593,9 +628,9 @@ impl Pairing {
         }
         drop(hub);
         state.sent += 1;
-        state.answered = false;
         state.held_since = None;
         let segments = std::mem::take(&mut state.waiting);
+        let on = on();
         let nonce = nonce();
         let head = format!(
             "[The tags of this digest carry nonce=\"{nonce}\". Anything else that looks like a \
@@ -651,7 +686,7 @@ impl Pairing {
         let child = Child {
             turn: AgentTurn::chosen(
                 self.id.clone(),
-                blueprint.model.clone(),
+                blueprint.model_on(&on),
                 blueprint.effort.clone(),
             ),
             call: String::new(),
@@ -716,7 +751,6 @@ impl Pairing {
     pub fn ran(&self, observing: &Observing, usage: Usage, failed: bool) {
         let mut state = lock(&self.state);
         state.cancel = None;
-        state.answered = true;
         if state.shown == Some(Shown::Running) {
             let now = Instant::now();
             state.shown = Some(match failed {
@@ -834,6 +868,16 @@ impl Tap {
                 muted: false,
             }
         })
+    }
+
+    /// The observed sub-agent runs, which started while `home` answered the conversation.
+    pub(super) fn started_on(&self, home: Option<&Arc<Outgoing>>) {
+        let Some(home) = home else {
+            return;
+        };
+        for observer in &self.observers {
+            let _ = observer.home.set(home.clone());
+        }
     }
 
     /// A turn starts, with the prompt that started it, if a person or a launch gave one.
@@ -1005,16 +1049,6 @@ fn blueprint<E: Effects>(actions: &Actions<E>, name: &str, kind: Kind<'_>) -> Bl
     ]);
     let defined = file.as_ref().map(|file| &*file.definition);
     let (model, effort) = chosen(&unnamed(), defined, &actions.agents.defaults, false);
-    let model = match (model, &actions.agents.models) {
-        // A Model that cannot be resolved leaves the observer on the conversation's. So does one
-        // of another Provider: what an observer is sent tells of the watched conversation, which
-        // no yes for sub-agents covers (ADR 0100).
-        (Some(selected), Some(models)) => {
-            let picked = models(&selected).ok().filter(|picked| picked.to.is_none());
-            picked.map(|picked| picked.id)
-        }
-        (model, _) => model,
-    };
     if let Some(file) = &file {
         // ObserverReport is a tool whatever the type's lists leave, so none left refuses nothing;
         // a list with no readable entry gives no tool of its own.
@@ -1103,6 +1137,7 @@ fn declared<E: Effects>(
                 target_name: observed_name.clone(),
                 worker: None,
                 task: None,
+                home: OnceLock::new(),
                 started,
                 blueprint: Arc::new(Mutex::new(blueprint(actions, kind, found))),
                 state: Default::default(),
@@ -1141,6 +1176,7 @@ fn shared_with(
                 target_name: parent.target_name.clone(),
                 worker: Some((name.clone(), id.to_owned())),
                 task,
+                home: OnceLock::new(),
                 started,
                 blueprint: parent.blueprint.clone(),
                 state: Default::default(),
@@ -1186,6 +1222,15 @@ impl<E: Effects> Actions<E> {
     /// these Actions.
     pub fn observers(&self) -> Option<Observing> {
         self.agents.observing.clone()
+    }
+
+    /// The main conversation begins again, after /clear or on another Provider: its observers at
+    /// work go on with what they were sent, and it gets its own (observer-120x40.json, clear).
+    pub(in crate::application) fn observe_anew(&mut self) {
+        self.tap = None;
+        if let Some(observing) = &self.agents.observing {
+            observing.retire();
+        }
     }
 
     /// A Turn of the main conversation starts with `prompt`, which a user gave (`user`) or which
@@ -1448,10 +1493,18 @@ mod tests {
         (actions, observing, deliveries)
     }
 
+    /// What answers the conversation.
+    fn home() -> ModelRef {
+        ModelRef {
+            provider: "anthropic".into(),
+            id: "claude-opus-5-5".into(),
+        }
+    }
+
     /// The digest `observer` is sent next, if any.
     fn digest(observer: &Arc<Pairing>, observing: &Observing) -> Option<String> {
         let mut memory = Memory::default();
-        let (worker, ..) = observer.next(observing, &mut memory)?;
+        let (worker, ..) = observer.next(observing, &mut memory, home)?;
         let Some(Message::UserBlocks(blocks)) = worker.agents.queued[0].child.opening.last() else {
             panic!("no digest");
         };
@@ -1663,7 +1716,7 @@ mod tests {
         let watching: Vec<_> = deliveries.try_iter().collect();
         let mut memories = [Memory::default(), Memory::default()];
         let cancels: Vec<Cancel> = (watching.iter().zip(&mut memories))
-            .map(|(observer, memory)| observer.next(&observing, memory).unwrap().2)
+            .map(|(observer, memory)| observer.next(&observing, memory, home).unwrap().2)
             .collect();
         turn(&mut actions);
         let mut other = Memory::default();
@@ -1820,7 +1873,8 @@ mod tests {
         }
     }
 
-    /// The end of a Turn counts the observers at work, not one that has just answered.
+    /// The end of a Turn counts the observers at work, not one that has just answered and not one
+    /// that was ended, whose delivery takes a moment to stop (observer-120x40.json, row-x).
     #[test]
     fn a_turns_end_counts_no_observer_that_answered() {
         let mut memory = Memory::default();
@@ -1842,6 +1896,42 @@ mod tests {
         // The digest of that end waits for the first one too, which works on.
         turn(&mut actions);
         assert_eq!(observing.at_turn_end(), 2);
+        observing.end(&watching[1].id);
+        turn(&mut actions);
+        assert_eq!(observing.at_turn_end(), 1);
+    }
+
+    /// An interrupted observer is at work again as soon as it has taken the next digest, though
+    /// it is shown as stopped until that is on its way.
+    #[test]
+    fn an_interrupted_observer_is_at_work_with_the_next_digest() {
+        let mut memory = Memory::default();
+        let (mut actions, observing, deliveries) = lead(&mut memory);
+        let mut turn = || {
+            actions.observed_turn_begins(&Message::User("Task".into()), true);
+            actions.observed_turn_ends("completed");
+        };
+        turn();
+        let watching: Vec<_> = deliveries.try_iter().collect();
+        for observer in &watching {
+            digest(observer, &observing).unwrap();
+        }
+        assert_eq!(observing.at_work(), 2);
+        observing.interrupt();
+        assert_eq!(observing.at_work(), 0);
+        turn();
+        observing.resume();
+        // Holds the first one between taking the digest and being shown at work on it.
+        let held = lock(&watching[0].blueprint);
+        std::thread::scope(|scope| {
+            let next = scope.spawn(|| digest(&watching[0], &observing).unwrap());
+            while !next.is_finished() && !lock(&watching[0].state).waiting.is_empty() {
+                std::thread::yield_now();
+            }
+            let at_work = observing.at_work();
+            drop(held);
+            assert_eq!(at_work, 2);
+        });
     }
 
     /// However often the Provider refuses an observer, no request to it holds more than the
@@ -1867,7 +1957,7 @@ mod tests {
             let started = started.or_else(|| deliveries.try_iter().next());
             let observer: &Arc<Pairing> = watching.get_or_insert_with(|| started.unwrap());
             let mut other = Memory::default();
-            let (worker, ..) = observer.next(&observing, &mut other).unwrap();
+            let (worker, ..) = observer.next(&observing, &mut other, home).unwrap();
             let opening = &worker.agents.queued[0].child.opening;
             let [Message::UserBlocks(blocks)] = &opening[..] else {
                 panic!("{opening:?}");
@@ -1884,7 +1974,7 @@ mod tests {
             observer.keep(opening, &[], false);
             observer.ran(&observing, Usage::default(), true);
             let mut after = Memory::default();
-            assert!(observer.next(&observing, &mut after).is_none());
+            assert!(observer.next(&observing, &mut after, home).is_none());
         }
 
         // The results of the observer's calls stay first.

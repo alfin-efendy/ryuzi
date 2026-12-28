@@ -1148,12 +1148,7 @@ impl<E: Effects> Actions<E> {
     /// on unlisted, and what they send the main conversation reaches the next one.
     pub fn clear_session(&mut self) {
         self.agents.discard_resumed();
-        // The observers at work go on with what they were sent, and the new conversation gets its
-        // own (observer-120x40.json, clear).
-        self.tap = None;
-        if let Some(observing) = &self.agents.observing {
-            observing.retire();
-        }
+        self.observe_anew();
         // The roster is the Session's (ADR 0093; /clear with teammates is not measured).
         self.agents.team.stop_all();
         self.agents.known = Default::default();

@@ -13,6 +13,7 @@ use std::time::Duration;
 use super::super::messaging::{Inbox, Listed, Spelling};
 use super::super::{Actions, Arrived, Cancel, Effects, Judgement, Notification};
 use super::{Child, Runner, Stats, SPEC};
+use crate::application::chat::Outgoing;
 use crate::domain::action::{Content, ToolUse};
 use crate::domain::cross_session::same_name;
 use crate::domain::session::{Entrypoint, Message};
@@ -209,7 +210,9 @@ impl Runner {
             max_turns: self.max_turns,
             defaults: self.defaults.clone(),
             models: self.models.clone(),
+            own_models: self.own_models.clone(),
             elsewhere: self.elsewhere.clone(),
+            home: self.home.clone(),
             limits: self.limits,
             running: self.running.clone(),
             worktree_root: self.worktree_root.clone(),
@@ -232,6 +235,12 @@ impl Runner {
     /// The progress summaries of the background sub-agents these Actions launch, if on.
     pub fn summaries(&self) -> Option<super::Summaries> {
         self.summaries.clone()
+    }
+
+    /// `outgoing` answers the conversation as this worker's sub-agent starts. What a sub-agent
+    /// starts itself keeps what answered as that one did.
+    pub(in crate::application) fn started_on(&mut self, outgoing: &Arc<Outgoing>) {
+        self.home.get_or_insert_with(|| outgoing.clone());
     }
 
     /// `writer` writes the progress summaries of this worker and of what it launches.
