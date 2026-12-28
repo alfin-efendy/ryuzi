@@ -1385,6 +1385,7 @@ fn probe() -> Probe {
             title: None,
             description: Some("Echoes its input.".into()),
             input_schema: serde_json::json!({"type": "object"}),
+            read_only: false,
         }],
     }])
 }

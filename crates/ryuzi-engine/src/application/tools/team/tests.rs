@@ -51,6 +51,27 @@ fn notices(mail: &str) -> Vec<Value> {
         .collect()
 }
 
+/// A teammate has something to report from the message it takes up until the lead is told of the
+/// end, also while it rests for the summary of its history.
+#[test]
+fn a_teammate_that_rests_for_its_summary_still_reports() {
+    let (team, _) = team();
+    assert!(team.reports());
+    team.turn_ended(ID, Ok("ALPHA-ONE"));
+    assert!(team.reports(), "the notice waits");
+    team.take_mail().expect("the notice");
+    assert!(!team.reports());
+    assert!(team.type_to(ID, "TYPED".into()));
+    assert_eq!(team.next(ID), Next::Prompt("TYPED".into()));
+    team.rests(ID);
+    assert!(team.reports(), "it has its prompt");
+    team.works(ID);
+    assert!(team.reports());
+    team.turn_ended(ID, Ok("ALPHA-TWO"));
+    team.take_mail().expect("the notice");
+    assert!(!team.reports());
+}
+
 #[test]
 fn an_ended_turn_turns_idle_and_tells_the_lead_once() {
     let (team, _) = team();

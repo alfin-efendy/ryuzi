@@ -118,6 +118,8 @@ pub struct Consent {
     pub target: ModelRef,
     /// How many messages of history the target would receive with the next prompt.
     pub messages: usize,
+    /// Whether it would receive what earlier work of the Session still reports too.
+    pub reports: bool,
 }
 
 /// What an explicit selection did.
@@ -255,6 +257,11 @@ impl Session {
         !self.history.is_empty() || self.running.is_some()
     }
 
+    /// What waits to be told with the next prompt.
+    pub(crate) fn notes(&self) -> &[Message] {
+        &self.notes
+    }
+
     /// Whether the Session holds no content.
     pub fn is_empty(&self) -> bool {
         !self.has_content()
@@ -350,16 +357,23 @@ impl Session {
     /// Turn keeps its destination). Otherwise it waits for consent, which is asked only once no
     /// Turn is running.
     pub fn choose(&mut self, model: ModelRef) -> Choice {
-        self.choose_recipient(model, false)
+        self.choose_recipient(model, false, false)
     }
 
-    /// Leaving a Combo can change accounts even when both Models have the same Provider.
-    pub fn choose_recipient(&mut self, model: ModelRef, leaving_combo: bool) -> Choice {
+    /// Leaving a Combo can change accounts even when both Models have the same Provider. With
+    /// `reports`, earlier work of the Session has something to report yet, which goes where the
+    /// conversation goes: that counts as content also in an empty Session.
+    pub fn choose_recipient(
+        &mut self,
+        model: ModelRef,
+        leaving_combo: bool,
+        reports: bool,
+    ) -> Choice {
         let same_provider = self
             .active
             .as_ref()
             .is_some_and(|active| active.provider == model.provider);
-        if !self.has_content() || (same_provider && !leaving_combo) {
+        if !(self.has_content() || reports) || (same_provider && !leaving_combo) {
             self.pending = None;
             self.configured = None;
             self.active = Some(model.clone());
@@ -372,6 +386,7 @@ impl Session {
         Choice::Confirm(Consent {
             target: model,
             messages: self.history.len(),
+            reports,
         })
     }
 
@@ -383,6 +398,7 @@ impl Session {
         if revision != self.revision {
             return None;
         }
+        self.configured = None;
         self.active = Some(model.clone());
         self.protect_transfer();
         Some(model)
@@ -569,6 +585,7 @@ impl Session {
                 return Err(Consent {
                     target: active.clone(),
                     messages: history.len(),
+                    reports: false,
                 });
             }
         }

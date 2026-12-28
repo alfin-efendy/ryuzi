@@ -342,6 +342,8 @@ struct Member {
     /// The last message it sent another teammate in its running Turn, as its notice tells it.
     sent: Option<String>,
     idle_since: Instant,
+    /// It is shown idle, and has taken up the prompt of its next Turn ([`Team::rests`]).
+    rests: bool,
     cancel: Cancel,
 }
 
@@ -524,6 +526,7 @@ impl Team {
             typed: VecDeque::new(),
             sent: None,
             idle_since: now,
+            rests: false,
             cancel,
         });
     }
@@ -576,6 +579,7 @@ impl Team {
             typed: VecDeque::new(),
             sent: None,
             idle_since: now,
+            rests: false,
             cancel,
         });
         true
@@ -799,6 +803,7 @@ impl Team {
     pub(super) fn rests(&self, id: &str) {
         if let Some(member) = self.lock().member(id) {
             member.shown.idle = true;
+            member.rests = true;
         }
     }
 
@@ -806,6 +811,7 @@ impl Team {
     pub(super) fn works(&self, id: &str) {
         if let Some(member) = self.lock().member(id) {
             member.shown.idle = false;
+            member.rests = false;
             member.shown.turn_started = Instant::now();
         }
     }
@@ -874,6 +880,16 @@ impl Team {
     pub fn has_mail(&self) -> bool {
         let roster = self.lock();
         !roster.lead.is_empty() || !roster.due.is_empty() && !roster.members.is_empty()
+    }
+
+    /// Whether a teammate has something to tell the lead yet: it is at work, rests before a Turn
+    /// or has something to begin on, or mail waits for the lead.
+    pub(super) fn reports(&self) -> bool {
+        let at_work = |member: &Member| {
+            let idle = member.shown.idle && !member.rests;
+            !(idle && member.inbox.is_empty() && member.typed.is_empty())
+        };
+        self.has_mail() || self.lock().members.iter().any(at_work)
     }
 
     /// The prompt that carries what the lead can be told now, each message once and in the order

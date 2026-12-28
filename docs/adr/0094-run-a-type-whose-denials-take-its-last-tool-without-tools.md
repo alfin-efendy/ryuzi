@@ -26,6 +26,8 @@ This record amends ADR 0066 on when a sub-agent that would have no tool is refus
 
 The rule holds for the Agent tool, in the shell as in print mode, and for a workflow script's `agent()`.
 
+**Amended 2026-12-28 — a whole server in either list (the orchestrator's ruling under the owner's delegation).** A `tools` list now gives a server's tools (ADR 0066, the note of this date; `tests/fixtures/background/agent-mcp-servers-print.json`, `session-listed`, `session-listed-server` and `session-listed-star`), so the clause that a server-wide `mcp__` entry in `disallowedTools` does not count as taking a listed tool of that server no longer holds. `mcp__<server>`, `mcp__<server>__*` and the forms for every server answer for each entry that names that server or a tool of it, and a type whose list they empty runs without tools; a pattern over part of a server's tools answers for none, as in the comparator's source (chunk-4zpg8dzx.js, `WBt`; not recorded). An entry that names a server which gives no tool still refuses the launch when nothing else is left, and the refusal names it as such.
+
 ## Options not chosen
 
 Keeping the refusal for a type whose own `disallowedTools` take each of its tools: it is safer to read, but the comparator runs the agent, and a script or a conversation that expects its answer would get an error instead.

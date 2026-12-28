@@ -170,6 +170,8 @@ pub struct Options {
     /// What the server says of its tools when it is initialized.
     pub instructions: Option<String>,
     pub echo_description: Option<String>,
+    /// Says of every listed tool that it only reads: `annotations.readOnlyHint`.
+    pub read_only: bool,
     pub decision: Decision,
     /// (call number counted from 1, fault) pairs.
     pub faults: Vec<(u64, Fault)>,
@@ -195,6 +197,7 @@ impl Default for Options {
             echo_title: None,
             instructions: None,
             echo_description: None,
+            read_only: false,
             decision: Decision::Allow,
             faults: Vec::new(),
             hold: None,
@@ -302,6 +305,11 @@ impl Peer {
                 if self.options.declare_tasks {
                     for tool in &mut tools {
                         tool["execution"] = json!({"taskSupport": "optional"});
+                    }
+                }
+                if self.options.read_only {
+                    for tool in &mut tools {
+                        tool["annotations"] = json!({"readOnlyHint": true});
                     }
                 }
                 for tool in tools.iter_mut().filter(|tool| tool["name"] == "echo") {

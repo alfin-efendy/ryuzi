@@ -194,14 +194,19 @@ fn recorded(case: &Value, label: &str) -> Vec<(usize, String)> {
 
 /// The shell's screen with `count` turns of a Provider and the server `peer` in `mode`, over
 /// stdio but in mode `http`, the shell moving after 100 ms.
-struct Moving<'a> {
-    shell: Shell<'a>,
-    record: ToolRecord,
-    dir: Scratch,
+pub(super) struct Moving<'a> {
+    pub(super) shell: Shell<'a>,
+    pub(super) record: ToolRecord,
+    pub(super) dir: Scratch,
     _shutdown: mcp::Shutdown,
 }
 
-fn moving<'a>(boot: &'a mut Boot, name: &str, mode: &str, turns: Vec<Vec<Content>>) -> Moving<'a> {
+pub(super) fn moving<'a>(
+    boot: &'a mut Boot,
+    name: &str,
+    mode: &str,
+    turns: Vec<Vec<Content>>,
+) -> Moving<'a> {
     moving_after(100, boot, name, mode, turns)
 }
 
@@ -361,7 +366,7 @@ fn timeless(row: &str) -> String {
     format!("{label}N{rest}")
 }
 
-fn slow(id: &str, text: &str) -> Vec<Content> {
+pub(super) fn slow(id: &str, text: &str) -> Vec<Content> {
     call(id, "slow", text)
 }
 

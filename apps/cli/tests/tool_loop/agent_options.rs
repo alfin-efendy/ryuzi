@@ -914,6 +914,7 @@ fn with_servers(value: &Value, root: &Path) -> Value {
                 None => options.extend(["--instructions", &says]),
                 Some("slow") => options.extend(["--delay-list", "--instructions", &says]),
                 Some("silent") => {}
+                Some("readonly") => options.extend(["--read-only", "--instructions", &says]),
                 // An option the server does not know ends it at once.
                 Some("exit") => options.push("--exit"),
                 Some(mode) => panic!("no mode {mode}"),
@@ -1287,6 +1288,119 @@ fn a_sub_agent_without_a_list_has_the_sessions_servers() {
     }
 }
 
+/// An entry of a type's tools list that names a server's tool gives that tool, and the server's
+/// name or its star gives all of them, in the place of the entry and not deferred.
+#[test]
+fn a_tools_list_that_names_a_servers_tools_gives_them() {
+    for name in [
+        "session-listed",
+        "session-listed-server",
+        "session-listed-star",
+    ] {
+        assert_served(name, "reviewer");
+    }
+}
+
+/// session-main-listed: `--agent` narrows the main conversation alone. A sub-agent it starts has
+/// the Session's whole set, the servers' tools and Ryuzi's own.
+#[test]
+fn a_sub_agent_of_a_narrowed_main_conversation_has_the_sessions_tools() {
+    let run = assert_served("session-main-listed", "general-purpose");
+    assert_eq!(tools_of(&body(&run, 0)), ["Agent", "Read"]);
+    let offered = tools_of(&body(&run, 1));
+    for tool in ["Bash", "Edit", "Write"] {
+        assert!(offered.iter().any(|name| name == tool), "{offered:?}");
+    }
+}
+
+/// session-nested-disallowed: what a type's `disallowedTools` keeps from a sub-agent, one of
+/// Ryuzi's own tools or a server, the sub-agent it starts has again.
+#[test]
+fn an_inner_sub_agent_has_what_the_outer_ones_definition_disallows() {
+    let case = server_case("session-nested-disallowed");
+    let load = json!({"query": "select:WebFetch,mcp__probe__echo"});
+    let run = serve(
+        &case,
+        true,
+        &[
+            agent_call("toolu_main", "reviewer", false),
+            agent_call("toolu_inner", "inner", false),
+            call("toolu_load", "ToolSearch", load),
+            call("toolu_e", "mcp__probe__echo", json!({"text": "inner"})),
+            text_script("msg_inner", "INNER_DONE"),
+            text_script("msg_child", "CHILD_DONE"),
+            text_script("msg_done", "MAIN_DONE"),
+        ],
+    );
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    let inner = &case["inner"];
+    for (request, recorded) in [
+        (1, &case["sub-agent"]["first"]),
+        (2, &inner["first"]),
+        (4, &inner["last"]),
+    ] {
+        let offers = offers(&body(&run, request));
+        assert_eq!(offers, recorded_offer(recorded), "request {request}");
+    }
+    let answer = recorded_result(&inner["results"][1]);
+    assert_eq!(last_result(&body(&run, 4)), answer);
+    assert_received(&case, &run);
+}
+
+/// The person's deny rules and `--disallowedTools` are no definition's list: each holds for every
+/// sub-agent, whatever a definition left the conversation that starts it.
+#[test]
+fn the_persons_denials_hold_for_a_sub_agent_of_a_narrowed_conversation() {
+    let denied = ["Write", "mcp__probe__second"];
+    let listed = json!({"tools": ["Agent", "Read"]});
+    let disallowed = json!({"disallowedTools": ["Write", "WebFetch", "mcp__probe"]});
+    for (narrowed, nested) in [(&listed, false), (&disallowed, false), (&disallowed, true)] {
+        for by in ["nothing", "a deny rule", "--disallowedTools"] {
+            let what = format!("{narrowed} {nested} {by}");
+            let mut case = server_case("session-nested-disallowed");
+            let given = &mut case["given"];
+            let mut reviewer = narrowed.clone();
+            reviewer["description"] = json!("DESC_REVIEWER_PROMPT");
+            reviewer["prompt"] = json!("REVIEWER_PROMPT");
+            given["agents"]["reviewer"] = reviewer;
+            let mut argv = match nested {
+                true => vec![],
+                false => vec!["--agent", "reviewer"],
+            };
+            match by {
+                "a deny rule" => given["permissions"]["deny"] = json!(denied),
+                "--disallowedTools" => {
+                    argv.extend(["--disallowedTools", "Write,mcp__probe__second"])
+                }
+                _ => {}
+            }
+            given["argv"] = json!(argv);
+            let mut scripts = vec![agent_call("toolu_inner", "inner", false)];
+            if nested {
+                scripts.insert(0, agent_call("toolu_main", "reviewer", false));
+            }
+            let inner = scripts.len();
+            scripts.push(text_script("msg_inner", "INNER_DONE"));
+            if nested {
+                scripts.push(text_script("msg_child", "CHILD_DONE"));
+            }
+            scripts.push(text_script("msg_done", "MAIN_DONE"));
+            let run = serve(&case, true, &scripts);
+            assert_eq!(run.code(), Some(0), "{what}: {}", run.stderr());
+            let request = body(&run, inner);
+            let holds = by != "nothing";
+            let offered = tools_of(&request);
+            let has = |tool: &str| offered.iter().any(|name| name == tool);
+            assert_eq!((has("Write"), has("Edit")), (!holds, true), "{what}");
+            let servers = match holds {
+                true => json!(["mcp__probe__echo"]),
+                false => json!(["mcp__probe__echo", "mcp__probe__second"]),
+            };
+            assert_eq!(offers(&request)["deferred"], servers, "{what}");
+        }
+    }
+}
+
 /// Ticket 77 (session-loaded): a tool that the main conversation loaded with ToolSearch, a
 /// server's or one of Ryuzi's own, is deferred again for the sub-agent, which loads it itself.
 #[test]
@@ -1370,24 +1484,76 @@ fn the_sessions_rules_decide_a_call_to_a_definitions_server() {
     }
 }
 
-/// Ticket 77 (session-plan): plan mode refuses the main conversation's call of a server's tool with
-/// the words a sub-agent's gets (inline-plan).
+/// Plan mode refuses the main conversation's call of a server's tool with the words a sub-agent's
+/// gets (inline-plan), also where a rule allows the tool. One the server says only reads is judged
+/// by the rules as in the default mode: refused for want of a permission, or run by the rule.
 #[test]
 fn plan_mode_refuses_the_main_conversations_call_of_a_servers_tool_alike() {
-    let case = server_case("session-plan");
-    let load = json!({"query": "select:mcp__probe__echo"});
-    let scripts = [
-        call("toolu_load", "ToolSearch", load),
-        call("toolu_e", "mcp__probe__echo", json!({"text": "hello"})),
-        text_script("msg_done", "MAIN_DONE"),
-    ];
-    let run = serve(&case, true, &scripts);
-    assert_eq!(run.code(), Some(0), "{}", run.stderr());
-    let answered = body(&run, 2);
-    let recorded = &case["main"]["results"][1];
-    assert_eq!(last_result(&answered), recorded_result(recorded));
-    assert!(last_result_flag(&answered));
-    assert_received(&case, &run);
+    for name in [
+        "session-plan",
+        "session-plan-allowed",
+        "session-plan-readonly",
+        "session-plan-readonly-allowed",
+    ] {
+        let case = server_case(name);
+        let load = json!({"query": "select:mcp__probe__echo"});
+        let scripts = [
+            call("toolu_load", "ToolSearch", load),
+            call("toolu_e", "mcp__probe__echo", json!({"text": "hello"})),
+            text_script("msg_done", "MAIN_DONE"),
+        ];
+        let run = serve(&case, true, &scripts);
+        assert_eq!(run.code(), Some(0), "{name}: {}", run.stderr());
+        let answered = body(&run, 2);
+        let recorded = &case["main"]["results"][1];
+        assert_eq!(last_result(&answered), recorded_result(recorded), "{name}");
+        let refused = recorded["isError"] == true;
+        assert_eq!(last_result_flag(&answered), refused, "{name}");
+        assert_received(&case, &run);
+    }
+}
+
+/// What holds for the main conversation in plan mode (session-plan-allowed and
+/// session-plan-readonly-allowed) holds for a sub-agent, for a server of the Session as for its
+/// definition's own, and whether the Session plans or the definition alone does.
+#[test]
+fn plan_mode_refuses_a_sub_agents_call_of_a_servers_tool_that_a_rule_allows() {
+    let refusal = recorded_result(&server_case("inline-plan")["sub-agent"]["results"][0]);
+    for (name, marker) in [("session-all", "SESSION"), ("inline-call", "PROBE")] {
+        for (by_definition, reads) in [(false, false), (false, true), (true, false), (true, true)] {
+            let what = format!("{name} {by_definition} {reads}");
+            let mut case = server_case(name);
+            let given = &mut case["given"];
+            given["permissions"] = json!({"allow": ["mcp__probe__echo"]});
+            match by_definition {
+                true => given["agents"]["reviewer"]["permissionMode"] = json!("plan"),
+                false => given["argv"] = json!(["--permission-mode", "plan"]),
+            }
+            if reads {
+                let server = json!({"probe": format!("{{server {marker} readonly}}")});
+                match marker {
+                    "PROBE" => given["agents"]["reviewer"]["mcpServers"] = json!([server]),
+                    _ => given["mcpConfig"] = server,
+                }
+            }
+            let calls = recorded_calls(&case);
+            let ended = calls.len();
+            let mut scripts = vec![of_main(&agent_call("toolu_main", "reviewer", false))];
+            let child = calls.into_iter();
+            let child = child.chain([text_script("msg_child", "CHILD_DONE")]);
+            scripts.extend(child.map(|script| of_agent(CHILD_TASK, &script)));
+            scripts.push(of_main(&text_script("msg_done", "MAIN_DONE")));
+            let run = serve(&case, true, &scripts);
+            assert_eq!(run.code(), Some(0), "{what}: {}", run.stderr());
+            let answered = body(&run, ended + 1);
+            let expected = if reads { "echo: hello" } else { &refusal };
+            assert_eq!(last_result(&answered), expected, "{what}");
+            assert_eq!(last_result_flag(&answered), !reads, "{what}");
+            let received = received(&run, marker).unwrap().concat();
+            let calls = received.iter().filter(|method| *method == "tools/call");
+            assert_eq!(calls.count(), usize::from(reads), "{what}");
+        }
+    }
 }
 
 /// The processes of the server `marker` that still run.

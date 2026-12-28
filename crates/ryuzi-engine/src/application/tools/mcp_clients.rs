@@ -43,11 +43,17 @@ impl Client {
         Some(held.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
-    /// The names of the tools added since the start.
-    fn added(&self) -> Vec<String> {
+    /// Takes up what the calls that ended left: the tools their servers listed again.
+    pub(super) fn settle(&self) {
         let more = self.lock().map(|mut client| client.take_added());
         let mut added = self.added.lock().unwrap_or_else(PoisonError::into_inner);
         added.extend(more.unwrap_or_default());
+    }
+
+    /// The names of the tools added since the start.
+    fn added(&self) -> Vec<String> {
+        self.settle();
+        let added = self.added.lock().unwrap_or_else(PoisonError::into_inner);
         added.clone()
     }
 }

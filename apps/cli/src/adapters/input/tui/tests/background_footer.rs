@@ -1043,7 +1043,7 @@ fn monitor_call(id: &str) -> Content {
 }
 
 /// A shell that runs commands and Monitors unasked.
-fn monitoring<'a>(boot: &'a mut Boot, provider: Recording) -> (Shell<'a>, ToolRecord) {
+pub(super) fn monitoring<'a>(boot: &'a mut Boot, provider: Recording) -> (Shell<'a>, ToolRecord) {
     let launch = permission::Launch {
         allow: ["Bash", "Monitor"].map(|r| Rule::parse(r).unwrap()).into(),
         ..permission::Launch::default()

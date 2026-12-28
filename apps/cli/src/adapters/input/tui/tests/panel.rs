@@ -516,7 +516,7 @@ pub(super) fn rewind_shell<'a>(
     rewind_turns(boot, scratch, count, vec![])
 }
 
-fn rewind_turns<'a>(
+pub(super) fn rewind_turns<'a>(
     boot: &'a mut Boot,
     scratch: &Scratch,
     count: usize,

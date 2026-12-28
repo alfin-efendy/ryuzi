@@ -986,6 +986,11 @@ pub(super) fn switch_rows(panel: &Switch, width: usize, options: &mut Options) -
                 "No, do not send",
             )
         }
+        SwitchReason::Combo { .. } => (
+            "Switch model?".to_owned(),
+            format!("Yes, switch to {}", panel.selector),
+            "No, go back",
+        ),
         _ => (
             "Switch model?".to_owned(),
             format!("Yes, switch to {}", target.id),
@@ -1008,7 +1013,37 @@ pub(super) fn switch_rows(panel: &Switch, width: usize, options: &mut Options) -
             vec!["Your next response will be slower and use more tokens".to_owned()],
             format!("This conversation is cached for the current model. Switching to {} means the full history gets re-read.", target.id),
         ),
-        SwitchReason::Transfer { name, messages } => (
+        SwitchReason::Transfer { name, messages: 0, .. } => (
+            wrap::words(&format!("{name} gets what earlier work still reports"), room),
+            format!(
+                "Work from before still runs or is scheduled, or something of it waits to be \
+                 told. On {} that goes to {name}, perhaps before your next prompt, and a workflow \
+                 that goes on starts its next agents there, with what the ones before them found.",
+                target.id
+            ),
+        ),
+        SwitchReason::Transfer { name, messages, reports: true } => (
+            wrap::words(&format!("{name} receives this conversation, and what earlier work still reports"), room),
+            format!(
+                "Switching to {} on {name} sends it the {messages} messages of this conversation \
+                 with your next prompt, or before that with what work that still runs or is \
+                 scheduled reports. A workflow that goes on starts its next agents there, with \
+                 what the ones before them found.",
+                target.id
+            ),
+        ),
+        SwitchReason::Combo { names, .. } => (
+            wrap::words(&format!("{} can get what earlier work still reports", names.join(", ")), room),
+            format!(
+                "Work from before still runs or is scheduled, or something of it waits to be \
+                 told. On {} that can go to {}, perhaps before your next prompt, and a workflow \
+                 that goes on can start its next agents there, with what the ones before them \
+                 found.",
+                panel.selector,
+                names.join(", ")
+            ),
+        ),
+        SwitchReason::Transfer { name, messages, .. } => (
             vec![format!("{name} receives this conversation with your next prompt")],
             format!("Switching to {} on {name} sends it the {messages} messages of this conversation with your next \
                 prompt. Nothing is sent until then.", target.id),

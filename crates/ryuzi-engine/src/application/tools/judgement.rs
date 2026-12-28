@@ -12,11 +12,18 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 /// the comparator's next request carries it after the tool_result
 /// (fixtures/authorization/bash-repeat-approval-120x40.json, the path case).
 pub fn directories_added(dirs: &[PathBuf]) -> String {
-    let mut text = "# Environment update\n - Additional working directories added:".to_owned();
+    let mut text = DIRECTORIES_ADDED.to_owned();
     for dir in dirs {
         text.push_str(&format!("\n  - {}", dir.display()));
     }
     text
+}
+
+const DIRECTORIES_ADDED: &str = "# Environment update\n - Additional working directories added:";
+
+/// Whether `message` is a [`directories_added`].
+pub(in crate::application) fn tells_of_directories(message: &Message) -> bool {
+    matches!(message, Message::System(text) if text.starts_with(DIRECTORIES_ADDED))
 }
 
 /// The folder a `/add-dir` path names, and what stops it being added.
@@ -310,6 +317,13 @@ impl Judgement {
             .iter()
             .find(|tool| tool.spec.name == name)
             .map(|tool| tool.server)
+    }
+
+    /// The name of the server that has the tool `name`.
+    pub(super) fn server_of(&self, name: &str) -> Option<&'static str> {
+        self.mcp_server(name).map(|server| match server {
+            McpServer::Unique(owner) | McpServer::Ambiguous(owner) => owner,
+        })
     }
 
     pub(super) fn enabled_mcp<'a>(&'a self, model: &'a str) -> impl Iterator<Item = ToolSpec> + 'a {

@@ -18,6 +18,7 @@ pub use effects::{
 #[cfg(any(test, feature = "testing"))]
 pub use effects::{FilePause, ToolStep};
 mod judgement;
+pub(in crate::application) use judgement::tells_of_directories;
 use judgement::Reads;
 pub use judgement::{directories_added, folder, judged, Folder, Judgement, SharedJudgement};
 pub mod left_behind;
@@ -1824,6 +1825,7 @@ mod tests {
                 name: "echo".into(),
                 description: None,
                 input_schema: serde_json::json!({"type":"object"}),
+                read_only: false,
             }],
         }));
         let counter = chat.submit("Go.").unwrap().result_counter();
@@ -1887,6 +1889,7 @@ mod tests {
                 name: "echo".into(),
                 description: None,
                 input_schema: json!({"type":"object"}),
+                read_only: false,
             }],
         });
         let mut memory = Memory::default();
@@ -2021,6 +2024,7 @@ mod tests {
                 title: None,
                 description: None,
                 input_schema: serde_json::json!({"type":"object"}),
+                read_only: false,
             }],
         };
         let mut memory = Memory::default();
@@ -2085,6 +2089,7 @@ mod tests {
                     name: "late".into(),
                     description: Some("Added later.".into()),
                     input_schema: serde_json::json!({"type":"object"}),
+                    read_only: false,
                 });
                 self.added.push("mcp__peer__late".into());
             }
@@ -2115,6 +2120,7 @@ mod tests {
                     name: "echo".into(),
                     description: None,
                     input_schema: serde_json::json!({"type":"object"}),
+                    read_only: false,
                 }],
             },
             added: Vec::new(),
@@ -2232,6 +2238,7 @@ mod tests {
                     name: "echo".into(),
                     description: None,
                     input_schema: serde_json::json!({"type":"object"}),
+                    read_only: false,
                 }],
             },
             added: Vec::new(),

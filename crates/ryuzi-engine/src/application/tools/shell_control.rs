@@ -337,6 +337,24 @@ impl<E: Effects> Actions<E> {
             || (self.agents.observing.as_ref()).is_some_and(|observing| observing.has_main_report())
     }
 
+    /// Whether what works for the conversation is still at work, or left something the conversation
+    /// is still to be told: an agent, a workflow, a background command, a monitor, a call of a tool
+    /// server, or a job of the Session that is still to run. What each of them tells holds words or
+    /// output of the conversation it began in, and goes where the conversation goes (ADR 0100).
+    pub fn awaits_reports(&mut self) -> bool {
+        self.take_arrivals();
+        let agents = &self.agents;
+        let runs = |agent: &messaging::Listed| agent.status == messaging::Status::Running;
+        self.works()
+            || !self.mcp_tasks.is_empty()
+            || self.awaits_agent_turn()
+            || self.holds_session_job()
+            || !(agents.queued.is_empty() && agents.resumed.is_empty())
+            || agents.known.sub_agents().iter().any(runs)
+            || agents.team.reports()
+            || (agents.observing.as_ref()).is_some_and(|observing| observing.watches_main())
+    }
+
     /// Whether a workflow runs, or ended with the Turn its notification starts still to run: a
     /// Turn that ends meanwhile holds its result until that Turn's, as a sub-agent still running
     /// does (workflow-inline-print.json, wf-quick and wf-args: the first result comes after the

@@ -82,6 +82,7 @@ use crate::application::chat::{
     replacement, AutomaticSummary, BareLogout, Chat, Credential, Delta, LoginError, LogoutError,
     Outgoing, PromptCompaction, Source, TitleRequests, TitleRoute, USER_INTERRUPT,
 };
+use crate::application::combo::Combo;
 use crate::application::driver::{
     self, Handoff, Interrupted, PromptFailure, ReplyUsage, SharedRecorder, TurnLog,
 };
@@ -1162,9 +1163,17 @@ enum Panel {
 
 enum SwitchReason {
     Cache,
+    /// With `reports`, earlier work has something to report yet, which goes there too.
     Transfer {
         name: String,
         messages: usize,
+        reports: bool,
+    },
+    /// A Combo with targets on the Providers `names`, which get what earlier work of the emptied
+    /// conversation still reports (ADR 0100): the yes selects the `route` as it was asked about.
+    Combo {
+        names: Vec<String>,
+        route: Box<(Combo, Vec<Credential>)>,
     },
     /// Sub-agents are to go to another Provider than the conversation's (ADR 0100).
     SubAgents(Release),
@@ -1634,6 +1643,7 @@ impl Conversation {
         }
         let id = key.account_id.clone();
         let account = codex_account(&key).map(str::to_owned);
+        self.expect_reports();
         let login = if environment {
             self.chat.select_environment(p)
         } else {
@@ -3614,6 +3624,28 @@ mod tests {
         );
     }
 
+    /// What the next prompt tells of a wake-up whose time passed holds what the loop was to do.
+    #[test]
+    fn a_passed_wake_up_goes_to_another_provider_by_a_yes_alone() {
+        use crate::adapters::output::recording::Recording;
+        let store = Memory::default()
+            .with("anthropic", Credential::api_key("a"))
+            .with("openai", Credential::api_key("b"));
+        let first = Recording::new("anthropic", "Anthropic", &["one"], Some("one")).shared();
+        let second = Recording::new("openai", "OpenAI", &["far"], None).shared();
+        let mut chat = Chat::new(vec![first, second], Box::new(store));
+        chat.login("anthropic").unwrap();
+        chat.login("openai").unwrap();
+        let mut view = Conversation::new(chat, None, Box::new(|_| Ok(())));
+        let mut transcript = Vec::new();
+        for waits in [true, false] {
+            view.job_reports.passed = waits.then(|| "The loop was to go on.".into());
+            view.model("openai::far", "/model openai::far".into(), &mut transcript);
+            assert_eq!(matches!(view.panel, Some(Panel::Switch(_))), waits);
+            view.refuse(&mut transcript);
+        }
+    }
+
     fn open_usage(view: &mut Conversation, now: Instant, plans: Vec<PlanUsage>) {
         let snapshot = view.status_snapshot(std::path::Path::new("."), "", None, now);
         view.open_status(snapshot, Tab::Usage, plans, false);
@@ -4228,6 +4260,7 @@ mod tests {
                     title: (end == "GHI789").then(|| "Friendly".into()),
                     description: Some("d".repeat(400)),
                     input_schema: Default::default(),
+                    read_only: false,
                 })
                 .into(),
         };
@@ -4304,6 +4337,7 @@ mod tests {
                 title: Some("Friendly".into()),
                 description: None,
                 input_schema: Default::default(),
+                read_only: false,
             }],
         };
         let name = server.full_name(&server.tools[0]);

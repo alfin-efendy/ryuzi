@@ -320,7 +320,11 @@ impl Policy {
                 })
             }
             Call::WebFetch(host) => self.decide_web_fetch(host),
-            Call::Mcp { name, server } => {
+            Call::Mcp {
+                name,
+                server,
+                read_only,
+            } => {
                 let covered = |kind| {
                     self.rules(kind)
                         .iter()
@@ -332,16 +336,19 @@ impl Policy {
                 if covered(Kind::Deny).is_some() {
                     return Decision::Deny(Denial::ServerRule);
                 }
-                if covered(Kind::Ask).is_none() {
-                    if let Some((_, source)) = covered(Kind::Allow) {
-                        return Decision::Allow(Grant::Rule(*source));
-                    }
-                    if self.mode == Mode::BypassPermissions {
-                        return Decision::Allow(Grant::Mode);
-                    }
-                    Decision::Ask(Ask::Mcp)
-                } else {
+                if covered(Kind::Ask).is_some() {
                     Decision::Ask(Ask::Rule)
+                } else if shell_mode == Mode::Plan && !read_only {
+                    // Ahead of the allow rules: plan mode is to change nothing, and only the
+                    // person's yes runs a tool that may (session-plan-allowed there; the order is
+                    // read from chunk-apeq4vjx.js, `BVt`).
+                    Decision::Ask(Ask::Mcp)
+                } else if let Some((_, source)) = covered(Kind::Allow) {
+                    Decision::Allow(Grant::Rule(*source))
+                } else if self.mode == Mode::BypassPermissions {
+                    Decision::Allow(Grant::Mode)
+                } else {
+                    Decision::Ask(Ask::Mcp)
                 }
             }
             Call::ToolSearch => {
@@ -4811,6 +4818,7 @@ mod tests {
         Call::Mcp {
             name,
             server: McpServer::Unique(server),
+            read_only: false,
         }
     }
 
@@ -4848,6 +4856,65 @@ mod tests {
             mcp(&rules, Mode::Default, name, "peer"),
             Decision::Ask(Ask::Mcp)
         );
+    }
+
+    /// Plan mode asks for a tool before an allow rule is looked at, unless its server says that it
+    /// only reads (fixtures/background/agent-mcp-servers-print.json, the session-plan cases). The
+    /// shell plans with its policy in the default mode. Outside plan mode the hint changes nothing,
+    /// and nowhere does it lift a deny or an ask rule.
+    #[test]
+    fn plan_mode_asks_for_a_servers_tool_before_an_allow_rule() {
+        let name = "mcp__peer__echo";
+        let modes = [
+            (Mode::Plan, Mode::Plan),
+            (Mode::Default, Mode::Plan),
+            (Mode::Default, Mode::Default),
+            (Mode::BypassPermissions, Mode::BypassPermissions),
+            (Mode::DontAsk, Mode::DontAsk),
+        ];
+        for (mode, shell_mode) in modes {
+            for read_only in [false, true] {
+                let decide = |rules: &[(Kind, &str)]| {
+                    let mut policy = Policy {
+                        mode,
+                        ..Policy::default()
+                    };
+                    for (kind, text) in rules {
+                        policy.add(*kind, rule(text), Source::User);
+                    }
+                    let call = Call::Mcp {
+                        name,
+                        server: McpServer::Unique("peer"),
+                        read_only,
+                    };
+                    let path = |path: &Path, _| Some(path.to_owned());
+                    policy.decide_with_paths(call, &places(), shell_mode, path)
+                };
+                let what = format!("{mode:?} {shell_mode:?} {read_only}");
+                let held = shell_mode == Mode::Plan && !read_only;
+                let unruled = match mode {
+                    Mode::BypassPermissions => Decision::Allow(Grant::Mode),
+                    Mode::DontAsk => Decision::Deny(Denial::DontAsk),
+                    _ => Decision::Ask(Ask::Mcp),
+                };
+                assert_eq!(decide(&[]), unruled, "{what}");
+                for allowed in [name, "mcp__peer", "mcp__peer__*"] {
+                    let expected = match held {
+                        true => Decision::Ask(Ask::Mcp),
+                        false => Decision::Allow(Grant::Rule(Source::User)),
+                    };
+                    assert_eq!(decide(&[(Kind::Allow, allowed)]), expected, "{what}");
+                    let denied = decide(&[(Kind::Allow, allowed), (Kind::Deny, name)]);
+                    assert_eq!(denied, Decision::Deny(Denial::ServerRule), "{what}");
+                    let asked = decide(&[(Kind::Allow, allowed), (Kind::Ask, name)]);
+                    let expected = match mode {
+                        Mode::DontAsk => Decision::Deny(Denial::DontAsk),
+                        _ => Decision::Ask(Ask::Rule),
+                    };
+                    assert_eq!(asked, expected, "{what}");
+                }
+            }
+        }
     }
 
     #[test]

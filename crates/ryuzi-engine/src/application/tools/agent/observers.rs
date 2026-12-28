@@ -127,6 +127,17 @@ impl Observing {
         (self.hub().reports.iter()).any(|report| report.target.is_none())
     }
 
+    /// Whether an observer whose reports go to the main conversation is at work. One that /clear
+    /// retired reports nothing ([`Observing::retire`]).
+    pub(in super::super) fn watches_main(&self) -> bool {
+        let observers = self.hub().observers.clone();
+        let mut own = observers.iter().filter(|one| one.target.is_none());
+        own.any(|observer| {
+            let state = lock(&observer.state);
+            state.delivering && !state.stopped
+        })
+    }
+
     /// Stops every observer: nothing more is sent to it, and what it is doing ends. Those that
     /// had a delivery running, each with when it was set up and its description.
     pub(in super::super) fn stop(&self) -> Vec<(Instant, String)> {
