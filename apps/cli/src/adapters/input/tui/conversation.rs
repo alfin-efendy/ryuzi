@@ -67,6 +67,7 @@ use super::theme::{read_customs, Colours, Picker as ThemePicker, Theme};
 use super::tool_hooks::{self, ToolHooks};
 use super::view::{self, Entry, Laid};
 use super::wrap;
+use super::yes_no::{self, Press};
 use crate::adapters::input::{accounts, combos, debug, failure, selection};
 use crate::adapters::output::assembly::Disk;
 use crate::adapters::output::catalog::{codex_account, go::Model as GoModel, Effort};
@@ -87,6 +88,7 @@ use crate::application::hooks::Hook;
 use crate::application::policy::{Editor, Files, NotSaved};
 use crate::application::retry::{Interrupt, Retrying};
 use crate::application::session::{MessageDetail, Recorder};
+use crate::application::tools::workflow::unfinished;
 use crate::application::tools::{
     self, bash, messaging, Actions, Answer, Cancel, Effects, Offer, Question, Report, INTERRUPTED,
     REJECTED,
@@ -119,7 +121,7 @@ pub(super) use replay::previewed;
 use replay::{last_compaction, transcript, Changes, Of, Source as Replayed};
 use running::{
     leave, resend_may_cure, single_bash, tool_marker, worked_row, Active, Call, CallContext,
-    McpTool, McpTools, Phase, Progress, Running, Stop, Wait, STILL_RUNNING,
+    McpTool, McpTools, Phase, Progress, Running, Stop, Wait, MONITOR_RUNNING, STILL_RUNNING,
 };
 pub(super) use running::{INTERRUPTION, MOVE_CHORD_HINT, MOVE_HINT};
 use usage::{plan_rows, read_plan, CreditPicker, PlanReply, PlanUsage, SessionUsage};
@@ -249,6 +251,8 @@ pub struct Conversation {
     /// What the shell that handed this Session over sent along and is not used up.
     pub(super) carried: Option<Carried>,
     pub(super) session_name: Option<String>,
+    /// The agent the conversation runs as, `--agent`'s or the `agent` setting's.
+    agent: Option<String>,
     /// The colour /color set for the composer's rules, none for the theme's own.
     pub(super) session_color: Option<String>,
     pub(super) session_title: Option<String>,
@@ -1818,6 +1822,7 @@ impl Conversation {
             places: None,
             journal: None,
             session_name: None,
+            agent: None,
             session_color: None,
             session_title: None,
             generate_titles: false,
@@ -2048,7 +2053,10 @@ impl Conversation {
             self.flat,
             self.classic,
         );
-        let (rows, _) = transcript(records, &mut points);
+        let (mut rows, _) = transcript(records, &mut points);
+        // The Model is told with the next prompt; the row stands at once.
+        let notice = unfinished::owed(&reopened.repairs);
+        rows.extend(notice.into_iter().flat_map(background::told_rows));
         resolve_points(&mut points, reopened, &recorder);
         let checkpoints = recorder.checkpoints();
         let prompts = checkpoints.len();
@@ -2288,6 +2296,8 @@ impl Conversation {
             shared.set_task_tools(self.chat.model_id(), |key| std::env::var(key).ok());
             shared.set_plan_profile(crate::adapters::output::profile::data_dir());
             self.places = Some(shared.places());
+            let agent = shared.agents.main_name();
+            self.agent = agent.map(|name| super::printable::line(name.to_owned()));
             let launch = shared.mode();
             shared.set_shell_mode(launch);
             // Whether a one-shot job was missed is decided as the shell opens, not once its first
@@ -2636,9 +2646,7 @@ impl Conversation {
     }
 
     /// Whether the open panel answers with a numbered choice: a permission prompt, whose lines
-    /// above its question the screen-reader mode quotes, or the plan and exit dialogs. The
-    /// fullscreen offer is no such panel: the reference reads it as a y/n question
-    /// (chunk-yvcsrpsf.js `U4i`), which Ryuzi lacks.
+    /// above its question the screen-reader mode quotes, or the plan and exit dialogs.
     pub fn numbered_panel(&self) -> Option<bool> {
         match &self.panel {
             Some(Panel::Permission(prompt)) if prompt.call.name != tools::plan::ENTER.name => {
@@ -2646,6 +2654,49 @@ impl Conversation {
             }
             Some(Panel::Plan(_) | Panel::BackgroundExit(_) | Panel::WorktreeExit(_)) => Some(false),
             _ => None,
+        }
+    }
+
+    /// The question of two answers that the open panel asks, which the screen-reader mode reads as
+    /// `y.` and `n.` (fixtures/terminal/screen-reader-yes-no-120x40.json). Ryuzi's own transfer
+    /// consent, which the model switch draws too, stays a numbered prompt.
+    pub fn yes_no(&self) -> Option<yes_no::Question> {
+        use yes_no::{Question, TRUST_WINDOW, WINDOW};
+        let question = |yes, window| Question {
+            yes,
+            window,
+            permission: false,
+        };
+        // The question that trusts a directory puts its No first.
+        let trust = Question {
+            permission: true,
+            ..question(1, TRUST_WINDOW)
+        };
+        Some(match self.panel.as_ref()? {
+            Panel::Switch(Switch {
+                reason: SwitchReason::Cache,
+                ..
+            }) => question(0, WINDOW),
+            // It opened with the launch, so its time is over once the startup quiet ends.
+            Panel::Offer(_) => question(0, Duration::ZERO),
+            Panel::AddDir { dialog, .. } if dialog.trusting() => trust,
+            Panel::Permissions { panel, .. } if panel.trusting() => trust,
+            Panel::Permissions { panel, .. } if panel.confirming() => question(0, WINDOW),
+            _ => return None,
+        })
+    }
+
+    /// Gives the option that says yes to [`Self::yes_no`] the focus: Enter is to choose it.
+    pub fn focus_on_yes(&mut self) {
+        let Some(yes_no::Question { yes, .. }) = self.yes_no() else {
+            return;
+        };
+        match &mut self.panel {
+            Some(Panel::Switch(switch)) => switch.focus = yes,
+            Some(Panel::Offer(offer)) => offer.focus_on(yes),
+            Some(Panel::AddDir { dialog, .. }) => dialog.focus_on(yes),
+            Some(Panel::Permissions { panel, .. }) => panel.focus_on(yes),
+            _ => {}
         }
     }
 
@@ -2742,13 +2793,15 @@ impl Conversation {
         live
     }
 
-    /// The flat lines of an open question in the screen-reader mode and the caret's column on
-    /// the last; the dialog then takes its keys as the mode reads them.
-    pub fn reader_question(&self) -> Option<(Vec<String>, usize)> {
+    /// The flat lines of an open question in the screen-reader mode and the caret's line and
+    /// column among them; the dialog then takes its keys as the mode reads them.
+    pub fn reader_question(&self) -> Option<(Vec<String>, (usize, usize))> {
         match &self.panel {
             Some(Panel::Collect(dialog)) => {
                 dialog.reader.set(true);
-                Some(dialog.reader_lines())
+                let (lines, column) = dialog.reader_lines();
+                let last = lines.len() - 1;
+                Some((lines, (last, column)))
             }
             _ => None,
         }
@@ -2896,7 +2949,7 @@ impl Conversation {
             Some(Panel::Rewind(picker)) => picker.drawn = true,
             Some(Panel::Permission(prompt)) => prompt.drawn = true,
             Some(Panel::PeerReview(review)) => review.drawn = true,
-            Some(Panel::Collect(dialog)) => dialog.drawn = true,
+            Some(Panel::Collect(dialog)) => dialog.drawn_at(now),
             Some(Panel::Plan(dialog)) => {
                 dialog.first_frame.get_or_insert(frame);
                 dialog.covered = false;
@@ -2905,6 +2958,7 @@ impl Conversation {
             Some(Panel::Status { first_frame, .. }) => {
                 first_frame.get_or_insert(frame);
             }
+            Some(Panel::Switch(switch)) => switch.drawn = PromptFrame::Visible,
             _ => {}
         }
     }

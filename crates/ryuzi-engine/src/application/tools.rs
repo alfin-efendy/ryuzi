@@ -22,6 +22,7 @@ use judgement::Reads;
 pub use judgement::{directories_added, folder, judged, Folder, Judgement, SharedJudgement};
 pub mod left_behind;
 pub mod mcp;
+pub mod mcp_clients;
 pub mod mcp_result;
 pub mod mcp_task;
 pub mod messaging;
@@ -109,7 +110,8 @@ pub struct Actions<E: Effects> {
     /// The calls to tool servers that print mode moved to the background, and the delay after
     /// which it moves one. Fields drop in order: those calls end before their servers.
     mcp_tasks: mcp_task::McpTasks,
-    mcp: Option<Box<dyn mcp::Mcp>>,
+    /// The tool servers this conversation can call.
+    mcp: mcp_clients::Clients,
     /// How large a tool server's result may be.
     result_limits: mcp_result::Limits,
     /// What counts a tool server's result: the driver sets it to the account of each reply.
@@ -155,8 +157,9 @@ pub struct Actions<E: Effects> {
     /// them at the call (print mode), with what it starts them with: it takes them from the
     /// queue ([`Actions::next_agent`]).
     starter: Option<(StartAgents<E>, Box<dyn std::any::Any + Send>)>,
-    /// Likewise for the teammates, which the shell starts at their calls.
-    mate_starter: Option<(StartAgents<E>, Box<dyn std::any::Any + Send>)>,
+    /// Likewise for the teammates, which the shell starts at their calls. The Actions of each
+    /// sub-agent and teammate share it, for a message of theirs starts a teammate again.
+    mate_starter: Option<(StartAgents<E>, SharedStart)>,
     /// The ends of background sub-agents that ended on their own threads, for these Actions to
     /// take up between their own steps ([`Actions::take_up_ends`]), in the order they came.
     arrivals: (Sender<Arrived>, Receiver<Arrived>),
@@ -189,6 +192,9 @@ pub struct Actions<E: Effects> {
 /// Starts the background sub-agents queued in the Actions it is given, with what it was set with
 /// ([`Actions::start_agents_with`]).
 pub type StartAgents<E> = fn(&mut Actions<E>, &mut (dyn std::any::Any + Send));
+
+/// What teammates are started with ([`Actions::start_teammates_with`]).
+type SharedStart = Arc<Mutex<Box<dyn std::any::Any + Send>>>;
 
 /// A background sub-agent's end as it reaches the main conversation's Actions from its own
 /// thread: its ID, its notification unless it was stopped, and what follows once the Actions
@@ -3601,7 +3607,7 @@ mod tests {
         no_shell: bool,
         no_output: bool,
         code: i32,
-        release: Option<std::rc::Rc<std::cell::Cell<bool>>>,
+        pub(super) release: Option<std::rc::Rc<std::cell::Cell<bool>>>,
         shell_home: Option<String>,
         shell_result: Option<ShellRun>,
         /// Whether no command's output can be saved, and the files of long outputs that went.

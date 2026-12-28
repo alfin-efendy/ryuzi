@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/78
 type: story
 title: "Offer the fork type and worktree isolation in the shell"
-status: ready-for-agent
+status: done
 blocked_by: [07, 26]
 covers: [R11, R12, R61]
 areas: [agent-shell-offer]

@@ -25,18 +25,24 @@ impl Conversation {
     fn work(&self) -> Option<(Vec<tools::RunningShell>, Vec<McpRow>)> {
         let (actions, _) = self.actions.as_ref()?;
         let actions = actions.try_lock().ok()?;
-        // two-shells-120x40.json opens A from the second row after starting A then B, and
         // bg-mcp-task-tty-120x40.json (two) lists the later call above.
         Some((
-            actions.shells().rev().cloned().collect(),
+            self.commands(),
             actions.mcp_rows().into_iter().rev().collect(),
         ))
     }
 
-    /// [`Self::work`], or while a Turn holds the Actions what the footer last saw.
+    /// The background commands that run, newest first: two-shells-120x40.json opens A from the
+    /// second row after starting A then B.
+    fn commands(&self) -> Vec<tools::RunningShell> {
+        self.board.commands().into_iter().rev().collect()
+    }
+
+    /// [`Self::work`], or while a Turn holds the Actions with the moved MCP calls the footer last
+    /// saw.
     fn work_or_last(&self) -> (Vec<tools::RunningShell>, Vec<McpRow>) {
         self.work()
-            .unwrap_or_else(|| (self.footer_shells.clone(), self.footer_mcp.clone()))
+            .unwrap_or_else(|| (self.commands(), self.footer_mcp.clone()))
     }
 
     pub(super) fn snapshot_shells(&mut self) {
@@ -271,7 +277,8 @@ impl Conversation {
         empty: bool,
         now: Instant,
     ) -> bool {
-        let focused = std::mem::take(&mut self.shell_focus);
+        // The count leaves the footer with the last task, and the selection with it.
+        let focused = std::mem::take(&mut self.shell_focus) && self.footer_counts().total() > 0;
         if self.modal() || !empty {
             self.workflows.unselect();
         }
@@ -291,8 +298,7 @@ impl Conversation {
         }
         match input {
             Input::Key(Key::Down) => {
-                let (shells, calls) = self.footer_counts();
-                self.shell_focus = shells + calls > 0;
+                self.shell_focus = self.footer_counts().total() > 0;
                 self.shell_focus
             }
             Input::Key(Key::Enter) if focused => {
@@ -332,8 +338,7 @@ impl Conversation {
     /// `footer:up`; not recorded).
     fn workflow_input(&mut self, input: &Input, counted: bool) -> bool {
         let selected = self.workflows.selected();
-        let (shells, calls) = self.footer_counts();
-        let count = shells + calls > 0;
+        let count = self.footer_counts().total() > 0;
         match input {
             Input::Key(Key::Down) if selected.is_some() || counted || !count => {
                 self.workflows.select_next()
@@ -492,8 +497,9 @@ pub(super) fn stopped(
 }
 
 /// What the footer counts changed, `left` being its commands: its focus goes, and the
-/// completion rows lose their tail, one of commands alone once none is left, and one that counts
-/// a moved call once any task `ended` (bg-mcp-task-tty-120x40.json, two).
+/// completion rows lose their tail, that of one command once none is left, and one that counts
+/// a moved call, or several tasks with a Monitor among them, once any task `ended`
+/// (bg-mcp-task-tty-120x40.json, two).
 fn shells_left(
     left: &[tools::RunningShell],
     focus: &mut bool,
@@ -508,8 +514,10 @@ fn shells_left(
         if !row.starts_with("✻ Worked for ") {
             continue;
         }
-        if left.is_empty() && row.ends_with(STILL_RUNNING) {
-            row.truncate(row.len() - STILL_RUNNING.len());
+        for alone in [STILL_RUNNING, MONITOR_RUNNING] {
+            if left.is_empty() && row.ends_with(alone) {
+                row.truncate(row.len() - alone.len());
+            }
         }
         if let Some(at) = moved_tail(row).filter(|_| ended) {
             row.truncate(at);
@@ -517,14 +525,21 @@ fn shells_left(
     }
 }
 
-/// Where the tail of the completion row `row` that counts a moved call starts.
+/// Where the tail of the completion row `row` that counts a moved call, or several tasks with a
+/// Monitor among them, starts.
 fn moved_tail(row: &str) -> Option<usize> {
     let counted = row.strip_suffix(" still running")?;
     let at = counted.rfind(" · ")?;
-    [" MCP task", " MCP tasks", " background tasks"]
-        .iter()
-        .any(|kind| counted[at..].ends_with(kind))
-        .then_some(at)
+    [
+        " MCP task",
+        " MCP tasks",
+        " background tasks",
+        " monitors",
+        ", 1 monitor",
+    ]
+    .iter()
+    .any(|kind| counted[at..].ends_with(kind))
+    .then_some(at)
 }
 
 /// The row of what the notification `prompt` tells, when it comes and in a reopened Session
@@ -572,21 +587,31 @@ pub(super) fn told_row(prompt: &str) -> Option<Entry> {
     }))
 }
 
+/// The rows of what the blocks of `message` tell.
+pub(super) fn told_rows(message: &Message) -> Vec<Entry> {
+    let Message::UserBlocks(blocks) = message else {
+        return Vec::new();
+    };
+    let text = |block: &Content| match block {
+        Content::Text(text) => told_row(text),
+        _ => None,
+    };
+    blocks.iter().filter_map(text).collect()
+}
+
 /// The row of a call the person stopped, as the transcript shows it: its server named the tool,
 /// so a control character stays visible.
 fn stop_row(row: &str) -> Entry {
     Entry::Wrapped(format!("● {}", web_permission_text(row, false)))
 }
 
-/// The tail of a completion row while `shells` commands and `calls` moved MCP calls run. Commands
-/// alone are counted only when there is one.
-pub(super) fn still_running(shells: usize, calls: usize) -> Option<String> {
-    match calls {
-        0 => (shells == 1).then(|| STILL_RUNNING.to_owned()),
-        _ => {
-            background_panel::counted(shells, calls).map(|what| format!(" · {what} still running"))
-        }
+/// The tail of a completion row while the tasks of `count` run. Shells alone are counted only
+/// when there is one.
+pub(super) fn still_running(count: background_panel::Count) -> Option<String> {
+    if count.shells > 1 && count.shells == count.total() {
+        return None;
     }
+    count.said().map(|what| format!(" · {what} still running"))
 }
 
 impl Agents {
@@ -1687,11 +1712,27 @@ impl Conversation {
         let preferences = self.preferences.clone();
         let root = self.places.as_ref().and_then(Places::root);
         let root = root.map(Path::to_owned);
-        // No journal holds a teammate's conversation, so nothing else is kept of it.
+        // No journal holds a teammate's conversation, so nothing else is kept of it. One that a
+        // message starts again goes on in the view it had (fixtures/background/
+        // team-lifecycle-120x40.json, t-resumed-view).
+        let kept: Mutex<HashMap<String, Arc<Mutex<Said>>>> = Mutex::default();
         let keep = move |task: &tools::Background, outgoing: &Outgoing| {
+            let mut kept = kept.lock().unwrap_or_else(|p| p.into_inner());
             let since = task.shell.started;
-            let said = Said::new(task, outgoing, &preferences, root.as_deref(), since);
-            let said = Arc::new(Mutex::new(said.of_a_teammate()));
+            let new = || {
+                let said = Said::new(task, outgoing, &preferences, root.as_deref(), since);
+                Arc::new(Mutex::new(said.of_a_teammate()))
+            };
+            let said = match kept.get(&task.task.id) {
+                Some(said) => {
+                    let mut earlier = said.lock().unwrap_or_else(|p| p.into_inner());
+                    let counted = earlier.counted();
+                    earlier.go_on_from(counted);
+                    earlier.goes_on(&[]);
+                    said.clone()
+                }
+                None => kept.entry(task.task.id.clone()).or_insert_with(new).clone(),
+            };
             let _ = send.send((task.task.id.clone(), said.clone()));
             let follows = subagent_view::follows(&said);
             let watched: Box<dyn Transcript> = Box::new(Watched { said, kept: None });
@@ -2270,6 +2311,7 @@ mod tests {
             command: command.into(),
             started: Instant::now(),
             moved_at_timeout: None,
+            monitor: false,
         };
         let call = |id: &str| McpRow {
             id: id.into(),

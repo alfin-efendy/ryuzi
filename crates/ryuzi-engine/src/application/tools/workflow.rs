@@ -67,8 +67,10 @@ pub(super) mod paths;
 pub mod records;
 pub mod resume;
 pub mod stagger;
+pub mod unfinished;
 mod watch;
 
+pub(in crate::application) use watch::tells_of_stop;
 pub use watch::{is_resume_prompt, Resume, Seen, SeenAgent, SeenPhase, Standing, Watch};
 
 /// The watches of the runs launched that the Session's Client has not taken up yet, in launch
@@ -83,8 +85,8 @@ pub struct Review {
     pub args: Option<Value>,
 }
 
-/// What every Workflow description tells, isolation with it, before the guidance of the model
-/// and effort options.
+/// What every Workflow description tells, isolation and the options that narrow an agent with it,
+/// before the guidance of the model and effort options.
 macro_rules! purpose {
     () => {
         "Runs a workflow script: deterministic JavaScript that coordinates sub-agents. \
@@ -107,7 +109,16 @@ macro_rules! purpose {
                   agent(prompt, opts), `opts.isolation` set to 'worktree' gives that agent a git \
                   worktree of its own. Each one costs time and disk space, so ask for it only \
                   where agents change files at the same time and would conflict. A worktree its \
-                  agent changed nothing in is removed when the agent ends."
+                  agent changed nothing in is removed when the agent ends.\n\nThree more options \
+                  narrow an agent. `opts.agentType` runs it as one of the sub-agent types the \
+                  Agent tool starts, with that type's instructions and tools: give the type's \
+                  exact name. `opts.disallowedTools` lists the tools the agent goes without, each \
+                  by its exact name, as in ['Write', 'Edit']. `opts.bashCommandClamp` lists the \
+                  only commands its Bash may run, each a Bash permission rule, as in ['Bash(git \
+                  diff *)']: every part of a command must match one of them. The clamp allows \
+                  nothing by itself, so the session's permission rules still judge a command it \
+                  lets through. A call with an unknown type or a malformed list starts no agent \
+                  and throws an error the script can catch."
     };
 }
 
@@ -168,7 +179,8 @@ pub(super) fn spec(model_choice: bool, subagent_effort: bool) -> ToolSpec {
 /// Workflow: the comparator's name and input schema (workflow-inline-print.json, wf-quick,
 /// workflowDefinition: seven optional members, `args` untyped), with Ryuzi's own descriptions.
 /// The comparator tells of agent()'s isolation in a skill Ryuzi has not, or here where no skill
-/// can be loaded (chunk-tczzfxcc.js `wea`, `opts.isolation`).
+/// can be loaded (chunk-tczzfxcc.js `wea`, `opts.isolation`). What it tells of the options that
+/// narrow an agent was not recorded: Ryuzi's text gives what [`agents::Narrowing`] checks.
 pub const SPEC: ToolSpec = ToolSpec {
     name: "Workflow",
     description: concat!(
@@ -1077,6 +1089,10 @@ fn launched_text(run: &Run) -> String {
     text
 }
 
+/// What the result of a launch says after that in the shell, where the panel is: the recorded
+/// result names it in print mode too.
+pub(super) const PANEL: &str = " Until then /workflows shows its progress.";
+
 /// A new run of `validated`, started by the call `call`, whose output file is `file` and whose
 /// agents' transcripts go to `transcripts`, under the ID `resumed` of the run it resumes, or a
 /// new one.
@@ -1405,12 +1421,13 @@ fn told(run: &Run, outcome: &Outcome, took: Duration) -> (&'static str, String, 
     }
     lines.push(format!(
         "<usage><agent_count>{}</agent_count><agents_done>{}</agents_done><agents_error>{}\
-         </agents_error><agents_skipped>0</agents_skipped><agents_empty_result>{}\
+         </agents_error><agents_skipped>{}</agents_skipped><agents_empty_result>{}\
          </agents_empty_result><subagent_tokens>{}</subagent_tokens><tool_uses>{}</tool_uses>\
          <duration_ms>{}</duration_ms></usage>",
         counts.agents,
         counts.done,
         counts.errors,
+        counts.skipped,
         counts.empty,
         counts.tokens,
         counts.tool_uses,

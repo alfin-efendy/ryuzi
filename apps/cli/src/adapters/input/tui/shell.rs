@@ -37,7 +37,7 @@ use super::wheel::{self, Wheel};
 use super::worktree_exit::{self, Parting};
 use super::{
     draft, editor, export, fullscreen_offer, help, hooks_panel, plugin_panel, quit, reader, resume,
-    skill_panel, terminal_setup, wrap, Ending,
+    skill_panel, terminal_setup, wrap, yes_no, Ending,
 };
 use crate::adapters::input::cli;
 use crate::adapters::input::debug::command as debug_command;
@@ -189,6 +189,8 @@ pub(super) struct Shell<'a> {
 pub(super) struct Reader {
     settings: reader::Settings,
     digits: String,
+    /// The answer line of an open question of two answers, since its first frame.
+    yes_no: Option<yes_no::Prompt>,
     mode: Option<Mode>,
     plan_open: bool,
     keyed: bool,
@@ -200,6 +202,7 @@ impl Reader {
         Reader {
             settings,
             digits: String::new(),
+            yes_no: None,
             mode: None,
             plan_open: false,
             keyed: false,
@@ -399,6 +402,12 @@ impl Shell<'_> {
         }
         self.conversation.forget_dialog();
         self.follow_options(width, height);
+        // What was typed for a question that this input closed answers no other one.
+        if self.conversation.yes_no().is_none() {
+            if let Some(state) = &mut self.reader {
+                state.yes_no = None;
+            }
+        }
         // The detailed transcript and back closes what clicks opened
         // (fixtures/terminal/result-clicks-120x40.json, ctrlo).
         if detailed != self.conversation.detailed() {
@@ -448,6 +457,7 @@ impl Shell<'_> {
         // and its other stop paths; Ctrl+C, which stops a Turn as Esc does, is not theirs
         // (chunk-7efwbsvy.js `NCe` and `pvo`; fixtures/terminal/vim-turn-keys-120x40.json).
         let vim_escape = input == Input::Key(Key::Esc) && self.composer.vim_editing();
+        let interrupts = matches!(input, Input::Key(Key::CtrlC | Key::CtrlD));
         let mut input = match self.bind(input, read, now, width, height) {
             Ok(Bound::Input(input)) => input,
             Ok(Bound::Command(name)) => {
@@ -526,10 +536,40 @@ impl Shell<'_> {
             return Vec::new();
         }
         if let Some(state) = self.reader.as_mut() {
-            // A key ends the startup quiet. A numbered prompt takes digits on its answer line
-            // and answers with them on Enter; Enter alone does nothing
-            // (fixtures/terminal/screen-reader-120x40.json, ask and answer-1).
+            // A key ends the startup quiet.
             state.keyed = true;
+            // A question of two answers takes them on its answer line; an interrupt closes it as
+            // it closes the decorated dialog (screen-reader-yes-no-120x40.json).
+            if self.conversation.yes_no().is_none() {
+                state.yes_no = None;
+            } else if !interrupts && yes_no::takes(&input) {
+                // Nothing read before the question was on the screen answers it.
+                let Some(prompt) = (state.yes_no.as_mut()).filter(|p| !p.unseen_at(read)) else {
+                    return Vec::new();
+                };
+                let answer = match input {
+                    Input::Key(key) => {
+                        let more = self.composer.typing();
+                        prompt.key(key, yes_no::Press { read, more })
+                    }
+                    _ => {
+                        prompt.paste(read);
+                        None
+                    }
+                };
+                input = Input::Key(match answer {
+                    Some(true) => {
+                        self.conversation.focus_on_yes();
+                        Key::Enter
+                    }
+                    Some(false) => Key::Esc,
+                    None => return Vec::new(),
+                });
+                state.yes_no = None;
+            }
+            // A numbered prompt takes digits on its answer line and answers with them on Enter;
+            // Enter alone does nothing (fixtures/terminal/screen-reader-120x40.json, ask and
+            // answer-1).
             if let (Some(_), Input::Key(key)) = (self.conversation.numbered_panel(), &input) {
                 // A text field that has the focus takes its digit, Backspace and Enter first;
                 // Enter on an empty one sends nothing (chunk-yvcsrpsf.js, `L$e`).
@@ -1909,7 +1949,7 @@ impl Shell<'_> {
         self.clear_discovered_skills();
         view::set_max_prose_width(settings::max_prose_width(&self.workspace));
         let notice = (self.conversation).back_to_worktree(&mut opened, &self.workspace);
-        self.shown = shown_folder(&self.folder());
+        self.shown = self.conversation.place(shown_folder(&self.folder()));
         self.session = opened.id;
         self.conversation.set_session_id(&self.session);
         self.transcript = self
@@ -2590,6 +2630,15 @@ impl Shell<'_> {
         }
     }
 
+    /// [`Conversation::history_frame`], but for a question that the screen-reader mode asks with y
+    /// and n: its prompt refuses early keys and pastes itself, where the consent read drops them
+    /// unseen (fixtures/terminal/screen-reader-yes-no-120x40.json, switch-window and
+    /// switch-paste).
+    fn history_frame(&self) -> Option<PromptFrame> {
+        let prompted = self.reader.is_some() && self.conversation.yes_no().is_some();
+        self.conversation.history_frame().filter(|_| !prompted)
+    }
+
     pub(super) fn console_input(
         &mut self,
         console: &Console,
@@ -2605,7 +2654,7 @@ impl Shell<'_> {
         {
             return Vec::new();
         }
-        if let Some(frame) = self.conversation.history_frame() {
+        if let Some(frame) = self.history_frame() {
             if !cancel
                 && (console.before_prompt()
                     || frame == PromptFrame::Pending
@@ -2675,7 +2724,7 @@ impl Shell<'_> {
         console: &mut Console,
         drawing: &mut Drawing<impl Backend>,
     ) -> io::Result<()> {
-        if let Some(previous) = self.conversation.history_frame() {
+        if let Some(previous) = self.history_frame() {
             console.cancel_prompt_wait();
             if console.take_resize() {
                 drawing.invalidate()?;
@@ -2749,10 +2798,10 @@ impl Shell<'_> {
             self.composer.cancel_chord();
         }
         if self.export.is_none()
-            && (self.conversation.undrawn_prompt() || self.conversation.history_frame().is_some())
+            && (self.conversation.undrawn_prompt() || self.history_frame().is_some())
         {
             self.draw_prompt(console, drawing)?;
-            if self.conversation.history_frame().is_some() {
+            if self.history_frame().is_some() {
                 *first = false;
             }
         } else {
@@ -2837,7 +2886,7 @@ impl Shell<'_> {
             None => self.composer.expire(now),
             Some(Event::Resize) => {
                 self.composer.cancel_chord();
-                if self.conversation.history_frame().is_some() {
+                if self.history_frame().is_some() {
                     drawing.invalidate()?;
                 } else {
                     drawing.shown = None;
@@ -2859,16 +2908,17 @@ impl Shell<'_> {
                         return Ok(None);
                     }
                     // A dialog's key acts on the size the screen has now.
-                    let known = shell.read_size.take().filter(|_| {
-                        !shell.conversation.modal() && shell.conversation.history_frame().is_none()
-                    });
+                    let known = shell
+                        .read_size
+                        .take()
+                        .filter(|_| !shell.conversation.modal() && shell.history_frame().is_none());
                     let (width, height) = match known {
                         Some(size) => size,
                         None => drawing.size()?,
                     };
                     shell.read_size = console.queued().then_some((width, height));
                     if !input.cancels()
-                        && shell.conversation.history_frame().is_some()
+                        && shell.history_frame().is_some()
                         && (console.take_resize()
                             || drawing.shown.as_ref().map(|s| s.size) != Some((width, height)))
                     {
@@ -2876,7 +2926,7 @@ impl Shell<'_> {
                         return Ok(None);
                     }
                     let effects = shell.console_input(console, input, now, width, height);
-                    if shell.conversation.history_frame().is_none() {
+                    if shell.history_frame().is_none() {
                         console.end_history();
                     }
                     Ok(Some((width, effects)))
@@ -3804,6 +3854,57 @@ impl Shell<'_> {
         Some(composer::indicated(&footer, indicator))
     }
 
+    /// The flat lines of an open question on a screen `width` columns wide and `height` rows high,
+    /// and the caret's line and column among them: a question of a call reads its own, and one of
+    /// two answers is `frame`'s panel read with y and n.
+    pub(super) fn reader_question(
+        &self,
+        frame: &Frame,
+        width: usize,
+        height: usize,
+    ) -> Option<(Vec<String>, (usize, usize))> {
+        let asked = self.conversation.yes_no().zip(frame.panel.as_ref());
+        let Some((question, panel)) = asked else {
+            return self.conversation.reader_question();
+        };
+        // The dialog is laid out so wide that it wraps nothing: the flat lines are wrapped on the
+        // screen's own width.
+        const UNWRAPPED: usize = 1 << 14;
+        let mut rows = (self.conversation)
+            .panel_rows(UNWRAPPED, height, self.composer.classic, &mut None)
+            .unwrap_or_default();
+        rows.iter_mut().for_each(printable::visible);
+        let options = self.conversation.options(UNWRAPPED, height);
+        // Its footer as drawn can hold the hint of a first Ctrl+C.
+        let drawn = self.conversation.options(width, height);
+        let last = (0..=1).filter_map(|option| drawn.row_of(option)).max();
+        let footer = last.and_then(|last| panel.get(last + 1..));
+        let unasked = yes_no::Prompt::default();
+        let prompt = (self.reader.as_ref()).and_then(|state| state.yes_no.as_ref());
+        Some(yes_no::lines(
+            question,
+            &rows,
+            &options,
+            footer.unwrap_or_default(),
+            prompt.unwrap_or(&unasked),
+        ))
+    }
+
+    /// The frame written at `now` shows the open question of two answers, if there is one: its
+    /// answer line takes keys from its first frame on.
+    pub(super) fn question_drawn(&mut self, now: Instant) {
+        let question = self.conversation.yes_no();
+        if let Some(state) = &mut self.reader {
+            match question {
+                Some(question) => {
+                    let first = || yes_no::Prompt::drawn(now, question.window);
+                    state.yes_no.get_or_insert_with(first);
+                }
+                None => state.yes_no = None,
+            }
+        }
+    }
+
     /// Draws the composer when anything it shows changed. The screen then shows any open panel,
     /// which takes keys from then on: a permission prompt opened by the Turn's events, which the
     /// loop takes just before the key it read, never takes a key read before it was drawn.
@@ -4086,7 +4187,7 @@ impl Shell<'_> {
                     digits,
                     permission: numbered == Some(true),
                     draft: (draft.text(), before),
-                    question: self.conversation.reader_question(),
+                    question: self.reader_question(&frame, width, height),
                     plan: self.conversation.reader_plan(),
                 };
                 let rendering = Instant::now();
@@ -4113,15 +4214,21 @@ impl Shell<'_> {
                     }
                     state.mode = Some(mode);
                     state.plan_open = plan_open;
-                    let render = writer.render(lines, caret, (width, height), Instant::now());
+                    // The question asks from here on: its answer can come before the write returns.
+                    let asked = Instant::now();
+                    let render = writer.render(lines, caret, (width, height), asked);
                     state.deadline = render.until;
                     if !render.text.is_empty() {
                         terminal::write(&render.text)?;
                     }
+                    // A frame that the writer still holds asks nothing yet.
+                    if render.until.is_none() {
+                        self.question_drawn(asked);
+                    }
                 }
             }
         }
-        if self.conversation.history_frame().is_some() {
+        if self.history_frame().is_some() {
             shown.size = painted;
         }
         drawing.shown = (painted == shown.size).then_some(shown);

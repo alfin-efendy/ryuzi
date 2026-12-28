@@ -276,6 +276,99 @@ fn mates_below_a_sub_agent<'a>(
     (shell, record, replies)
 }
 
+/// A shell whose teammate alpha answered its task with `ALPHA-ONE` and waits, with the lead's Turn
+/// that told it so over too, and the replies of the lead's prompts `held`.
+fn mate_at_rest<'a>(
+    boot: &'a mut Boot,
+    held: &[&str],
+) -> (Shell<'a>, ToolRecord, Vec<Sender<Vec<Content>>>) {
+    let alpha = task("alpha");
+    let held: Vec<&str> = ["Go.", &alpha]
+        .into_iter()
+        .chain(held.iter().copied())
+        .collect();
+    let (mut shell, record, mut replies) = team_shell(boot, &held);
+    replies[0].send(vec![spawn("alpha")]).unwrap();
+    replies[1].send(text("ALPHA-ONE")).unwrap();
+    shell.enter("Go.");
+    shell.wait(|s| {
+        let idle = agents(s).iter().any(|row| row.ends_with("idle"));
+        idle && s.conversation.can_resume()
+    });
+    let left = replies.split_off(2);
+    (shell, record, left)
+}
+
+/// fixtures/background/team-lifecycle-120x40.json, t-resumed-view: the view of a teammate that a
+/// message started again shows what it said before it was stopped, and then the rest.
+#[test]
+fn the_view_of_a_teammate_started_again_shows_its_whole_conversation() {
+    let again = "<teammate-message teammate_id=\"team-lead\" summary=\"Worker alpha\">\n\
+                 AFTER_STOP\n</teammate-message>";
+    let mut boot = Boot::default();
+    let (mut shell, _record, replies) = mate_at_rest(&mut boot, &["Stop it.", "Send.", again]);
+    replies[0].send(stop("alpha")).unwrap();
+    shell.enter("Stop it.");
+    shell.wait(|s| !s.conversation.busy() && agents(s).is_empty());
+    let load = json!({"query": "select:SendMessage"});
+    let send = json!({"to": "alpha", "summary": "next task", "message": "AFTER_STOP"});
+    replies[1]
+        .send(vec![
+            tool_call("toolu_load", "ToolSearch", load),
+            tool_call("toolu_send", "SendMessage", send),
+        ])
+        .unwrap();
+    replies[2].send(text("ALPHA-TWO")).unwrap();
+    shell.enter("Send.");
+    shell.wait(|s| {
+        let idle = agents(s).iter().any(|row| row.ends_with("idle"));
+        idle && !s.conversation.busy()
+    });
+    for key in [Key::Down, Key::Down, Key::Enter] {
+        shell.key(key);
+    }
+    shell.tick(Instant::now());
+    let rows = shell.screen();
+    let shown: Vec<&str> = rows.iter().map(|row| row.trim_end()).collect();
+    assert_eq!(shown[2], "Worker alpha", "{rows:#?}");
+    let message = "› Message from @team-lead (ctrl+o to expand)";
+    let before = [message, "", "● ALPHA-ONE", "", ""];
+    let after = [message, "", "● ALPHA-TWO", ""];
+    assert_eq!(shown[10..19], [&before[..], &after].concat(), "{rows:#?}");
+}
+
+/// fixtures/background/team-lifecycle-120x40.json, t-cron-watch: a job that a teammate made runs
+/// in the teammate once it is due, where its view shows the job's prompt as a typed line. The
+/// lead's transcript has no row of it.
+#[test]
+fn a_teammates_job_runs_in_its_view() {
+    let mut boot = Boot::default();
+    let (mut shell, record, _) = mate_at_rest(&mut boot, &[]);
+    for key in [Key::Down, Key::Down, Key::Enter] {
+        shell.key(key);
+    }
+    let made_by = shell.conversation.viewed_teammate().expect("its view");
+    let due = crate::application::tools::cron::Job {
+        agent: Some(made_by.id.clone()),
+        ..scheduled::job("JOB_ALPHA", 0.0)
+    };
+    let requests = record.provider.requests().len();
+    scheduled::plant(&record, due);
+    // The teammate's request, and the lead's for the notice of the Turn.
+    shell.wait(|s| record.provider.requests().len() == requests + 2 && !s.conversation.busy());
+    shell.tick(Instant::now());
+    let rows = shell.screen();
+    let shown: Vec<&str> = rows.iter().map(|row| row.trim_end()).collect();
+    let turns = ["● ALPHA-ONE", "", "❯ JOB_ALPHA", "", "● DONE", ""];
+    assert_eq!(shown[12..18], turns, "{rows:#?}");
+    for _ in 0..3 {
+        shell.key(Key::Esc);
+    }
+    let rows = shell.screen();
+    let ran = |row: &String| row.contains("Running scheduled task") || row.contains("JOB_ALPHA");
+    assert!(!rows.iter().any(ran), "{rows:#?}");
+}
+
 /// The view of a completed sub-agent holds its row. Enter on a teammate below opens that one's
 /// view, and the row goes: the pointer stays on the teammate, so that x does not stop the next.
 #[test]
@@ -732,8 +825,13 @@ fn a_view_whose_teammate_is_gone_takes_no_more_lines() {
         assert_eq!(shell.composer.draft().text(), "", "left: {left}");
         shell.wait(|s| !s.conversation.busy());
         let requests = record.provider.requests();
-        let last = requests.last().unwrap().messages.last();
-        assert_eq!(last, Some(&user("Hello.")), "left: {left}");
+        // The teammate's own request can be recorded after the lead's.
+        let asked = requests
+            .iter()
+            .find(|request| request.messages.last() == Some(&user("Hello.")));
+        let first = asked.and_then(|request| request.messages.first());
+        let opening = if left { "Hello." } else { "Go." };
+        assert_eq!(first, Some(&user(opening)), "left: {left}");
     }
 }
 

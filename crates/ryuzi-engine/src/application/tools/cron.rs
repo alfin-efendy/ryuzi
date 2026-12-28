@@ -128,6 +128,9 @@ pub struct Job {
     /// For a dynamic /loop's wake-up, whether the call that set it marked its tick unchanged
     /// (`noop`); none for a Cron job.
     pub wake_up: Option<bool>,
+    /// The agent ID of the teammate that made it, where it runs; none for one that runs in the
+    /// main conversation (fixtures/background/team-lifecycle-120x40.json, t-cron).
+    pub agent: Option<String>,
 }
 
 impl Job {
@@ -151,6 +154,8 @@ pub struct Fired {
     pub wake_up: Option<bool>,
     /// What tells the Model that this run was the last of a recurring job.
     pub ended: Option<String>,
+    /// [`Job::agent`] of the job.
+    pub agent: Option<String>,
 }
 
 /// The one-shot jobs of the durable file whose time passed while no shell was open.
@@ -375,6 +380,15 @@ fn unknown(id: &str) -> String {
     format!("No scheduled job with id '{id}'")
 }
 
+/// (fixtures/background/team-lifecycle-120x40.json, t-cron-own)
+fn of_another(id: &str) -> String {
+    format!("Cannot delete cron job '{id}': owned by another agent")
+}
+
+/// Why a teammate's job is not kept in the file (t-cron-own).
+const NOT_DURABLE: &str = "durable crons are not supported for teammates (teammates do not \
+                           persist across sessions)";
+
 /// Why nothing was done with a durable file that holds no list of tasks (chunk-y73b3xje.js `zci`,
 /// in Ryuzi's words).
 const UNREADABLE: &str = "Could not read .ryuzi/scheduled_tasks.json as a list of tasks, so it \
@@ -516,6 +530,7 @@ fn job_of(task: &Map<String, Value>) -> Job {
             .map(|at| at as i64),
         next: None,
         wake_up: None,
+        agent: None,
     }
 }
 
@@ -723,6 +738,13 @@ impl<E: Effects> Actions<E> {
         !judged.no_cron && watch.on
     }
 
+    /// The agent ID of the teammate whose calls these Actions run, its sub-agents' included: their
+    /// jobs are its own (chunk-rz4hgjf2.js; a sub-agent's read from source, unmeasured).
+    fn teammate_id(&self) -> Option<String> {
+        self.judged().teammate.as_ref()?;
+        self.agents.first_ancestor().map(str::to_owned)
+    }
+
     /// Every job the tools see: the durable file's, then this Session's own. A job of the file
     /// has its next run, whichever shell runs it.
     fn all_jobs(&mut self) -> Vec<Job> {
@@ -776,14 +798,21 @@ impl<E: Effects> Actions<E> {
                 if self.all_jobs().len() >= cron::MAX_JOBS {
                     return Err(Some(too_many()));
                 }
+                if switch(input, "durable") == Some(true) && self.teammate_id().is_some() {
+                    return Err(Some(NOT_DURABLE.into()));
+                }
                 Ok(())
             }
             "CronDelete" => {
                 let Some(id) = call.text("id").filter(|_| input.len() == 1) else {
                     return Err(None);
                 };
-                if self.all_jobs().iter().any(|job| job.id == id) {
-                    return Ok(());
+                if let Some(job) = self.all_jobs().iter().find(|job| job.id == id) {
+                    let mate = self.teammate_id();
+                    return match mate.is_none() || job.agent == mate {
+                        true => Ok(()),
+                        false => Err(Some(of_another(id))),
+                    };
                 }
                 Err(Some(match self.saved() {
                     Some(_) => unknown(id),
@@ -839,6 +868,7 @@ impl<E: Effects> Actions<E> {
             last_fired_at: None,
             next: None,
             wake_up: None,
+            agent: self.teammate_id(),
         };
         if durable {
             self.persist(&job)?;
@@ -938,8 +968,12 @@ impl<E: Effects> Actions<E> {
         Ok(())
     }
 
+    /// The jobs, for a teammate its own alone (team-lifecycle-120x40.json, t-cron-own).
     fn list(&mut self) -> (String, Value) {
-        let jobs = self.all_jobs();
+        let mut jobs = self.all_jobs();
+        if let Some(mate) = self.teammate_id() {
+            jobs.retain(|job| job.agent.as_ref() == Some(&mate));
+        }
         let now = now() as f64;
         let mut lines = Vec::new();
         let mut listed = Vec::new();
@@ -1009,13 +1043,24 @@ impl<E: Effects> Actions<E> {
     /// those of the durable file that no other shell runs ([`Maker::runs_here`]). A durable one
     /// runs as its file holds it now, one gone from its file is dropped instead, and one whose
     /// file cannot be read is looked at again in a second. None runs before the Model was told of
-    /// the missed ones ([`Actions::missed_scheduled`]).
+    /// the missed ones ([`Actions::missed_scheduled`]). A teammate's job goes to that teammate, for
+    /// a Turn of its own once it waits, and the next one due follows; with the teammate gone it
+    /// runs nowhere and is removed (team-lifecycle-120x40.json, t-cron-busy and t-cron-stopped).
     pub fn due_scheduled(&mut self, now: i64) -> Option<Fired> {
         self.look_for_jobs(now);
         if !self.judged().cron.watch().missed.is_empty() {
             return None;
         }
-        self.take_due(now, |_| true)
+        loop {
+            let fired = self.take_due(now, |_| true)?;
+            let Some(mate) = &fired.agent else {
+                return Some(fired);
+            };
+            if !self.agents.team.run_job(mate, &fired) {
+                let store = self.judged().cron.clone();
+                store.jobs().retain(|job| job.id != fired.id);
+            }
+        }
     }
 
     /// [`Actions::due_scheduled`] among the jobs `among` keeps.
@@ -1113,6 +1158,7 @@ impl<E: Effects> Actions<E> {
             at: now,
             wake_up: due.wake_up,
             ended,
+            agent: due.agent,
         })
     }
 }
@@ -1350,6 +1396,7 @@ mod tests {
             last_fired_at: None,
             next: Some(60_000.0),
             wake_up: None,
+            agent: None,
         });
         for at in [60_000, cron::MAX_AGE_MS - 1] {
             assert_eq!(actions.due_scheduled(at).unwrap().prompt, "Again.");
@@ -1384,6 +1431,7 @@ mod tests {
                 last_fired_at: None,
                 next: Some(next),
                 wake_up: None,
+                agent: None,
             });
         }
         // Each Turn takes 130 seconds from 00:06 on, so the first job is due at every look.

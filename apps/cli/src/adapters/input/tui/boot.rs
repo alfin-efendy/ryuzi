@@ -26,6 +26,8 @@ pub struct Models {
     pub effort: crate::adapters::output::catalog::Effort,
     /// `--model`.
     pub option: Option<String>,
+    /// The Model family the definition of the main conversation's agent names, without `--model`.
+    pub family: Option<String>,
     /// `ANTHROPIC_MODEL` in the process environment.
     pub environment: Option<String>,
 }

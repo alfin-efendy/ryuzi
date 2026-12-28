@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/81
 type: story
 title: "Resume a Session in the worktree it was in"
-status: ready-for-agent
+status: done
 blocked_by: [80]
 covers: [R56, R58]
 areas: [worktree-resume]

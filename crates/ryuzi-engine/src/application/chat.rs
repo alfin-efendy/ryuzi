@@ -958,6 +958,9 @@ pub struct Outgoing {
     /// The route a person's yes opened, for what a sub-agent on another Provider and all it starts
     /// go out on ([`Outgoing::for_agent`]).
     route: Option<Route>,
+    /// What the request tells after its prompt of the workflow runs the person stopped: the
+    /// journal keeps it there, so that a reopened Session is not told of them again.
+    pub(super) stopped_runs: Vec<Message>,
     pub request: Request,
 }
 
@@ -1402,6 +1405,7 @@ impl Outgoing {
             removed_images: self.removed_images.clone(),
             accounts: self.accounts.clone(),
             route: self.route.clone(),
+            stopped_runs: Vec::new(),
             request: Request {
                 model,
                 messages: Vec::new(),
@@ -2242,7 +2246,7 @@ impl Chat {
             judgement,
             shell: actions.has_shell(),
             mcp_needs_auth: if print {
-                actions.mcp_needs_auth().to_vec()
+                actions.mcp_needs_auth()
             } else {
                 Vec::new()
             },
@@ -2929,6 +2933,31 @@ impl Chat {
         move |selected| offers.for_sub_agent(&main, selected)
     }
 
+    /// The selection a launch makes whose main agent's definition names the Model `family`, where
+    /// its other options name `otherwise`: a Model of that family on the Provider `otherwise` is
+    /// on, as a sub-agent's family names one ([`Chat::subagent_resolver`]). `otherwise` stays
+    /// where that Provider lists none, so a family sends no conversation to another Provider, and
+    /// so does a Combo, which names its own Models.
+    pub fn main_family(&self, family: &str, otherwise: &str) -> String {
+        let offers = self.offers();
+        let selection = SelectedModel::parse(otherwise);
+        let (main, connected) = match selection.resolve(None, &offers) {
+            Ok(main) => (main, true),
+            Err(Unresolved::NotConnected(Unconnected { id, providers })) => {
+                let provider = providers.into_iter().next().unwrap_or_default();
+                (ModelRef { provider, id }, false)
+            }
+            Err(_) => return otherwise.to_owned(),
+        };
+        let offer = offers.iter().find(|offer| offer.provider == main.provider);
+        match offer.and_then(|offer| main.family_member(family, offer.models)) {
+            None => otherwise.to_owned(),
+            Some(member) if member == main => otherwise.to_owned(),
+            Some(member) if connected || selection.is_qualified() => member.qualified(),
+            Some(member) => member.id,
+        }
+    }
+
     /// Who writes the progress summaries of the sub-agents launched on `outgoing` (ADR 0001,
     /// amendment of 2026-12-24): the haiku family of their Provider, as a sub-agent's family
     /// names a Model ([`Chat::subagent_resolver`]), or the sub-agent's own Model where that
@@ -3072,6 +3101,9 @@ impl Chat {
         }
         crate::domain::session::push_prompt(&mut messages, prompt);
         messages.extend(self.session.carried().iter().cloned());
+        let carried = self.session.carried().iter();
+        let stopped_runs = carried.filter(|note| tools::workflow::tells_of_stop(note));
+        let stopped_runs = stopped_runs.cloned().collect();
         let mut context = self.conversation_context(&model, &mut messages);
         if !mentioned.notices.is_empty() {
             context = Arc::new(context.as_ref().clone().with_notices(&mentioned.notices));
@@ -3090,6 +3122,7 @@ impl Chat {
             removed_images: self.removed_images.clone(),
             accounts: self.accounts.clone(),
             route: None,
+            stopped_runs,
             request: Request {
                 model,
                 messages,
@@ -3118,6 +3151,7 @@ impl Chat {
             removed_images: self.removed_images.clone(),
             accounts: self.accounts.clone(),
             route: None,
+            stopped_runs: Vec::new(),
             request: Request {
                 model: model.id,
                 messages: self.session.history().to_vec(),
@@ -3245,10 +3279,8 @@ impl Chat {
 
     fn restore_context(&mut self, reopened: &crate::domain::journal::Reopened) {
         self.session.context_anchor = reopened.context_anchor;
-        if matches!(
-            reopened.repairs.last(),
-            Some(crate::domain::journal::Record::NoResponse)
-        ) {
+        let unanswered = crate::domain::journal::Record::NoResponse;
+        if reopened.repairs.contains(&unanswered) {
             self.session.context_anchor.observe(Default::default());
         }
         self.session

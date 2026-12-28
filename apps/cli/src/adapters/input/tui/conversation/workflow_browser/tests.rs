@@ -8,6 +8,8 @@ use crate::application::tools::workflow::SeenPhase;
 use crate::application::workflow::scripts::Scope;
 use regex::Regex;
 
+mod agents;
+
 const FIXTURE: &str =
     include_str!("../../../../../../../../tests/fixtures/background/workflow-browser-120x40.json");
 
@@ -391,8 +393,8 @@ fn the_keys_go_to_an_agent_and_back_one_level_at_a_time() {
     let hint = |panel: &Browser| rows(panel).last().unwrap().clone();
     let phases = "  ↑/↓ to navigate · x to stop workflow · p to pause · s to save · \
                   Enter to view · Esc to go back";
-    // While an agent is chosen x is not the run's (chunk-s7w16ns0.js, `pr`).
-    let agents = phases.replace("x to stop workflow · ", "");
+    let agents = "  ↑/↓ to navigate · x to stop · r to restart · p to pause · f to filter · \
+                  s to save · Enter to view · Esc to go back";
     for (enter, back) in [(Key::Enter, Key::Esc), (Key::Right, Key::Left)] {
         assert_eq!(rows(&panel)[1], "  Dynamic workflows");
         panel.key(Key::Enter, &runs);
@@ -402,7 +404,9 @@ fn the_keys_go_to_an_agent_and_back_one_level_at_a_time() {
         panel.key(enter, &runs);
         assert_eq!(pointed(&panel), ["❯● b Opus"]);
         assert_eq!(hint(&panel), agents);
-        assert_eq!(panel.key(Key::Char('x'), &runs), Act::Stay);
+        // x is the chosen agent's then and not the run's.
+        let skip = Act::Skip(runs[0].id.clone(), "a-b".into());
+        assert_eq!(panel.key(Key::Char('x'), &runs), skip);
         assert_eq!(
             panel.key(Key::Char('p'), &runs),
             Act::Pause(runs[0].id.clone())
@@ -413,7 +417,7 @@ fn the_keys_go_to_an_agent_and_back_one_level_at_a_time() {
         }
         panel.key(Key::Enter, &runs);
         assert_eq!(rows(&panel)[1], "  c");
-        for key in ['x', 'p', 's'] {
+        for key in ['x', 'r', 'f', 'p', 's'] {
             assert_eq!(panel.key(Key::Char(key), &runs), Act::Stay);
         }
         assert_eq!(rows(&panel)[1], "  c", "its view takes the letters itself");

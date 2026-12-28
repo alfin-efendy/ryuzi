@@ -7,6 +7,9 @@ use super::super::super::Input;
 use super::super::background::told_row;
 use super::*;
 use crate::adapters::output::credentials::Memory;
+use crate::adapters::output::journal::Projects;
+use crate::adapters::output::profile::tests::Scratch;
+use crate::application::session::{self, Reopen, Store, ToolRecord};
 use crate::application::tools::{Offer, Question};
 use crate::domain::permission::Ask;
 use serde_json::json;
@@ -225,6 +228,85 @@ fn an_end_row_shows_the_same_live_and_reopened() {
     let shown = format!("{shown} · 1m 5s");
     let told = told_row(&bash::notification(&notice));
     assert_eq!(told, Some(Entry::Wrapped(shown)));
+}
+
+/// A run that did not finish before the process that ran it ended is shown as the shell reopens
+/// its Session, and the Model learns of it with the next prompt: only that prompt writes the
+/// notice, whose row the Session then shows once (ticket 99 AC3). A fork shows none of its
+/// parent's runs. The recorded reopening is print mode's (workflow-resume-print.json, ceiling);
+/// the row in the shell is recorded for a command (exit-leave-running-120x40.json).
+#[test]
+fn a_reopened_shell_shows_a_run_that_did_not_finish_until_the_model_is_told() {
+    let scratch = Scratch::new("unfinished-run");
+    let store = Projects {
+        data: scratch.0.clone(),
+        workspace: "D:\\w".into(),
+        entrypoint: Entrypoint::Shell,
+        recipient: None,
+    };
+    let id = "0f6e1b52-6d3a-4c1e-9b7a-2d4c8e6f1a3b";
+    let model = ModelRef {
+        provider: "anthropic".into(),
+        id: "m".into(),
+    };
+    let mut recorder = Recorder::new(store.create(id));
+    recorder.prompt("Run it.", &model).unwrap();
+    let call = ToolUse {
+        id: "toolu_1".into(),
+        name: "Workflow".into(),
+        input: serde_json::Map::new(),
+    };
+    let asked = Message::AssistantBlocks(vec![Content::ToolUse(call)]);
+    recorder.message(&asked).unwrap();
+    let result = ToolResult::ran("toolu_1", "launched", Some(false));
+    let used = json!({
+        "status": "async_launched", "taskId": "w1", "taskType": "local_workflow",
+        "workflowName": "held", "runId": "wf_1", "summary": "Held run",
+        "transcriptDir": format!("D:\\p\\{id}\\subagents\\workflows\\wf_1"),
+    });
+    let launched = Message::UserBlocks(vec![Content::ToolResult(result)]);
+    recorder.tool(&launched, ToolRecord::Used(used)).unwrap();
+    recorder
+        .message(&Message::Assistant("Launched.".into()))
+        .unwrap();
+    drop(recorder);
+
+    let summary = "Background workflow \"held\" (run wf_1) didn't finish before the previous \
+                   session ended";
+    let open = |reopen: Reopen| {
+        let opened = session::open(Some(&store), &reopen, Entrypoint::Shell, true, || {
+            "1f6e1b52-6d3a-4c1e-9b7a-2d4c8e6f1a3b".into()
+        });
+        let opened = opened.unwrap_or_else(|_| panic!("no Session"));
+        let chat = Chat::new(Vec::new(), Box::new(Memory::default()));
+        let mut view = Conversation::new(chat, None, Box::new(|_| Ok(())));
+        let rows = view.open_journal(opened.recorder, &opened.reopened);
+        let shown = Entry::Wrapped(format!("● {summary}"));
+        let shown = rows.iter().filter(|row| **row == shown).count();
+        let told = view.chat.history().iter().filter(|message| {
+            matches!(message, Message::UserBlocks(blocks) if blocks.iter().any(|block| {
+                matches!(block, Content::Text(text) if bash::summary_of(text) == Some(summary))
+            }))
+        });
+        let told = told.count();
+        (view, shown, told)
+    };
+    for _ in 0..2 {
+        let (_, shown, told) = open(Reopen::Resume(id.into()));
+        assert_eq!((shown, told), (1, 1), "nothing was sent yet");
+    }
+    let fork = Reopen::Fork {
+        source: Box::new(Reopen::Resume(id.into())),
+        id: None,
+    };
+    let (_, shown, told) = open(fork);
+    assert_eq!((shown, told), (0, 0));
+    let (view, ..) = open(Reopen::Resume(id.into()));
+    let journal = view.journal.clone().unwrap();
+    (journal.lock().unwrap().prompt("Go on.", &model)).unwrap();
+    drop((view, journal));
+    let (_, shown, told) = open(Reopen::Resume(id.into()));
+    assert_eq!((shown, told), (1, 1), "told once");
 }
 
 /// Ends that one Turn told together are a prompt of several blocks: a reopened Session shows

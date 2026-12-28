@@ -631,11 +631,12 @@ fn x_stops_a_running_teammate_without_a_notice() {
     );
 }
 
-/// t-stop: TaskStop stops an idle teammate by name; a message to it afterwards is not
-/// delivered.
+/// t-stop: TaskStop stops an idle teammate by name. A message to it afterwards starts it again
+/// from its history, under the same agent ID, name and colour, with the message as its next prompt.
+/// The count of prior messages is Ryuzi's own: the comparator counts the entries of its records.
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
-fn task_stop_removes_a_teammate() {
+fn a_stopped_teammate_resumes_on_a_message() {
     let shell = Team::new(&[
         lead(load()),
         lead(spawn("toolu_a", "MATE_ALPHA", "alpha")),
@@ -643,34 +644,76 @@ fn task_stop_removes_a_teammate() {
         mate("MATE_ALPHA", 1_000, say("ALPHA-ONE")),
         lead(say("NOTED-ONE")),
         lead(call("toolu_stop", "TaskStop", json!({"task_id": "alpha"}))),
-        lead(send("toolu_send", "alpha", "next task", "AFTER_STOP_27")),
+        // Time for the shell to show the emptied roster before the teammate is back on it.
+        format!(
+            "@delay 3000\n{}",
+            lead(send("toolu_send", "alpha", "next task", "AFTER_STOP_27"))
+        ),
+        lead(call("toolu_list", "ListAgents", json!({}))),
         lead(say("STOPPED-DONE")),
+        mate("MATE_ALPHA", 3_000, say("ALPHA-TWO")),
+        lead(say("EXTRA-1")),
     ]);
     let mut steps = Vec::new();
     steps.extend(submit("go", "Run the team probe."));
     steps.push(wait_for_within("noted", "NOTED-ONE", WAIT));
     steps.extend(submit("stop", "Stop it."));
+    steps.push(wait_gone("gone", "◯ alpha"));
     steps.push(wait_for_within("stopped", "STOPPED-DONE", WAIT));
-    let (capture, bodies, _) = shell.run(steps);
+    steps.push(wait_for_within("extra", "EXTRA-1", WAIT));
+    steps.push(wait_for_within("notice", "2 teammates started", WAIT));
+    steps.extend(submit("list", "/list-agents"));
+    steps.push(wait_for("listed", "Teammates (1):"));
+    steps.push(keys("ctrl-c", &["Ctrl+C"]));
+    steps.push(wait_for("interrupted", "Background agents stopped"));
+    steps.push(sleep("window", 2_000));
+    let (capture, bodies, _probe) = shell.run(steps);
 
-    lacks(&capture, "stopped", "◯ alpha");
-    // The call's rows.
     let case = recorded("t-stop");
-    shows(
-        &capture,
-        "stopped",
-        &[
-            &row_of(&case, "stopped", "● Stop Task"),
-            &row_of(&case, "stopped", "· stopped"),
-        ],
+    let rows = screen(&capture, "extra");
+    let at = |what: &str| {
+        let found = rows.iter().position(|row| row.contains(what));
+        found.unwrap_or_else(|| panic!("{what:?} not in {rows:#?}"))
+    };
+    let called = at("Worker Alpha · stopped");
+    assert_eq!(rows[called - 1], row_of(&case, "stopped", "● Stop Task"));
+    assert_eq!(rows[called], row_of(&case, "stopped", "· stopped"));
+    // The completion row that waited for the teammate comes under the call's rows, and the
+    // answer of the send under it.
+    let waited = called + 2;
+    assert!(rows[waited].starts_with("✻ Worked for "), "{rows:#?}");
+    // The words of the answer with Ryuzi's count in the place of the recorded one, which may
+    // break the row at another word.
+    let joined = |first: &str, second: &str| format!("{} {}", first.trim_end(), second.trim());
+    let first = row_of(&case, "stopped", "was not running; resumed it");
+    let second = row_of(&case, "stopped", "as its next prompt.");
+    let answer = joined(&first, &second).replacen(" 11 prior ", " 2 prior ", 1);
+    assert_eq!(joined(&rows[waited + 1], &rows[waited + 2]), answer);
+    // One blank row over the team's mail, where the recording has two (R62's gap).
+    let mate = |what: &str| row_of(&case, "stopped", what);
+    let below = [
+        String::new(),
+        "● STOPPED-DONE".into(),
+        String::new(),
+        mate("Teammate @alpha"),
+        mate("ALPHA-TWO"),
+        String::new(),
+        "● EXTRA-1".into(),
+    ];
+    assert_eq!(rows[waited + 3..][..below.len()], below, "{rows:#?}");
+    // Its row is back, and both of its starts are counted.
+    assert!(
+        rows.contains(&row_of(&case, "stopped", "◯ alpha")),
+        "{rows:#?}"
     );
-    // The completion row that waited for the teammate comes under the call's rows.
-    let rows = screen(&capture, "stopped");
-    let waited = rows.iter().position(|r| r.starts_with("✻ Worked for "));
-    let called = rows
-        .iter()
-        .position(|r| r.ends_with("Worker Alpha · stopped"));
-    assert!(waited > called, "{rows:#?}");
+    let notice = row_of(&case, "stop", "teammates started");
+    assert!(screen(&capture, "notice").contains(&notice), "{notice:?}");
+    let listed = row_of(&case, "list", "[idle]");
+    // The whole row but its age: a teammate started again is listed without its type.
+    let member = listed.split_inclusive("started").next().unwrap();
+    let list = screen(&capture, "listed");
+    assert!(list.iter().any(|row| row.starts_with(member)), "{list:#?}");
+
     let (stopped, error) = result(&bodies, "toolu_stop");
     assert!(!error, "{stopped}");
     let stopped: Value = serde_json::from_str(&stopped).unwrap();
@@ -681,14 +724,40 @@ fn task_stop_removes_a_teammate() {
         json!({"message": format!("Successfully stopped task: {task} (Worker Alpha)"),
             "task_id": task, "task_type": "in_process_teammate", "command": "Worker Alpha"})
     );
-    let (sent, _) = result(&bodies, "toolu_send");
+    let (launched, _) = result(&bodies, "toolu_a");
+    let mut lines = launched.lines();
+    let id = lines.find_map(|l| l.strip_prefix("agent_id: ")).unwrap();
+    let (sent, error) = result(&bodies, "toolu_send");
+    assert!(!error, "{sent}");
     let sent: Value = serde_json::from_str(&sent).unwrap();
-    assert_eq!(sent["success"], false, "{sent}");
-    assert!(sent["message"]
-        .as_str()
-        .unwrap()
-        .starts_with("No agent named 'alpha' is reachable."));
-    assert_eq!(mate_requests(&bodies, "MATE_ALPHA").len(), 1);
+    let reference = sent["pin"]["ref"].as_str().expect("a short ref").to_owned();
+    assert_eq!(
+        sent,
+        json!({"success": true,
+            "message": "Teammate \"alpha\" was not running; resumed it as an in-process teammate \
+                        with 2 prior messages and your message as its next prompt.",
+            "pin": {"id": id, "name": "alpha", "ref": reference}})
+    );
+    let (list, _) = result(&bodies, "toolu_list");
+    assert!(
+        list.contains(&format!("alpha [{reference}]  ·  running  ·  started ")),
+        "{list}"
+    );
+    // Its next request holds its history and then the message, under its own description.
+    let alpha = mate_requests(&bodies, "MATE_ALPHA");
+    assert_eq!(alpha.len(), 2);
+    assert_eq!(said(alpha[1], "assistant"), ["ALPHA-ONE"]);
+    assert_eq!(
+        said(alpha[1], "user").last().unwrap(),
+        "<teammate-message teammate_id=\"team-lead\" summary=\"Worker Alpha\">\nAFTER_STOP_27\n\
+         </teammate-message>"
+    );
+    // The lead hears of no stop, and of the end of the resumed Turn as of any other.
+    let told: Vec<Value> = (lead_requests(&bodies).iter())
+        .flat_map(|body| notices(body))
+        .collect();
+    let results: Vec<&str> = told.iter().filter_map(|n| n["result"].as_str()).collect();
+    assert_eq!(results, ["ALPHA-ONE", "ALPHA-TWO"], "{told:?}");
 }
 
 /// t-perms: a teammate's calls follow the session's rules and it asks in the lead's dialog; a
@@ -770,7 +839,8 @@ fn a_line_typed_in_a_teammates_view_reaches_it() {
     steps.push(wait_for_within("noted", "NOTED-ONE", WAIT));
     steps.push(keys("down-1", &["Down"]));
     steps.push(keys("down-2", &["Down"]));
-    steps.push(keys("view", &["Enter"]));
+    steps.push(keys("enter", &["Enter"]));
+    steps.push(wait_for("view", "Message @alpha…"));
     steps.extend(submit("sent", "USER_NOTE_27"));
     steps.push(wait_for_within("answered", "ALPHA-TWO", WAIT));
     steps.push(keys("back", &["Escape"]));

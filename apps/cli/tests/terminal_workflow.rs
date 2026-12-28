@@ -32,13 +32,16 @@ const BROWSER: &str =
     include_str!("../../../tests/fixtures/background/workflow-browser-120x40.json");
 const ACTIONS: &str =
     include_str!("../../../tests/fixtures/background/workflow-panel-actions-120x40.json");
+const AGENTS: &str =
+    include_str!("../../../tests/fixtures/background/workflow-panel-agents-120x40.json");
 const RESEARCH: &str = include_str!("../../../tests/fixtures/background/deep-research-120x40.json");
 /// What only a workflow agent's request holds: the first sentence of its instructions.
 const AGENT: &str = "You are an agent that a workflow script started.";
 
 /// The recorded case `name`.
 fn recorded(name: &str) -> Value {
-    let mut cases = [FIXTURE, BROWSER, ACTIONS].into_iter().flat_map(|fixture| {
+    let fixtures = [FIXTURE, BROWSER, ACTIONS, AGENTS].into_iter();
+    let mut cases = fixtures.flat_map(|fixture| {
         let fixture: Value = serde_json::from_str(fixture).unwrap();
         fixture["cases"].as_array().unwrap().clone()
     });
@@ -479,7 +482,8 @@ fn review() -> Vec<Step> {
 }
 
 /// The launch's result and the notification of a completed run, as the Model gets them: the
-/// facts of the recording, in the request after the launch and in the one the end starts.
+/// facts of the recording, in the request after the launch and in the one the end starts. The
+/// result ends by naming /workflows, which shows the run (ticket 99).
 fn assert_told(case: &Case, description: &str, result: &str) {
     let requests = case.main_requests();
     let (launched, error) = result_of(&requests[1], "toolu_wf53_1");
@@ -489,6 +493,10 @@ fn assert_told(case: &Case, description: &str, result: &str) {
         launched.contains(&format!("Summary: {description}")),
         "{launched}"
     );
+    let (_, last) = launched.rsplit_once("\n\n").unwrap();
+    for fact in ["notification", "/workflows"] {
+        assert!(last.contains(fact), "{fact}: {last}");
+    }
     let told = last_texts(&requests[2]);
     for fact in [
         "<status>completed</status>".to_owned(),
@@ -2017,10 +2025,9 @@ fn the_keyword_and_the_setting_add_their_texts_to_typed_turns() {
 /// What every agent of the replays runs at: the default level of their Model.
 const EFFORT: &str = " · medium effort";
 
-/// A recorded row as Ryuzi draws it (ADR 0098): the footer without the actions Ryuzi has not built
-/// (ticket 89), the restart and the filter of agents, and without `Enter to view` where the chosen
-/// phase has no agent; an agent's row with its effort after its Model, unless it waits, cut
-/// before its time where the pane is too narrow for that.
+/// A recorded row as Ryuzi draws it (ADR 0098): the footer without `Enter to view` where the chosen
+/// phase has no agent; an agent's row with its effort after its Model, unless it waits, cut before
+/// its time where the pane is too narrow for that.
 fn built(row: &str, no_agent: bool) -> String {
     let agent = Regex::new(r"^(  │.*│ [ ❯][●✔✘] .*? Opus 5\.5)( · .*?)?( {2,}\d+s │)$").unwrap();
     if let Some(cells) = agent.captures(row) {
@@ -2034,16 +2041,21 @@ fn built(row: &str, no_agent: bool) -> String {
         };
         return format!("{told}  {time}");
     }
+    // One that was stopped tells no time.
+    let blank = " ".repeat(EFFORT.chars().count());
+    if let Some((agent, room)) = row.split_once(" · stopped  ") {
+        if agent.contains("│  ◌ ") && room.starts_with(&blank) {
+            return format!("{agent}{EFFORT} · stopped  {}", &room[blank.len()..]);
+        }
+    }
     let Some(hints) = row.strip_prefix("  ") else {
         return row.to_owned();
     };
     if !hints.ends_with("to close") && !hints.ends_with("to go back") {
         return row.to_owned();
     }
-    let unbuilt = ["f to filter", "r to restart"];
     let hints: Vec<&str> = hints
         .split(" · ")
-        .filter(|hint| !unbuilt.contains(hint))
         .filter(|hint| !(no_agent && *hint == "Enter to view"))
         .collect();
     format!("  {}", hints.join(" · "))
@@ -2885,7 +2897,12 @@ fn an_agent_that_wrote_and_answered_by_a_schema_shows_both() {
             ("middle", 60, 16, "Esc to go back"),
             ("small", 48, 14, "Esc to go back"),
             ("small-top", 48, 14, "Esc to go back"),
-            ("small-agents", 48, 14, "  ↑/↓ to navigate · Esc to go back"),
+            (
+                "small-agents",
+                48,
+                14,
+                "  f to filter · s to save · Esc to go back",
+            ),
         ] {
             let screen = capture.screen(step);
             let rows: Vec<String> = (0..height).map(|n| row(screen, n)).collect();
@@ -3470,4 +3487,103 @@ fn the_view_a_row_opens_tells_a_save_by_a_row_and_a_resume_by_a_notice() {
     });
     let recorded = resumed(&case.screen("ended"));
     assert_eq!(resumed(&shown(&capture, "later")), recorded);
+}
+
+// The keys among the agents of a run's view (F12 R71; ticket 89), replaying
+// workflow-panel-agents-120x40.json.
+
+/// wp-restart: r on the running agent of a run's view cuts its request and sends it again. The
+/// run's one result is the second answer; r does nothing in the phases or on the agent once it is
+/// done.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn r_among_the_agents_sends_the_running_agents_request_again() {
+    let hold = "WF89-CHILD-HOLD go.";
+    let case = Case::held("wp-restart", &[(1, hold), (2, hold)]);
+    let mut steps = submit("run-1", "Run 1.").to_vec();
+    steps.push(wait_for("ran-1", "✻ Waiting for 1 dynamic workflow"));
+    steps.extend(browse("view", "● held-agent"));
+    steps.push(press("phases-r", "r"));
+    steps.extend(pressed("right", "Right", "❯● held-agent"));
+    steps.extend(pressed("agents-r", "r", "❯● held-agent (retry 1)").map(checkpoint));
+    steps.extend([wait_for("done", "❯✔ held-agent"), press("done-r", "r")]);
+    steps.extend(pressed("done-left", "Left", "❯ ✔ Wait"));
+    steps.push(press("escape", "Escape"));
+    steps.push(wait_for("ended", "NOTIFIED-1-EIGHTY-NINE"));
+    let capture = case.launch(steps, |label| {
+        if label == "agents-r" {
+            case.open_gate(2);
+        }
+    });
+    for label in [
+        "view",
+        "phases-r",
+        "right",
+        "agents-r",
+        "done",
+        "done-r",
+        "done-left",
+    ] {
+        case.assert_panel(&capture, label);
+    }
+    let agents = case.agent_requests();
+    assert_eq!(agents.len(), 2);
+    assert_eq!(agents[0]["messages"], agents[1]["messages"]);
+    let requests = case.main_requests();
+    assert_eq!(requests.len(), 3);
+    let told = last_texts(&requests[2]);
+    assert!(
+        told.contains(r#"<result>{"answer":"SECOND-ANSWER"}</result>"#),
+        "{told}"
+    );
+}
+
+/// wp-stop-agent: x among the agents stops the chosen one and not the run, whose next agent
+/// starts; f then shows the agents of one state after the other.
+#[test]
+#[ignore = "needs a Windows pseudo console; run with --ignored"]
+fn x_among_the_agents_stops_one_and_f_shows_those_of_a_state() {
+    let held = [(1, "WF89-CHILD-HOLD go."), (2, "WF89-CHILD-LAST go.")];
+    let case = Case::held("wp-stop-agent", &held);
+    let mut steps = submit("run-1", "Run 1.").to_vec();
+    steps.push(wait_for("ran-1", "✻ Waiting for 1 dynamic workflow"));
+    steps.extend(browse("view", "● first-agent"));
+    steps.extend(pressed("right", "Right", "❯● first-agent"));
+    steps.extend(pressed("agents-x", "x", "● second-agent"));
+    steps.push(checkpoint(press("skipped-x", "x")));
+    steps.extend([
+        wait_for("second", "✔ second-agent"),
+        press("skipped-r", "r"),
+    ]);
+    steps.extend(pressed("f-1", "f", "showing 1 completed"));
+    steps.extend(pressed("f-2", "f", "showing 1 skipped"));
+    steps.extend(pressed("f-3", "f", "Pair · 2 agents"));
+    steps.extend(pressed("escape", "Escape", "Esc to close"));
+    steps.push(press("escape-2", "Escape"));
+    steps.push(wait_for("ended", "NOTIFIED-1-EIGHTY-NINE"));
+    let capture = case.launch(steps, |label| {
+        if label == "skipped-x" {
+            case.open_gate(2);
+        }
+    });
+    for label in [
+        "right",
+        "agents-x",
+        "skipped-x",
+        "skipped-r",
+        "f-1",
+        "f-2",
+        "f-3",
+        "escape",
+    ] {
+        case.assert_panel(&capture, label);
+    }
+    assert_eq!(case.agent_requests().len(), 2);
+    let told = last_texts(case.main_requests().last().unwrap());
+    for fact in [
+        r#"<result>{"a":null,"b":"LAST-ANSWER"}</result>"#,
+        "<agents_error>0</agents_error><agents_skipped>1</agents_skipped>",
+    ] {
+        assert!(told.contains(fact), "{fact}: {told}");
+    }
 }

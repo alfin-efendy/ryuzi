@@ -227,8 +227,10 @@ pub struct Told {
     /// row names none, and no tokens, tool uses or duration (workflow-isolation-print.json,
     /// iso-norepo, records).
     pub attempt: usize,
-    /// An earlier attempt stalled.
-    pub retried: bool,
+    /// Why its last attempt but the present one ended: it stalled, or the person restarted it.
+    pub retried: Option<&'static str>,
+    /// The person stopped its agent alone.
+    pub skipped: bool,
     pub last_tool: Option<String>,
     /// A resumed run was given the call's result: no agent ran for it.
     pub cached: bool,
@@ -288,6 +290,15 @@ impl Progressed {
         self.calls
             .iter()
             .any(|told| told.agent.as_deref() == Some(agent))
+    }
+
+    /// The number of the call the agent `agent` runs, from 1.
+    pub fn running(&self, agent: &str) -> Option<usize> {
+        let runs = |told: &Told| {
+            let ended = told.cached || matches!(told.stage, Stage::Done | Stage::Error);
+            !ended && told.agent.as_deref() == Some(agent)
+        };
+        Some(self.calls.iter().position(runs)? + 1)
     }
 
     /// Names the phase `title` of the run's `meta`.
@@ -383,6 +394,7 @@ impl Progressed {
             let call = &self.calls[at];
             let standing = match call.stage {
                 Stage::Done => Standing::Done,
+                Stage::Error if call.skipped => Standing::Skipped,
                 Stage::Error => Standing::Failed,
                 _ if ended => Standing::Stopped,
                 _ if call.started.is_some() => Standing::Running,
@@ -391,7 +403,7 @@ impl Progressed {
             // As its entry in the snapshot: a stopped call tells no tokens, and one given a saved
             // result neither those nor a time. A running one tells those it has so far
             // (chunk-dy1shxyf.js `Dt`).
-            let settled = matches!(standing, Standing::Done | Standing::Failed);
+            let settled = matches!(call.stage, Stage::Done | Stage::Error);
             let until = match standing {
                 Standing::Running => Some(now),
                 _ => (settled && !call.cached).then_some(call.changed),
@@ -492,16 +504,14 @@ impl Progressed {
         if !unstarted {
             put("attempt", json!(call.attempt));
         }
-        put(
-            "lastAttemptReason",
-            json!(call.retried.then_some("stalled")),
-        );
+        put("lastAttemptReason", json!(call.retried));
         put("lastToolName", json!(call.last_tool));
         put("promptPreview", json!(call.prompt));
         put("promptFramed", json!(call.started.map(|_| true)));
         put("lastProgressAt", json!(call.changed));
         if ended {
             put("error", json!(call.error));
+            put("skipped", json!(call.skipped.then_some(true)));
             put("tokens", json!(call.tokens));
             put("toolCalls", json!(call.tool_calls));
             let started = call.started.unwrap_or(call.queued);
@@ -543,6 +553,7 @@ pub fn recorded(text: &str) -> Option<Seen> {
             phase: text(&entry["phaseTitle"]),
             standing: match entry["state"].as_str()? {
                 "done" => Standing::Done,
+                "error" if entry["skipped"] == true => Standing::Skipped,
                 "error" => Standing::Failed,
                 _ => Standing::Stopped,
             },

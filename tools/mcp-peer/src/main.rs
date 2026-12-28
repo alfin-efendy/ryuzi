@@ -24,7 +24,7 @@ use serde_json::{json, Value};
 const USAGE: &str = "usage: mcp-peer [--log FILE] [--name NAME] [--server-version V] \
 [--protocol-version V] [--tools echo,approve] [--decision allow|deny|invalid] [--fault N=KIND]... \
 [--faults-once FILE] [--hold FILE] [--stall-list] [--echo-title TITLE] [--echo-description TEXT] \
-[--declare-list-changed] [--declare-tasks] [--listen 127.0.0.1:0 [--path /mcp] [--post-response json|sse] \
+[--instructions TEXT] [--declare-list-changed] [--declare-tasks] [--listen 127.0.0.1:0 [--path /mcp] [--post-response json|sse] \
 [--no-session] [--no-get-stream] [--auth] [--list-changed-at N] [--tools-after-change LIST] \
 [--method-status METHOD=CODE]... [--status-header 'NAME: VALUE']...]";
 
@@ -223,6 +223,7 @@ fn parse_args(args: &[String]) -> Result<Args, String> {
             "--delay-list" => options.delay_list = true,
             "--echo-title" => options.echo_title = Some(value()?),
             "--echo-description" => options.echo_description = Some(value()?),
+            "--instructions" => options.instructions = Some(value()?),
             "--decision" => options.decision = Decision::parse(&value()?)?,
             "--fault" => {
                 let spec = value()?;

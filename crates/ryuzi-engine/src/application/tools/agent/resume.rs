@@ -27,6 +27,9 @@ use serde_json::Value;
 /// How long a message waits for the run of a sub-agent that was stopped to end.
 pub(in super::super) const WINDING_DOWN: Duration = Duration::from_secs(10);
 
+/// Why a run that ended without leaving anything is not gone on from.
+const NOTHING_KEPT: &str = "nothing was kept of its last run to go on from";
+
 /// What one run of a sub-agent leaves to go on from: its conversation, up to its last reply or,
 /// without one, its last request, what it has read of the files, and the answered calls of its
 /// runs so far, which its next notification counts on from, and what watched it.
@@ -155,7 +158,7 @@ impl<E: Effects> Actions<E> {
         modes: Vec<DeclaredMode>,
     ) -> Result<Queued, String> {
         let kept = inbox.take_kept(WINDING_DOWN);
-        let kept = kept.ok_or("nothing was kept of its last run to go on from")?;
+        let kept = kept.ok_or(NOTHING_KEPT)?;
         // It would work in a folder that is not there (chunk-r8434nwf.js, worktree_gone; read
         // from source, unmeasured).
         let worktree = kept.worktree.as_ref().map(|(path, _)| path);
@@ -245,6 +248,58 @@ impl<E: Effects> Actions<E> {
             file,
             child,
         })
+    }
+
+    /// Readies the teammate `id`, which left the team and whose run is kept in `run`, to go on from
+    /// it with `prompt`, asked for by the SendMessage call `call`: what starts it, the handle that
+    /// stops it and how many messages its conversation had. Otherwise why it cannot. Unlike a
+    /// sub-agent it is not told that it was stopped
+    /// (fixtures/background/team-lifecycle-120x40.json, t-x-busy).
+    pub(in super::super) fn rejoining(
+        &mut self,
+        id: &str,
+        run: &Inbox,
+        prompt: String,
+        call: &str,
+    ) -> Result<(Queued, Cancel, usize), String> {
+        let mut kept = run.take_kept(WINDING_DOWN).ok_or(NOTHING_KEPT)?;
+        // One that ran on another Provider goes back there under a yes that stands (ADR 0100).
+        if let Err(why) = super::elsewhere::released_again(self, &mut kept.child) {
+            run.keep(kept);
+            return Err(why);
+        }
+        let Kept { mut child, ran, .. } = *kept;
+        let prior = ran.history.len();
+        let message = Message::User(prompt);
+        let mut messages = ran.history;
+        messages.push(message.clone());
+        if let Some(tap) = &child.tap {
+            tap.again(id);
+        }
+        child.resumed = Some(Box::new(Resumed {
+            messages,
+            appended: vec![message],
+            calls: ran.calls,
+            reads: ran.reads,
+            continued: false,
+            worktree: None,
+            resumer: None,
+            run: run.reopen(child.started),
+        }));
+        let cancel = Cancel::default();
+        child.mate = Some(cancel.clone());
+        child.turn = child.turn.fresh();
+        call.clone_into(&mut child.call);
+        // It has the Session's permissions as they are now, and its definition names no mode.
+        let session = self.session_judgement();
+        judged(&child.judgement).resume_in(&judged(&session), Vec::new(), None);
+        let queued = Queued {
+            call: child.call.clone(),
+            description: child.description.clone(),
+            file: PathBuf::new(),
+            child,
+        };
+        Ok((queued, cancel, prior))
     }
 
     /// A sub-agent whose run completed with a message still waiting goes on with it, one message a
@@ -348,7 +403,7 @@ pub(in super::super) fn run_within<E: Effects>(
     let unopened = held.unopened.take();
     let ended = super::drive(
         actions,
-        &child,
+        &mut child,
         &call.id,
         false,
         &mut super::recorded(&unopened, send),

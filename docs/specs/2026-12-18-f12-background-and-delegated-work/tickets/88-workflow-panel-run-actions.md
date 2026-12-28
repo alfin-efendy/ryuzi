@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/88
 type: story
 title: "Stop, pause and save a run from the workflow panel"
-status: ready-for-agent
+status: done
 blocked_by: [32, 73]
 covers: [R71]
 areas: [workflow-panel-runs]

@@ -220,6 +220,7 @@ impl Runner {
             alone: self.alone.clone(),
             observers_on: self.observers_on,
             observing: self.observing.clone(),
+            own_servers: self.own_servers.clone(),
             summaries: self.summaries.as_ref().map(super::Summaries::for_worker),
             keep: self.keep.clone(),
             ..Runner::default()

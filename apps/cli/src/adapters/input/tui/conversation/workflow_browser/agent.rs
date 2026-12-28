@@ -193,6 +193,7 @@ impl Opened {
             Standing::Running => "running",
             Standing::Done => "done",
             Standing::Failed => "failed",
+            Standing::Skipped => "stopped",
             Standing::Stopped => "stopped",
         };
         // A call that names no type starts the default one, but one that failed before an agent

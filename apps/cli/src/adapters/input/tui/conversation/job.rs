@@ -146,10 +146,25 @@ impl Conversation {
     }
 
     /// The name on the composer's rule: the user's, or else the job's (attach-120x40.json
-    /// `launches[0].steps[1]`).
+    /// `launches[0].steps[1]`), or else that of the agent the conversation runs as
+    /// (agent-options-120x40.json, start). That a name goes before the agent's is read from source
+    /// (chunk-kjvk014p.js, `oa`).
     pub(in super::super) fn shown_name(&self) -> Option<String> {
         let name = self.session_name.as_ref();
-        name.or(self.job_reports.name.as_ref()).cloned()
+        name.or(self.job_reports.name.as_ref())
+            .or(self.agent.as_ref())
+            .cloned()
+    }
+
+    /// What the header's row under the Model shows with the folder shown as `folder`: the agent
+    /// the conversation runs as stands before it (agent-options-120x40.json, start). A hidden
+    /// folder leaves the agent alone, which is not recorded.
+    pub(in super::super) fn place(&self, folder: String) -> String {
+        match &self.agent {
+            None => folder,
+            Some(agent) if folder.is_empty() => format!("@{agent}"),
+            Some(agent) => format!("@{agent} · {folder}"),
+        }
     }
 
     /// The name of a background Session's job while the Session asks its user something: it stands

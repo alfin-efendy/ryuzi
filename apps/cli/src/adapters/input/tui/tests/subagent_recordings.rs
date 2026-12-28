@@ -16,6 +16,7 @@ mod choices;
 mod elsewhere;
 mod limits;
 mod messages;
+mod names;
 mod observers;
 mod shell_offer;
 mod teammates;

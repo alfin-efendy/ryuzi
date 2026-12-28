@@ -615,6 +615,7 @@ pub fn summary_of(prompt: &str) -> Option<&str> {
         EVENT_NOTICE,
         super::agent::NOTICE,
         super::workflow::NOTICE,
+        super::workflow::unfinished::NOTICE,
         super::mcp_task::NOTICE,
         super::left_behind::NOTICE,
     ]

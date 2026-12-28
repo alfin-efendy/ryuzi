@@ -167,6 +167,8 @@ pub struct Options {
     pub list_names: Option<String>,
     pub delay_list: bool,
     pub echo_title: Option<String>,
+    /// What the server says of its tools when it is initialized.
+    pub instructions: Option<String>,
     pub echo_description: Option<String>,
     pub decision: Decision,
     /// (call number counted from 1, fault) pairs.
@@ -191,6 +193,7 @@ impl Default for Options {
             list_names: None,
             delay_list: false,
             echo_title: None,
+            instructions: None,
             echo_description: None,
             decision: Decision::Allow,
             faults: Vec::new(),
@@ -337,11 +340,15 @@ impl Peer {
             capabilities["tasks"] =
                 json!({"list": {}, "cancel": {}, "requests": {"tools": {"call": {}}}});
         }
-        json!({
+        let mut answer = json!({
             "protocolVersion": version,
             "capabilities": capabilities,
             "serverInfo": {"name": self.options.name, "version": self.options.server_version}
-        })
+        });
+        if let Some(instructions) = &self.options.instructions {
+            answer["instructions"] = json!(instructions);
+        }
+        answer
     }
 
     fn call(&mut self, id: &Value, params: &Value) -> Vec<Action> {

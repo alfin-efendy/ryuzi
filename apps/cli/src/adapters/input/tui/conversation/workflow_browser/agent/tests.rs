@@ -746,7 +746,7 @@ fn no_row_is_wider_than_the_screen() {
             2 | 3 => {
                 let hint = view.at(48, 14).pop().unwrap();
                 let keys = match level {
-                    2 => "  p to pause · Enter to view · Esc to go back",
+                    2 => "  p to pause · f to filter · Esc to go back",
                     _ => "  x to stop workflow · Esc to go back",
                 };
                 assert_eq!(hint, keys);

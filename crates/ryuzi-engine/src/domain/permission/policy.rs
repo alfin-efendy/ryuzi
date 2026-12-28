@@ -321,12 +321,17 @@ impl Policy {
             }
             Call::WebFetch(host) => self.decide_web_fetch(host),
             Call::Mcp { name, server } => {
-                // Whole-tool denials already remove the tool via disables().
                 let covered = |kind| {
                     self.rules(kind)
                         .iter()
                         .find(|(rule, _)| rule.covers(name, Some(server), kind))
                 };
+                // disables() takes a denied tool of the Session's servers away. One of a
+                // definition's own server stays offered (fixtures/background/
+                // agent-mcp-servers-print.json, inline-deny and inline-deny-server).
+                if covered(Kind::Deny).is_some() {
+                    return Decision::Deny(Denial::ServerRule);
+                }
                 if covered(Kind::Ask).is_none() {
                     if let Some((_, source)) = covered(Kind::Allow) {
                         return Decision::Allow(Grant::Rule(*source));
@@ -4819,6 +4824,30 @@ mod tests {
             policy.add(*kind, rule(text), Source::User);
         }
         policy.decide(mcp_call(name, server), &places())
+    }
+
+    /// A deny rule comes before every other rule and before the mode
+    /// (fixtures/background/agent-mcp-servers-print.json, inline-deny and inline-deny-server).
+    #[test]
+    fn a_deny_rule_refuses_a_call_to_a_tool_server_in_every_mode() {
+        let name = "mcp__peer__echo";
+        for denied in [name, "mcp__peer", "mcp__peer__*"] {
+            for mode in [Mode::Default, Mode::Plan, Mode::BypassPermissions] {
+                for other in [Kind::Allow, Kind::Ask] {
+                    let rules = [(other, name), (Kind::Deny, denied)];
+                    assert_eq!(
+                        mcp(&rules, mode, name, "peer"),
+                        Decision::Deny(Denial::ServerRule),
+                        "{denied} {mode:?}"
+                    );
+                }
+            }
+        }
+        let rules = [(Kind::Deny, "mcp__peer__other")];
+        assert_eq!(
+            mcp(&rules, Mode::Default, name, "peer"),
+            Decision::Ask(Ask::Mcp)
+        );
     }
 
     #[test]

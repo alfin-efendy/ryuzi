@@ -3,8 +3,9 @@
 //! the Provider. One resolver serves every caller (ADR 0036): a bare ID goes to the active
 //! Provider when it serves the ID, else to the one connected Provider that serves it; an ID
 //! several connected Providers serve names no destination and fails without dispatch. The one
-//! exception is a sub-agent's Model family, which the Agent tool offers by name: it names a Model
-//! of the Provider in use as the comparator's alias table does ([`ModelRef::family_member`]).
+//! exception is a Model family that the Agent tool's call or an agent definition names, for a
+//! sub-agent or for the main conversation: it names a Model of the Provider in use as the
+//! comparator's alias table does ([`ModelRef::family_member`]).
 
 /// A Model as selected: the Provider it names, if any, and its ID unchanged.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +78,11 @@ const FAMILIES: [(&str, &str); 4] = [
 /// [`ModelRef::family_member`] reads it, and no Model ID.
 pub fn is_family(selected: &str) -> bool {
     family(selected).is_some()
+}
+
+/// The comparator's Model ID of the family `selected` names.
+pub fn family_id(selected: &str) -> Option<&'static str> {
+    family(selected).map(|(_, id)| *id)
 }
 
 fn family(selected: &str) -> Option<&'static (&'static str, &'static str)> {
