@@ -202,6 +202,9 @@ pub struct Console {
     /// The frame that stood while the last prompt was first drawn. A key read under it may have
     /// been pressed with the prompt already on the screen.
     first_draw: Option<u64>,
+    /// Since when the first frame stands that `discard_before` counts from, for a screen that
+    /// takes a key typed between then and the frame's publication.
+    shown: Option<Instant>,
     /// When the last key was read that reached no screen, because it was split or a dialog was
     /// not taking keys yet.
     pub(in super::super) lost: Option<Instant>,
@@ -262,6 +265,7 @@ impl Console {
             available: reader::available,
             discard_before: 0,
             first_draw: None,
+            shown: None,
             lost: None,
             input_frame: 0,
             frame: 0,
@@ -321,10 +325,14 @@ impl Console {
             };
             match received {
                 Ok(Received::Boundary) => unreachable!("consumed when the question arrived"),
-                Ok(Received::Text(frame, mut text, read)) => {
+                Ok(Received::Text(mut frame, mut text, read)) => {
                     let at = read.at;
                     let partial = read.partial;
                     let arrived = read.arrived();
+                    if frame + 1 == self.discard_before && self.shown.is_some_and(|s| arrived >= s)
+                    {
+                        frame = self.discard_before;
+                    }
                     let gap = arrived.saturating_duration_since(self.taken);
                     // Compare reads before joining a queued suffix to a lone Escape.
                     if self.held.is_some_and(|until| at >= until)
@@ -580,6 +588,15 @@ impl Console {
         self.cutoff(self.available)
     }
 
+    /// As [`Self::first_frame`], right after the frame was written that [`Self::begin_prompt`]
+    /// announced: a key that arrives from now on acts on it, also before it is published.
+    pub fn first_frame_shown(&mut self) -> io::Result<()> {
+        let shown = Instant::now();
+        self.first_frame()?;
+        self.shown = Some(shown);
+        Ok(())
+    }
+
     /// Windows reports resize records in the input stream. On Unix a
     /// SIGWINCH can be the only trace of a shrink followed by a restore.
     pub fn take_resize(&self) -> bool {
@@ -618,6 +635,7 @@ impl Console {
     ) -> io::Result<()> {
         self.publish(available, true)?;
         self.discard_before = self.frame;
+        self.shown = None;
         let dropped = |input: &Input| input.types() && !input.cancels();
         if self.inputs.iter().any(dropped) {
             self.lost = Some(self.read_by());
@@ -917,6 +935,7 @@ pub(super) fn console() -> Console {
         available: || Ok(0),
         discard_before: 0,
         first_draw: None,
+        shown: None,
         lost: None,
         input_frame: 0,
         frame: 0,

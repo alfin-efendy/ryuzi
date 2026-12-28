@@ -272,9 +272,10 @@ fn resume_picker_exit_windows_use_reads() {
         for gap in [800, 801, 799] {
             let mut console = console();
             let at = Instant::now() - Duration::from_secs(2);
-            send_at(&console, 1, key, at);
-            send_at(&console, 1, key, at + Duration::from_millis(gap));
-            send_at(&console, 1, "\x1b", Instant::now() - ESCAPE_HOLD);
+            // The picker's first frame counts one as it is begun and one as it is published.
+            send_at(&console, 2, key, at);
+            send_at(&console, 2, key, at + Duration::from_millis(gap));
+            send_at(&console, 2, "\x1b", Instant::now() - ESCAPE_HOLD);
             let mut hints = 0;
             resume::choose(
                 &mut console,

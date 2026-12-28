@@ -969,3 +969,70 @@ fn a_pause_that_the_reader_cannot_vouch_for_approves_nothing() {
         assert_eq!(asked.end(), end, "{down:?} {enter:?}");
     }
 }
+
+/// The Session picker over one saved Session. Each key of `keys` is read as the picker's first
+/// frame is written, `after` that frame stood on the screen or before; Escape follows once it is
+/// published. Whether a Session was chosen, and how often the picker was drawn.
+fn picked_at_the_first_frame(before: &str, during: &str, after: &str) -> (bool, usize) {
+    use crate::adapters::input::tui::resume;
+    use crate::adapters::output::journal::{Entrypoint, Projects};
+    use crate::adapters::output::profile::tests::Scratch;
+    use crate::application::session::Store;
+    use crate::domain::journal::Record;
+    use crate::domain::session::Message;
+    let scratch = Scratch::new(&format!("first-frame-{:?}", std::thread::current().id()));
+    let store = Projects {
+        data: scratch.0.join("profile"),
+        workspace: scratch.0.join("ws"),
+        entrypoint: Entrypoint::Shell,
+        recipient: None,
+    };
+    let saved = Record::Message(Message::User("SAVED".into()));
+    store.create("saved").append(&saved).unwrap();
+    let mut console = console();
+    let keyboard = Keyboard {
+        reader: Arc::clone(&console.reader),
+        wake: console.wake.clone(),
+    };
+    // A busy machine can date it later than it was typed.
+    keyboard.read(before, Instant::now() + Duration::from_secs(1));
+    let mut frames = 0;
+    let chosen = resume::choose(
+        &mut console,
+        &Boot::default(),
+        &store.workspace,
+        Some(&store),
+        None,
+        |_| None,
+        |_, _| {
+            frames += 1;
+            if frames == 1 {
+                let written = Instant::now();
+                keyboard.read(during, written);
+                // The frame stands long before this one, and is not published yet.
+                keyboard.read(after, written + Duration::from_secs(1));
+                let last = Received::Text(2, "\x1b[27u".into(), Read::new(false, false));
+                keyboard.wake.send(last).unwrap();
+            }
+            Ok(())
+        },
+    )
+    .unwrap();
+    (chosen.is_some(), frames)
+}
+
+/// An Enter typed with the picker on the screen chooses, also before its frame is published. One
+/// typed before that chooses nothing.
+#[test]
+fn an_enter_typed_as_the_session_picker_appears_chooses() {
+    for (keys, chosen) in [
+        (["", "", "\r"], true),
+        (["", "\r", ""], false),
+        (["\r", "", ""], false),
+        (["\r", "\r", ""], false),
+    ] {
+        let [before, during, after] = keys;
+        let (picked, _) = picked_at_the_first_frame(before, during, after);
+        assert_eq!(picked, chosen, "{keys:?}");
+    }
+}

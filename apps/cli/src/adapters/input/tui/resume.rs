@@ -285,9 +285,12 @@ pub(super) fn choose_masked(
             });
         // The names, branches and Model ids of the saved Sessions come from their journals.
         rows.iter_mut().for_each(printable::row);
+        if first {
+            console.begin_prompt()?;
+        }
         draw(rows, cursor)?;
         if first {
-            console.first_frame()?;
+            console.first_frame_shown()?;
             first = false;
         }
         let deadline = cancellation
