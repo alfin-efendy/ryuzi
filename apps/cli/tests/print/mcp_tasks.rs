@@ -16,6 +16,7 @@ use super::{feed, forward, FreshDirs, DUMMY_KEY};
 use crate::common::mock::{text_script, tool_use_script};
 use serde_json::{json, Value};
 use std::fs;
+use std::time::{Duration, Instant};
 
 #[allow(clippy::duplicate_mod)]
 #[path = "../common/mcp_peer.rs"]
@@ -66,12 +67,13 @@ fn strings(value: &Value) -> Vec<String> {
 }
 
 /// One finished run: its stdout records, the bodies of its requests, when the mock logged each,
-/// the peer's log and the test directories.
+/// the peer's log, how long the run went on after its last request and the test directories.
 struct Run {
     records: Vec<Value>,
     bodies: Vec<Value>,
     times: Vec<i64>,
     peer: Vec<Value>,
+    after_last: Duration,
     _dirs: FreshDirs,
 }
 
@@ -191,8 +193,9 @@ fn launch(
     }
     let mut _listening = None;
     let server = if over == "stdio" {
-        // A call that is never answered fails after a minute rather than holding the run.
-        json!({"command": peer(), "args": args, "timeout": 60000})
+        // A call that is never answered fails after a time that no test waits for, rather than
+        // holding the run.
+        json!({"command": peer(), "args": args, "timeout": 180_000})
     } else {
         let (listening, address) = Listening::start(&strings(&json!(args)));
         _listening = Some(listening);
@@ -240,20 +243,35 @@ fn launch(
     for (name, value) in case["env"].as_object().unwrap() {
         command.env(ryuzi_name(name), value.as_str().unwrap());
     }
+    let mut last = (0, Instant::now());
     let output = std::thread::scope(|scope| {
         let run = scope.spawn(|| feed(&mut command, ""));
         while !run.is_finished() {
             let log = mock.log();
             let requests = log
                 .iter()
-                .filter(|record| record["type"].str() == "request");
-            if requests.count() > calls.len() {
+                .filter(|record| record["type"].str() == "request")
+                .count();
+            if requests > calls.len() {
                 fs::write(&release, "").unwrap();
             }
-            std::thread::sleep(std::time::Duration::from_millis(50));
+            if requests != last.0 {
+                last = (requests, Instant::now());
+            }
+            std::thread::sleep(Duration::from_millis(50));
         }
         run.join().unwrap()
     });
+    let requests = mock
+        .log()
+        .iter()
+        .filter(|record| record["type"].str() == "request")
+        .count();
+    // A last request that the loop did not see came just before the end.
+    let after_last = match requests == last.0 {
+        true => last.1.elapsed(),
+        false => Duration::ZERO,
+    };
     let stdout = String::from_utf8(output.stdout).unwrap();
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
@@ -276,6 +294,7 @@ fn launch(
             .lines()
             .map(|line| serde_json::from_str(line).unwrap())
             .collect(),
+        after_last,
         _dirs: dirs,
     };
     (run, stderr)
@@ -789,11 +808,11 @@ fn task_stop_ends_a_moved_call_and_no_notification_follows() {
 fn a_moved_call_that_alone_runs_is_stopped_after_five_seconds() {
     for name in ["stdio-late", "stdio-late-ceiling"] {
         let case = case(name);
-        let began = std::time::Instant::now();
+        let began = Instant::now();
         let run = replay(name, &["--fault", "1=slow:12000"], None, json!([]), None);
         let ran = began.elapsed();
         // Two seconds until the move, then the five.
-        assert!(ran >= std::time::Duration::from_secs(7), "{name}: {ran:?}");
+        assert!(ran >= Duration::from_secs(7), "{name}: {ran:?}");
         assert_eq!(run.bodies.len(), 2, "{name}");
         assert_eq!(run.kinds(), sequence(&case), "{name}");
         check_move(&run, &case, 0);
@@ -830,6 +849,47 @@ fn a_moved_call_waits_with_a_background_command() {
     assert!(run.cancelled(), "the server is told the call is cancelled");
 }
 
+/// A pending wake-up holds the run, but gives a moved call no more time than its five seconds:
+/// a wait ceiling that comes later neither names nor stops the call, and once the wake-up's Turn
+/// ended the run ends without a further wait (chunk-jweyq8hm.js `vD`, `bD` and `Hv.park`: the
+/// deadline runs beside the wake-up and outlives its Turn; not recorded).
+#[test]
+fn a_pending_wake_up_gives_a_moved_call_no_more_time() {
+    let call = |n: usize, name: &str, input: Value| {
+        let id = format!("toolu_{n}");
+        tool_use_script(&format!("msg_{n}"), &id, name, &input.to_string())
+    };
+    let pace = json!({"delaySeconds": 60, "reason": "Watching.", "prompt": "check the build"});
+    let queue = vec![
+        call(1, "mcp__peer__slow", json!({"text": "one"})),
+        call(2, "ScheduleWakeup", pace),
+        text_script("msg_3", "Started."),
+        text_script("msg_4", "Woken."),
+    ];
+    let under = |ceiling| {
+        let env = [("RYUZI_PRINT_BG_WAIT_CEILING_MS", ceiling)];
+        let hang = ["--fault", "1=hang"];
+        let queue = Some(queue.clone());
+        let (run, stderr) = launch("move-none", &hang, queue, json!([]), None, &env);
+        assert_eq!(run.bodies.len(), 4);
+        assert_eq!(texts(run.last(3)), ["check the build"]);
+        let results = run.results();
+        let results: Vec<_> = results.iter().map(|result| &result["result"]).collect();
+        assert_eq!(results, ["Started.", "Woken."]);
+        assert!(run.cancelled(), "the server is told the call is cancelled");
+        (stderr, run.after_last)
+    };
+    let (later, long) = std::thread::scope(|scope| {
+        let later = scope.spawn(|| under("8000"));
+        let long = scope.spawn(|| under("600000"));
+        (later.join().unwrap(), long.join().unwrap())
+    });
+    let ends = |(stderr, waited): &(String, Duration)| {
+        stderr.is_empty() && *waited < Duration::from_secs(5)
+    };
+    assert!(ends(&later) && ends(&long), "{later:?}, {long:?}");
+}
+
 /// A moved call whose server never answers does not hold the run: print mode's wait ceiling stops
 /// it as it stops the other background work without a deadline (chunk-jweyq8hm.js `Hv.park` and
 /// `Nv`, chunk-mtjk75ex.js `I$a`, and the recorded stdio-beside), a ceiling below the call's five
@@ -840,10 +900,10 @@ fn a_moved_call_waits_with_a_background_command() {
 fn the_wait_ceiling_ends_a_moved_call_that_is_never_answered() {
     let env = [("RYUZI_PRINT_BG_WAIT_CEILING_MS", "1000")];
     let hang = ["--fault", "1=hang"];
-    let began = std::time::Instant::now();
+    let began = Instant::now();
     let (run, stderr) = launch("move-none", &hang, None, json!([]), None, &env);
     let ran = began.elapsed();
-    assert!(ran >= std::time::Duration::from_secs(7), "{ran:?}");
+    assert!(ran >= Duration::from_secs(7), "{ran:?}");
     assert_eq!(run.bodies.len(), 2);
     assert_eq!(
         stderr.trim_end(),

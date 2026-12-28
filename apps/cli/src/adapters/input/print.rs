@@ -1390,8 +1390,9 @@ type Ready<'a, E> = dyn FnMut(&Actions<E>, &'static str) + 'a;
 const WAIT_STEP: Duration = Duration::from_millis(50);
 
 /// How long print mode waits for observers at work and for moved calls to tool servers once
-/// nothing else runs, the Turns that reports and ended calls start meanwhile included
-/// (chunk-jweyq8hm.js, `hc`, `vD`, `bD` and `windDownDeadline`). It then stops them without a word
+/// nothing else runs, the Turns that reports and ended calls start meanwhile included, and for
+/// moved calls the wait for a wake-up and its Turn too (chunk-jweyq8hm.js, `hc`, `vD`, `bD` and
+/// `windDownDeadline`). It then stops them without a word
 /// (fixtures/background/mcp-move-trouble-print.json, stdio-late).
 const LAST_WAIT: Duration = Duration::from_secs(5);
 
@@ -1464,8 +1465,10 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
 ) -> Result<T, ExitCode> {
     let interrupt = run.interrupt.clone();
     let ceiling = background_ceiling(|name| env::var(name).ok());
-    // Since when nothing but observers and moved calls runs.
+    // Since when nothing but observers and moved calls runs, and whether those calls were let go
+    // of while a wake-up was still pending.
     let mut alone: Option<Instant> = None;
+    let mut let_go = false;
     while completed(&outcome) && awaited(&run.actions()) {
         let idle = Instant::now();
         let mut waiting = false;
@@ -1507,8 +1510,9 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
                 return Ok(outcome);
             }
             let wakes = actions.next_wakeup().is_some();
-            match actions.works() || wakes {
-                true => alone = None,
+            // A pending wake-up holds the run, but gives a moved call no more time.
+            match actions.works() || (wakes && !actions.awaits_mcp_task()) {
+                true => (alone, let_go) = (None, false),
                 false => _ = alone.get_or_insert_with(Instant::now),
             }
             match actions.only_observers() && !wakes {
@@ -1521,6 +1525,7 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
                 && idle.elapsed() >= ceiling
                 && actions.wait_ceiling_applies()
                 && (alone.is_none() || late)
+                && !let_go
             {
                 let observers = actions.stop_observers();
                 let mut stopped = actions.stop_monitors();
@@ -1574,7 +1579,10 @@ fn notification_turns<P: FnOnce(), E: Effects + Send + 'static, T>(
                 }
                 break Further::Stopped(stopped);
             }
-            if late {
+            if late && wakes {
+                // The calls run on: one answered before the wake-up is told all the same.
+                let_go = true;
+            } else if late {
                 actions.stop_observers();
                 actions.stop_mcp_tasks();
                 return Ok(outcome);

@@ -213,6 +213,11 @@ impl<E: Effects> Actions<E> {
             || self.agents.has_lent()
     }
 
+    /// Whether a moved call to a tool server still runs, or its end is still to be told.
+    pub fn awaits_mcp_task(&self) -> bool {
+        !self.mcp_tasks.is_empty()
+    }
+
     /// Whether an observer still has work, or a report of one waits for the main conversation.
     pub fn observing(&self) -> bool {
         (self.agents.observing.as_ref()).is_some_and(|observing| observing.busy())
