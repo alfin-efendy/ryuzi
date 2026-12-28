@@ -1114,7 +1114,9 @@ fn an_observers_send_reaches_no_session() {
     let mut actions = Actions::new(Policy::default(), places(), &mut memory);
     actions.enable_agents_with(&Default::default(), agents, None, switches);
     actions.set_peers(machine.clone());
-    actions.run_as(&mut Default::default(), "lead").unwrap();
+    actions
+        .run_as(&mut Default::default(), "lead", None)
+        .unwrap();
     let (started, deliveries) = std::sync::mpsc::channel::<Arc<Pairing>>();
     let started = Mutex::new(started);
     actions.observe_with(Arc::new(move |_, observer| {

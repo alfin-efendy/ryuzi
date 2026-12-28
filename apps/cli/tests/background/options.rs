@@ -167,6 +167,42 @@ fn options_on_either_side_of_bg_reach_the_first_request() {
     owned.end();
 }
 
+/// `agent-append`: the text of `--append-system-prompt` reaches the request after the agent's own
+/// instructions (the order from chunk-apeq4vjx.js, `dKs`), and the job keeps both options; a
+/// launch without it has no such text.
+#[test]
+fn an_appended_text_beside_an_agent_reaches_the_first_request() {
+    let recording = recorded(VALUES);
+    let probe = placed();
+    let mut owned = Owned::new(&probe);
+    let mock = probe.mock();
+    for (count, label) in [(1, "both"), (2, "agent")] {
+        let expected = recorded_launch(&recording, "agent-append", label);
+        let run = probe.bg(&words(&expected["argv"]), &mock);
+        owned.record();
+        let short = launched(&run, &expected);
+        let request = turn(&mock, PROMPT, count);
+        let first = &expected["firstRequest"];
+        assert_eq!(first["agentInstructionInSystem"], true);
+        let main = request["system"][2]["text"].as_str().unwrap();
+        let (instructions, after) = main.split_once("one word.").expect(label);
+        assert!(instructions.contains("BLO_AGENT_INSTRUCTION"), "{main}");
+        assert_eq!(
+            after.trim(),
+            first["appendedLine"].as_str().unwrap_or_default(),
+            "{label}"
+        );
+        let options = kept(&probe, &short);
+        // The recording's job keeps the Model that its setting names too, which no option gave.
+        let given = words(&expected["argv"]);
+        let flags = words(&expected["respawnFlags"]);
+        for pair in flags.chunks(2).filter(|pair| given.contains(&pair[0])) {
+            assert!(options.windows(2).any(|kept| kept == pair), "{options:?}");
+        }
+    }
+    owned.end();
+}
+
 /// The stdio server `name` as a config names it.
 fn server(probe: &Probe, name: &str) -> Value {
     let log = probe.dirs.harness().join(format!("{name}.jsonl"));

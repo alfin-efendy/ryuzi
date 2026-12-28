@@ -419,6 +419,33 @@ fn a_definitions_model_selects_the_main_model() {
     );
 }
 
+/// The text of an append option follows the agent's own instructions, whichever of `--agent` and
+/// the `agent` setting names the agent (fixtures/background/bg-launch-values-piped.json,
+/// agent-append, records that both reach the request; chunk-apeq4vjx.js, `dKs`, read from source,
+/// has the order).
+#[test]
+fn an_appended_text_follows_the_main_agents_instructions() {
+    let agents = json!({"reviewer": {"description": "D", "prompt": "REVIEWER_PROMPT"}});
+    let agents = agents.to_string();
+    let setting = Setup {
+        settings: vec![("user", json!({"agent": "reviewer"}).to_string())],
+        ..Setup::default()
+    };
+    let option = ["--agent", "reviewer"];
+    for (named, setup) in [(&option[..], Setup::default()), (&[], setting)] {
+        let argv = ["-p", "Do the work.", "--agents", &agents];
+        let append = ["--append-system-prompt", "APPENDED_TEXT"];
+        let argv = [&argv[..], named, &append].concat();
+        let main = ToolRun::new(&argv, &setup, |_| Vec::new());
+        assert_eq!(main.requests.len(), 1, "{named:?}: {}", main.stderr());
+        assert_eq!(
+            instructions(&body(&main, 0)),
+            "REVIEWER_PROMPT\n\nAPPENDED_TEXT",
+            "{named:?}"
+        );
+    }
+}
+
 /// Edge: a definition replaces a built-in type and a file agent of its name, in the list and in
 /// a call.
 #[test]
