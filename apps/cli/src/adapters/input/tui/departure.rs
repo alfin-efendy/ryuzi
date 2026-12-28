@@ -44,13 +44,13 @@ impl Departure {
         }
     }
 
-    /// Takes the press read at `read`; whether the person waits no longer. A key held down and
-    /// two quick presses are one.
-    fn again(&mut self, read: Instant) -> bool {
+    /// Takes the press read at `read`, or up to `by`; whether the person waits no longer. A key
+    /// held down and two quick presses are one.
+    fn again(&mut self, read: Instant, by: Instant) -> bool {
         if read.saturating_duration_since(self.pressed) < HELD {
-            self.from = read;
+            self.from = by;
         }
-        self.pressed = read;
+        self.pressed = by;
         read.saturating_duration_since(self.from) >= AGAIN
     }
 
@@ -74,14 +74,15 @@ impl Shell<'_> {
                 "Cannot open agents — {commands} would be lost. Run or clear {them} first."
             ));
         }
+        let by = read + self.conversation.read_late;
         let leaves = match &mut self.conversation.departure {
-            Some(departure) => departure.again(read),
+            Some(departure) => departure.again(read, by),
             None => !self.works() || self.conversation.replying(),
         };
         if leaves {
             self.depart();
         } else if self.conversation.departure.is_none() {
-            self.conversation.departure = Some(Departure::new(read));
+            self.conversation.departure = Some(Departure::new(by));
             self.say(FINISHING.to_owned());
         }
     }
@@ -248,7 +249,9 @@ mod tests {
             ),
         ] {
             let mut departure = Departure::new(start);
-            let taken: Vec<bool> = presses.iter().map(|ms| departure.again(at(*ms))).collect();
+            let taken: Vec<bool> = (presses.iter())
+                .map(|ms| departure.again(at(*ms), at(*ms)))
+                .collect();
             assert_eq!(taken.last(), Some(&last), "{presses:?}");
             assert!(!taken[..taken.len() - 1].contains(&true), "{presses:?}");
         }
