@@ -3916,7 +3916,10 @@ fn drive<E: Effects>(
                 }
                 _ => break result,
             };
+            let line = Message::User(USER_INTERRUPT.into());
             if interrupted {
+                // As a Turn's own record, for the teammate's view, before the teammate rests.
+                let _ = record(&line, None);
                 team.turn_interrupted(&child.turn.id);
             } else {
                 team.turn_ended(&child.turn.id, outcome);
@@ -3931,13 +3934,8 @@ fn drive<E: Effects>(
                 Err(_) if sent.is_empty() => {}
                 Err(_) => messages = sent,
             }
-            if interrupted {
-                let line = Message::User(USER_INTERRUPT.into());
-                // As a Turn's own record, for the teammate's view.
-                let _ = record(&line, None);
-                if !refused_call {
-                    messages.push(line);
-                }
+            if interrupted && !refused_call {
+                messages.push(line);
             }
             let Some(prompt) = team.wait(&child.turn.id, cancel) else {
                 break Err(TurnError::Interrupted);

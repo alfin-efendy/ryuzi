@@ -450,10 +450,12 @@ fn escape_in_a_teammates_view_drops_the_pointer_first() {
         assert!(shell.conversation.agents_running(), "{label}");
         for _ in 0..2 {
             shell.key(Key::Esc);
-            shell.wait(|s| s.screen()[39].trim_end().ends_with("idle"));
+            shell.wait(|s| {
+                let screen = s.screen();
+                screen[12].trim_end() == INTERRUPTED_ROW && screen[39].trim_end().ends_with("idle")
+            });
             let screen = shell.screen();
             assert!(screen[1].starts_with("Viewing @alpha"), "{screen:#?}");
-            assert_eq!(screen[12].trim_end(), INTERRUPTED_ROW, "{screen:#?}");
             assert!(screen[39].starts_with("  ● alpha"), "{screen:#?}");
         }
         let draft = if step == "typed" { "x" } else { "" };
