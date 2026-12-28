@@ -593,7 +593,10 @@ fn a_cancel_of_the_answers_in_one_go_with_a_lost_key_is_taken() {
         scene.read(300, "x");
         scene.settle();
         let rows = scene.shell.conversation.panel_at(120, 40).unwrap();
-        assert!(rows.iter().any(|row| row == "❯ 1. Submit answers"), "{rows:#?}");
+        assert!(
+            rows.iter().any(|row| row == "❯ 1. Submit answers"),
+            "{rows:#?}"
+        );
         for (ms, key) in (500..).step_by(200).zip(cancel) {
             scene.press(ms, key);
         }
