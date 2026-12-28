@@ -915,8 +915,17 @@ mod tests {
     /// only: `flood` sends 10,000 notifications once the listing after the first has reached it,
     /// and answers that listing when Ryuzi has answered a ping sent after them, so after reading
     /// them all; `silent` never answers a listing after the first; `closing` ends, closing its
-    /// output, when the second call arrives. `unanswering` never answers a call.
+    /// output, when the second call arrives. `unanswering` never answers a call. `broken` is as
+    /// `closing`, and once started again it tells so in the file `again` and ends without an
+    /// answer when the file `go` is there.
     fn list_changed_peer(mode: &str) {
+        if mode == "broken" && Path::new("requests").exists() {
+            let mut options = fs::OpenOptions::new();
+            let mut again = options.create(true).append(true).open("again").unwrap();
+            writeln!(again, "started").unwrap();
+            wait_for_peer_within(Duration::from_secs(20), || Path::new("go").exists());
+            return;
+        }
         if mode == "stuck" && Path::new("requests").exists() {
             // Started again: it answers nothing, and the end of its input does not end it.
             fs::write("again", std::process::id().to_string()).unwrap();
@@ -971,7 +980,7 @@ mod tests {
                 "tools/call" if mode == "unanswering" => continue,
                 "tools/call" => {
                     calls += 1;
-                    if matches!(mode, "closing" | "stuck") && calls == 2 {
+                    if matches!(mode, "closing" | "stuck" | "broken") && calls == 2 {
                         break;
                     }
                     let content = json!([{"type":"text","text":"ECHO:one"}]);
@@ -1767,6 +1776,39 @@ mod tests {
         assert_eq!(answered_text(&third), Ok(json!("ECHO:b")));
         assert_eq!(answered_text(&start("t4", "c")), Ok(json!("ECHO:c")));
         assert_eq!(sent(&requests(&scratch), "initialize").len(), 2);
+    }
+
+    /// Calls that wait for a closed server which cannot start again share the one attempt and its
+    /// failure. That stands for the calls after them too, also for one its caller waits for: the
+    /// comparator keeps a stdio server's failed connection as it keeps a good one
+    /// (chunk-bh762e2f.js `Mn` and `Fo`; read from the source, not recorded).
+    #[test]
+    fn calls_that_need_a_server_which_cannot_start_share_one_attempt() {
+        use crate::application::tools::{mcp::Mcp, Cancel};
+        let scratch = Scratch::new("mcp-restart-broken");
+        let mut client = probe_client("broken", &scratch);
+        assert!(answer_apart(&mut client, "t1").is_ok());
+        assert!(answer_apart(&mut client, "t2").is_err());
+        let starts = || {
+            let told = fs::read_to_string(scratch.0.join("again")).unwrap_or_default();
+            told.lines().count()
+        };
+        let cancel = Cancel::default();
+        let calls = ["t3", "t4", "t5"].map(|id| {
+            let call = client.start_call("probe", "echo", &echo_call(id), &cancel, Tasks::Off);
+            call.unwrap()
+        });
+        wait_for_peer_within(Duration::from_secs(20), || starts() == 1);
+        fs::write(scratch.0.join("go"), "").unwrap();
+        let limit = Duration::from_secs(20);
+        let whys = calls.map(|call| done(call.recv_timeout(limit).expect("an answer")));
+        let whys = whys.map(|failed| failed.unwrap_err());
+        let one = starts();
+        assert!(whys.iter().all(|why| *why == whys[0]), "{whys:?}");
+        assert_eq!(answer_apart(&mut client, "t6").unwrap_err(), whys[0]);
+        let waited_for = client.call_with_cancel("probe", "echo", &echo_call("t7"), &cancel);
+        assert_eq!(waited_for.unwrap_err(), whys[0]);
+        assert_eq!((one, starts()), (1, 1));
     }
 
     /// The Turn's end ends the wait for a server that is started again and does not answer, for

@@ -1251,8 +1251,8 @@ impl Client {
         let mut relisted = Vec::new();
         for (name, peer) in &mut self.peers {
             // While a call starts the server, there is nothing to take up yet.
-            let started =
-                unless_held(&peer.again).and_then(|mut again| again.as_mut()?.peer.take());
+            let started = unless_held(&peer.again)
+                .and_then(|mut again| again.as_mut()?.as_mut().ok()?.peer.take());
             if let Some(started) = started {
                 peer.replace(started);
             }
@@ -1494,7 +1494,7 @@ impl Drop for Client {
     }
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Error {
     Timeout,
     StdioTimeout(String),
@@ -1522,8 +1522,10 @@ pub struct Peer {
 }
 
 /// The server that takes the place of a closed one. The call that starts it has this meanwhile,
-/// and the others that need the server wait for it.
-type Again = Arc<Mutex<Option<Started>>>;
+/// and the others that need the server wait for it. A server that could not be started stays so:
+/// the comparator tries only a server with an address again by itself (chunk-bh762e2f.js `Mn` and
+/// `Fo`, chunk-m334g0ej.js `D7n`; read from the source, not recorded).
+type Again = Arc<Mutex<Option<Result<Started, Error>>>>;
 
 /// A server that a call started again.
 struct Started {
@@ -2093,12 +2095,13 @@ impl Peer {
     }
 
     /// Starts a closed server again with the settings `saved`, once for all the calls that need
-    /// it: what a call to it uses, and where the call leaves what it leaves. It keeps the existing
-    /// inventory and numbers its requests afresh. `cancel` ends the wait for the server or for the
-    /// call that starts it, and the start itself, which the next call that needs it makes again.
+    /// it: what a call to it uses, and where the call leaves what it leaves, or why it could not be
+    /// started. It keeps the existing inventory and numbers its requests afresh. `cancel` ends the
+    /// wait for the server or for the call that starts it, and the start itself, which the next
+    /// call that needs it makes again.
     fn start_again(
         saved: &Launch,
-        again: &Mutex<Option<Started>>,
+        again: &Mutex<Option<Result<Started, Error>>>,
         cancel: Option<&Cancel>,
     ) -> Result<(PipeCall, Arc<Mutex<Left>>), Error> {
         let mut again = loop {
@@ -2111,7 +2114,7 @@ impl Peer {
             }
         };
         if again.is_none() {
-            let (peer, _) = Self::connect_in_slot(
+            let connected = Self::connect_in_slot(
                 &saved.config,
                 &saved.workspace,
                 None,
@@ -2119,20 +2122,28 @@ impl Peer {
                 &Slot::default(),
                 Discovery::Restart,
                 cancel,
-            )?;
-            let call = peer.pipe_call().expect("a started server has a pipe");
-            *again = Some(Started {
-                call: PipeCall {
-                    timeout: saved.timeout,
-                    launched: true,
-                    ..call
-                },
-                apart: peer.apart.clone(),
-                peer: Some(peer),
+            );
+            let started = connected.map(|(peer, _)| {
+                let call = peer.pipe_call().expect("a started server has a pipe");
+                Started {
+                    call: PipeCall {
+                        timeout: saved.timeout,
+                        launched: true,
+                        ..call
+                    },
+                    apart: peer.apart.clone(),
+                    peer: Some(peer),
+                }
             });
+            match started {
+                Err(error) if cancel.is_some_and(Cancel::is_cancelled) => return Err(error),
+                started => *again = Some(started),
+            }
         }
-        let started = again.as_ref().expect("the server was started");
-        Ok((started.call.clone(), started.apart.clone()))
+        match again.as_ref().expect("a start was tried") {
+            Ok(started) => Ok((started.call.clone(), started.apart.clone())),
+            Err(error) => Err(error.clone()),
+        }
     }
 
     /// Starts the server again if a call found it closed ([`Peer::start_again`]).
@@ -2143,7 +2154,7 @@ impl Peer {
         Self::start_again(saved, &self.again, cancel)?;
         let started = lock(&self.again)
             .as_mut()
-            .and_then(|again| again.peer.take());
+            .and_then(|again| again.as_mut().ok()?.peer.take());
         if let Some(started) = started {
             self.replace(started);
         }
