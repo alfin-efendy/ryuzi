@@ -319,12 +319,6 @@ impl Judgement {
         })
     }
 
-    /// Whether the server of the tool `name` says that it only reads. A tool without the hint
-    /// counts as one that writes.
-    pub(super) fn mcp_only_reads(&self, name: &str) -> bool {
-        (self.mcp_tools.iter()).any(|tool| tool.spec.name == name && tool.read_only)
-    }
-
     pub(super) fn enabled_mcp<'a>(&'a self, model: &'a str) -> impl Iterator<Item = ToolSpec> + 'a {
         self.mcp_tools
             .iter()

@@ -204,7 +204,8 @@ mod tests {
     /// What the fake servers did, in order: their starts, the calls they got and their ends.
     type Log = Arc<Mutex<Vec<String>>>;
 
-    /// A server that serves `echo`, and `late` from the first call on when it is to change.
+    /// A server that serves `echo`. When it is to change it serves `late` too from the first call
+    /// on, and says no more that `echo` only reads.
     struct Fake {
         server: Server,
         changes: bool,
@@ -249,6 +250,7 @@ mod tests {
                 .unwrap()
                 .push(format!("call {server} {tool}"));
             if std::mem::take(&mut self.changes) {
+                self.server.tools[0].read_only = false;
                 self.server.tools.push(self::tool("late"));
                 self.added.push(format!("mcp__{server}__late"));
             }
@@ -499,6 +501,38 @@ mod tests {
             let log = log.lock().unwrap();
             let called = log.iter().any(|line| line == "call probe echo");
             assert_eq!(called, reads, "{what}: {log:?}");
+        }
+    }
+
+    /// A server that says no more that its tool only reads is taken at its word: in plan mode the
+    /// next call does not run by a rule, whichever conversation had the call that brought the
+    /// change.
+    #[test]
+    fn a_hint_that_a_server_takes_back_runs_no_further_call_in_plan_mode() {
+        for client in [Entrypoint::Print, Entrypoint::Shell] {
+            for by_sub_agent in [false, true] {
+                let log = Log::default();
+                let mut memory = Memory::default();
+                let mut actions = session(client, &mut memory, agent("keeper", "Described"), &log)
+                    .with_tool_search(|_| Some("false".to_owned()));
+                let mut changing = fake("probe", "dynamic", &log);
+                changing.changes = true;
+                changing.server.tools[0].read_only = true;
+                actions.set_mcp(changing);
+                match client {
+                    Entrypoint::Shell => actions.set_shell_mode(Mode::Plan),
+                    Entrypoint::Print => actions.set_mode(Mode::Plan),
+                }
+                let echo = |id: &str| uses(call(id, "mcp__probe__echo", "{}"));
+                let replies = match by_sub_agent {
+                    true => vec![vec![launch()], echo("e"), done(), echo("f"), done()],
+                    false => vec![echo("e"), vec![launch()], echo("f"), done(), done()],
+                };
+                let _ = turn(&mut actions, replies);
+                let did = log.lock().unwrap().clone();
+                let calls = did.iter().filter(|line| *line == "call probe echo");
+                assert_eq!(calls.count(), 1, "{client:?} {by_sub_agent}");
+            }
         }
     }
 

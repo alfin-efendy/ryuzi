@@ -384,11 +384,12 @@ fn replay(choice: &str) -> Capture {
         probe.write_settings(&json!({"permissions":{"ask":[NAME]}}).to_string());
     }
     let plans = choice.starts_with("plan");
-    if plans {
+    let saves = choice.ends_with("save");
+    if plans && !saves {
         probe.write_settings(&json!({"permissions":{"allow":[NAME]}}).to_string());
     }
     let (id, value) = match choice {
-        "save" => ("toolu_m2_c2_1", "first"),
+        _ if saves => ("toolu_m2_c2_1", "first"),
         "unsafe" => ("unsafe", unsafe_text.as_str()),
         _ => ("toolu_mc_tc_1", "one"),
     };
@@ -396,7 +397,7 @@ fn replay(choice: &str) -> Capture {
         echo(id, value),
         text_script(
             "msg_2",
-            if choice == "save" {
+            if saves {
                 "ECHO1_DONE"
             } else {
                 "ECHO_CALL_DONE"
@@ -423,7 +424,7 @@ fn replay(choice: &str) -> Capture {
         argv.extend(["--disallowedTools", NAME]);
     } else if choice != "plan-reads" {
         steps.push(wait_for("question", "Do you want to proceed?"));
-        if choice == "save" {
+        if saves {
             steps.extend([keys("select", &["Down"]), sleep("selected", 300)]);
         }
         steps.push(keys(
@@ -447,13 +448,18 @@ fn replay(choice: &str) -> Capture {
             keys("enter", &["Enter"]),
         ]);
     }
-    if choice == "save" {
+    if saves {
         steps.extend([
             wait_for("first", "ECHO1_DONE"),
             text("next", "Call echo again."),
             keys("enter", &["Enter"]),
-            wait_for("done", "ECHO2_DONE"),
         ]);
+        // The saved rule runs no call in plan mode.
+        if plans {
+            steps.push(wait_for("asked again", "Do you want to proceed?"));
+            steps.push(keys("yes", &["Enter"]));
+        }
+        steps.push(wait_for("done", "ECHO2_DONE"));
     } else {
         steps.push(wait_for("done", "ECHO_CALL_DONE"));
     }
@@ -494,8 +500,8 @@ fn replay(choice: &str) -> Capture {
         .filter(|r| r["msg"]["method"] == "tools/call")
         .collect();
     let saved = ws.join(".ryuzi/settings.local.json");
-    assert_eq!(saved.exists(), choice == "save");
-    assert_eq!(requests.len(), if choice == "save" { 4 } else { 2 });
+    assert_eq!(saved.exists(), saves);
+    assert_eq!(requests.len(), if saves { 4 } else { 2 });
     let result = &requests[1]["messages"].as_array().unwrap().last().unwrap()["content"][0];
     assert_eq!(result["tool_use_id"], id);
     if rejected || choice == "deny" {
@@ -531,7 +537,7 @@ fn replay(choice: &str) -> Capture {
                 json!([{"type":"text","text":"echo: one"}])
             );
         }
-        if choice == "save" {
+        if saves {
             let settings: Value = serde_json::from_slice(&fs::read(saved).unwrap()).unwrap();
             assert_eq!(settings, json!({"permissions":{"allow":[NAME]}}));
             assert_eq!(calls.len(), 2);
@@ -755,13 +761,14 @@ fn mcp_ask_rule_cannot_save() {
 }
 
 /// In plan mode an allow rule does not run a server's tool: the person is asked, and only a yes
-/// runs it. One the server says only reads is judged by the rules, as in the default mode
+/// runs it, also after a yes that saved its rule. One the server says only reads is judged by the
+/// rules, as in the default mode
 /// (background/agent-mcp-servers-print.json, session-plan-allowed and
 /// session-plan-readonly-allowed; the shell's question is read from chunk-apeq4vjx.js, `BVt`).
 #[test]
 #[ignore = "pseudo-console lane"]
 fn mcp_plan_asks_over_an_allow_rule() {
-    for choice in ["plan-yes", "plan-no", "plan-reads"] {
+    for choice in ["plan-yes", "plan-no", "plan-save", "plan-reads"] {
         replay(choice);
     }
 }

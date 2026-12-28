@@ -1348,7 +1348,7 @@ impl<E: Effects> Actions<E> {
                         Call::Mcp {
                             name,
                             server,
-                            read_only: judged.mcp_only_reads(name),
+                            read_only: judged.shell_mode() == Mode::Plan && self.only_reads(name),
                         },
                         &judged.places,
                         judged.shell_mode(),

@@ -187,8 +187,6 @@ pub(super) struct Definition {
     pub server: McpServer<'static>,
     /// One of the two sign-in tools supplied for a challenged server.
     pub is_auth_tool: bool,
-    /// [`Tool::read_only`].
-    pub read_only: bool,
     /// The number of the client whose server has it.
     pub client: u64,
 }
@@ -199,6 +197,17 @@ impl Client {
         let client = self.lock();
         client.map_or_else(Vec::new, |client| {
             definitions(self.number, client.servers(), added, &[])
+        })
+    }
+
+    /// Whether the server of the tool `name` says that it only reads, by the last list taken up.
+    fn only_reads(&self, name: &str) -> bool {
+        self.settle();
+        let client = self.lock();
+        let servers = client.as_ref().map_or(&[][..], |client| client.servers());
+        servers.iter().any(|server| {
+            let mut reading = server.tools.iter().filter(|tool| tool.read_only);
+            reading.any(|tool| server.full_name(tool) == name)
         })
     }
 
@@ -286,7 +295,6 @@ fn definitions(
                 spec,
                 server,
                 is_auth_tool,
-                read_only: tool.read_only,
                 client,
             });
         }
@@ -643,6 +651,19 @@ impl<E: Effects> Actions<E> {
             return None;
         }
         judged.add_mcp_tools(specs, model)
+    }
+
+    /// Whether the server of the tool `name` says that it only reads. A tool without the hint
+    /// counts as one that writes.
+    pub(super) fn only_reads(&self, name: &str) -> bool {
+        let number = {
+            let judged = self.judged();
+            let mut tools = judged.mcp_tools.iter();
+            let tool = tools.find(|tool| tool.spec.name == name);
+            tool.map(|tool| tool.client)
+        };
+        let client = number.and_then(|number| self.mcp.get(number));
+        client.is_some_and(|client| client.only_reads(name))
     }
 
     /// What the Session's client gives by `read`, the default without one.

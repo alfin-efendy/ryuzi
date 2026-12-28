@@ -779,7 +779,7 @@ pub fn run_with_hooks<E: Effects>(
                                 // session-plan-readonly.
                                 name if matches!(ask, Ask::Mcp)
                                     && mode == Mode::Plan
-                                    && !actions.judged().mcp_only_reads(name) =>
+                                    && !actions.only_reads(name) =>
                                 {
                                     format!("Cannot call {name} while in plan mode.")
                                 }
