@@ -838,13 +838,10 @@ fn the_question_about_another_provider_sends_nothing_in_one_go_with_a_lost_key()
             }
             assert_eq!(scene.asking(), !sends, "{way}: {keys:?}");
             if sends {
-                scene.shell.wait(|shell| !shell.conversation.busy());
+                scene.shell.wait(|_| second.requests().len() == 1);
+            } else {
+                assert!(second.requests().is_empty(), "{way}: {keys:?}");
             }
-            assert_eq!(
-                second.requests().len(),
-                usize::from(sends),
-                "{way}: {keys:?}"
-            );
         }
     }
 }
