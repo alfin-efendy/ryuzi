@@ -41,6 +41,14 @@ A sub-agent's requests went out on what answered the Turn that launched it, so a
 
 An agent file's Model and a workflow call's Model work alike. The Agent tool's own `model` member keeps its four families.
 
+**Amended 2026-12-28 (an emptied conversation whose agents still report).** The orchestrator decided this in the task that asked for it, by the owner's delegation. The sentences above that say that nothing is asked once `/clear` or a rewind emptied the conversation hold only while no agent has anything to report. A conversation goes to another Provider by the person's yes alone, also when it is empty, while a background sub-agent, a workflow, a teammate or an observer of its own that works for the Session is still at work, or something of theirs waits to be told: the end of one, also of one that the person stopped, a message or a report. All of that goes where the conversation goes, and a workflow starts its later agents there.
+
+- It is the question of `/model`, which says besides that agents still report, that their results go there without a new prompt, and that a workflow goes on there. A conversation with history is told so too while agents still report. A no leaves the Model as it is.
+- It holds for every way to another Provider: `/model` with a name or from its list; a Combo with a target on a Provider the conversation is not on, which names those Providers; and a login after the conversation lost its Model, by a logout or a removed account, which then gives the conversation no Model of its own accord, as with history, so that `/model` asks.
+- `/clear` ends the team and what the conversation's own observers still had to report, so neither is asked about then.
+- Nobody is asked anew where nobody can answer: print mode chooses its Model at the launch alone, before anything runs.
+- A background command, a monitor and a tool server's task are no agents and are not asked about, although the notice of their end reaches the Provider the conversation is on by then.
+
 ## Options not chosen
 
 - **A permission rule or a setting that allows a Provider.** It would be the standing consent ADR 0010 keeps to a person, and a repository could carry it.
@@ -67,6 +75,7 @@ An agent file's Model and a workflow call's Model work alike. The Agent tool's o
 - A sub-agent from before the conversation was emptied and put on a Combo: `a_combo_takes_along_no_sub_agent_from_before_it` in the same file.
 - What a yes leaves as it is, and a sub-agent that its call waits for: `a_yes_loosens_no_permission_mode` and `a_sub_agent_its_call_waits_for_goes_elsewhere_after_the_yes` in the same file.
 - An observer of what a sub-agent elsewhere starts: `an_observer_of_what_a_sub_agent_elsewhere_starts_stays_with_the_conversation` in the same file. One whose type names a Model of the Provider that the conversation left: `an_observers_own_model_is_left_when_the_conversation_changes_its_provider` in `apps/cli/src/adapters/input/tui/tests/subagent_recordings/observers.rs`. One of a sub-agent, after the conversation went to another Provider: `a_sub_agents_observer_follows_the_conversation_to_no_other_provider` in that file. One at work while the conversation goes to another Provider: `a_digest_that_waited_goes_where_the_conversation_went` there, and one of an emptied conversation: `an_emptied_conversation_takes_no_observer_to_another_provider`.
+- An emptied conversation whose agents still report, for each kind of them and each way to another Provider: `apps/cli/src/adapters/input/tui/tests/subagent_recordings/emptied.rs`; a workflow, against two mock Providers: `a_workflow_from_before_goes_elsewhere_by_a_yes_alone` in `apps/cli/tests/terminal_agent_providers.rs`.
 - Who may be asked: `only_a_persons_yes_lets_a_sub_agent_go_to_another_provider` in `crates/ryuzi-engine/src/domain/release.rs`.
 - The refusals that stay: `a_qualified_model_of_another_provider_still_needs_consent` in `apps/cli/tests/tool_loop/agent_model.rs`.
 - No recording: the reference has no second Provider.
