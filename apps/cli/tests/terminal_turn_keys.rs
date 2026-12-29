@@ -119,8 +119,10 @@ fn replay(id: &str) {
             steps.push(quick(keys(&format!("{label}-key"), &[key.str()])));
         }
         steps.push(match label {
-            "question" => quick(observe_text(label, "Do you want to", 3000)),
-            "write" => quick(observe_text(label, "Do you want to create", 3000)),
+            // Every case has them. After Shift+Tab the question also waits for its hold, which left
+            // 2.5 of 3 s: on a loaded machine the snapshot caught the frame half written.
+            "question" => quick(observe_text(label, "Do you want to", 20_000)),
+            "write" => quick(observe_text(label, "Do you want to create", 20_000)),
             "done" => observe_text(label, "DONE", 3500),
             "panel" => observe_text(label, "mkdir key-marker", 3000),
             // The frame that follows the key. 600 ms and the 150 ms settle leave the 750 ms
