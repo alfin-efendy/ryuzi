@@ -412,6 +412,9 @@ impl<'a> Cleanup<'a> {
                 .any(|line| line == format!("{head} {reference}"))
         {
             self.tell(&["update-ref", "--no-deref", "-d", &reference, head])?;
+            // Where a push was told to remember its remote, as `git branch -D` forgets it too.
+            let remembered = format!("branch.{branch}");
+            let _ = self.tell(&["config", "--local", "--remove-section", &remembered]);
         }
         drop(entering);
         direct(&place)?;

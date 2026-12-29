@@ -243,10 +243,13 @@ fn a_commit_a_remote_has_keeps_no_worktree() {
     let bench = Bench::new("cleanup-pushed");
     let path = bench.changed(|path| {
         bench.commit(path);
-        bench.git_in(path, &["push", "-q", "origin", "HEAD"]);
+        bench.git_in(path, &["push", "-q", "-u", "origin", "HEAD"]);
     });
+    let config = || bench.git(&["config", "--local", "--list"]);
+    assert!(config().contains("branch.worktree-agent-a"));
     bench.clean();
     bench.assert_gone(&path);
+    assert!(!config().contains("branch.worktree-agent-a"));
 }
 
 /// Without any remote, a worktree on the commit it was made from has no work (local-only, old).
