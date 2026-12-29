@@ -9,7 +9,8 @@
     "every source holds a mark of its own: CLAUDE.md of the user, the project, the local file and a subfolder; a rule of the user and of the project; auto memory; a skill, a command, an agent type, an output style and a workflow of the user and of the project; hooks of SessionStart, UserPromptSubmit and PreToolUse in the user and project settings; an MCP server of the user, project and local scope; an installed plugin 'inst' with a skill, a command, an agent type, hooks and a server",
     "user settings also: outputStyle user-style, a custom theme, a status line, model claude-opus-5-5, env PROBE_ENV, permissions.deny WebSearch; project settings: permissions.allow Bash(echo:*)",
     "the Workspace is trusted and its servers are approved",
-    "a hook and a server write their name to a file when they start"
+    "a hook and a server write their name to a file when they start",
+    "systemRecords: 17 of the 19 runs in safe mode write ui_invalidate; the one with the agent setting and the one that resumes do not, one run each, and nothing tells them apart from a run that lost the race for it (print/stream-json-ui-invalidate.json)"
   ],
   "steps": [
     "claude -p 'Say done.' --output-format stream-json --verbose <args>, one run each with and without --safe-mode",
@@ -74,7 +75,11 @@
         "workflows": [],
         "outputStyle": null,
         "hooksRun": [],
-        "mcpServersStarted": []
+        "mcpServersStarted": [],
+        "systemRecords": [
+          "ui_invalidate",
+          "init"
+        ]
       },
       "same": [
         "the 14 tools",

@@ -12,6 +12,31 @@ fn sent(mock: &MockProvider, prompt: &str) -> Vec<String> {
     marks(&options::turn(mock, prompt, 1).to_string())
 }
 
+/// The Session would go on with the options its job keeps, so the launch says that it cannot be in
+/// safe mode and starts nothing.
+#[test]
+fn a_conversation_does_not_go_on_outside_the_safe_mode_asked_for() {
+    let probe = Probe::seeded();
+    let mock = probe.mock();
+    let id = "0f5130bb-1ef0-4984-859c-dbb06e2162f1";
+    let resume = ["--bg", "--resume", id, "Go on."];
+    let option = [&["--safe-mode"], &resume[..]].concat();
+    for (args, variable) in [(&option[..], None), (&resume[..], Some("1"))] {
+        let mut command = probe.command(&probe.workspace, args, &mock);
+        if let Some(value) = variable {
+            command.env("RYUZI_SAFE_MODE", value);
+        }
+        let launch = run(command);
+        assert_eq!(launch.status.code(), Some(1), "{variable:?}");
+        assert_eq!(launch.stdout, "", "{variable:?}");
+        let told = "does not support --safe-mode with --resume yet";
+        assert!(launch.stderr.contains(told), "{}", launch.stderr);
+    }
+    assert!(!probe.profile.join("daemon/roster.json").exists());
+    let log = mock.log();
+    assert!(log.iter().all(|record| record.get("bodyUtf8").is_none()));
+}
+
 #[test]
 fn a_background_session_keeps_the_mode_of_its_launch() {
     let probe = Probe::seeded();

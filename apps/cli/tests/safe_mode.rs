@@ -128,6 +128,15 @@ impl Run {
             .unwrap_or_else(|| panic!("no init record: {} {}", self.stdout(), self.stderr()))
     }
 
+    /// The subtypes of the system records, in order.
+    fn system(&self) -> Vec<String> {
+        (self.stdout().lines())
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .filter(|record| record["type"] == "system")
+            .map(|record| record["subtype"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
     fn answered(&self, context: &str) {
         assert_eq!(
             self.output.status.code(),
@@ -191,6 +200,9 @@ fn every_source_is_on_without_safe_mode_and_off_with_it() {
     off.answered("--safe-mode");
     off.off("--safe-mode");
     assert!(!off.bodies[0].contains("statusline-setup"));
+    let records = strings(&recorded["expected"]["everything"]["safeMode"]["systemRecords"]);
+    assert_eq!(off.system(), records);
+    assert!(!on.system().contains(&"ui_invalidate".to_owned()));
     let (on, off) = (on.init(), off.init());
     assert_eq!(off["mcp_servers"], json!([]));
     let listed = off.to_string();
@@ -259,6 +271,44 @@ fn a_seed_folder_is_not_registered() {
     assert_eq!(fs::read_to_string(&file).unwrap(), before);
     bench.run(&["-p", "hi"]).answered("without");
     assert!(fs::read_to_string(&file).unwrap().contains("seeded"));
+}
+
+/// The commands beside a Session tell and keep what is on the disk, in safe mode too.
+#[test]
+fn the_commands_beside_a_session_are_the_same() {
+    let bench = Bench::new();
+    let config = bench.dirs.dir("config");
+    let files = [
+        config.join("plugins/known_marketplaces.json"),
+        config.join("plugins/installed_plugins.json"),
+        config.join("settings.json"),
+    ];
+    let kept = || {
+        files
+            .each_ref()
+            .map(|file| fs::read_to_string(file).unwrap())
+    };
+    let before = kept();
+    let list = ["plugin", "marketplace", "list"];
+    let normal = bench.run(&list);
+    assert!(normal.stdout().contains("market"), "{}", normal.stderr());
+    assert_eq!(bench.run_with(&list, Some("1")).stdout(), normal.stdout());
+    assert_eq!(kept(), before);
+
+    // One server more, beside those that a Session in safe mode does not load.
+    let state = config.join(".ryuzi.json");
+    let servers = || {
+        let state: Value = serde_json::from_str(&fs::read_to_string(&state).unwrap()).unwrap();
+        state["mcpServers"].as_object().unwrap().clone()
+    };
+    let mut expected: Vec<String> = servers().keys().cloned().collect();
+    assert_eq!(expected, ["muser"]);
+    let add = ["mcp", "add", "-s", "user", "more", "--", "more-server"];
+    let added = bench.run_with(&add, Some("1"));
+    assert_eq!(added.output.status.code(), Some(0), "{}", added.stderr());
+    expected.push("more".into());
+    assert_eq!(servers().keys().cloned().collect::<Vec<_>>(), expected);
+    assert_eq!(kept(), before);
 }
 
 /// `variable`: the values that turn it on.

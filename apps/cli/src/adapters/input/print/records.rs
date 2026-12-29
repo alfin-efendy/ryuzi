@@ -2262,9 +2262,10 @@ pub(super) fn simple(var: impl Fn(&str) -> Option<String>) -> bool {
 }
 
 /// Writes system/ui_invalidate with event `ui.render` for the Session `session`: with the hooks
-/// off, in simple mode or by disableAllHooks, once, just before the run's first system/init, with
-/// no plugin UI host (fixtures/print/stream-json-ui-invalidate.json;
-/// fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json, cases 0 to 3).
+/// off, in simple mode, by disableAllHooks or in safe mode, once, just before the run's first
+/// system/init, with no plugin UI host (fixtures/print/stream-json-ui-invalidate.json;
+/// fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json, cases 0 to 3;
+/// fixtures/settings/safe-mode-print.json, everything).
 pub(super) fn ui_invalidate(session: &str) {
     let record = json!({"type":"system","subtype":"ui_invalidate","event":"ui.render"});
     system(record, session);

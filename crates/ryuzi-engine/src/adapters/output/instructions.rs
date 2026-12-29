@@ -86,8 +86,8 @@ pub fn load(places: &Places<'_>) -> Loaded {
 /// the Bash tool (`offers_bash`); and the environment message, which names every `additional`
 /// working directory. `added` are the `--add-dir` folders whose instruction files are read too
 /// when `RYUZI_ADDITIONAL_DIRECTORIES_AGENTS_MD` is set; `RYUZI_DISABLE_AGENTS_MDS` and safe mode
-/// leave out every instruction file, and with it what a read would attach. An import from outside the
-/// working directory loads only with the `hasAgentsMdExternalIncludesApproved` of the `projects`
+/// leave out every instruction file, and with it what a read would attach. An import from outside
+/// the working directory loads only with the `hasAgentsMdExternalIncludesApproved` of the `projects`
 /// entry trust is read from: the repository root, or else `working`.
 pub fn session(
     mode: &str,

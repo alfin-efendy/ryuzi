@@ -36,8 +36,8 @@ pub(super) fn holding(location: &Path) -> Option<PathBuf> {
 
 /// Registers the marketplaces of the seed folders for the session that begins in `workspace`: each
 /// that is there, from the first folder that has it. What the user added or declares under the same
-/// name stays. With an enabled plugin that is not installed, an empty list of installs is made. Nothing
-/// is registered in safe mode.
+/// name stays. With an enabled plugin that is not installed, an empty list of installs is made.
+/// Nothing is registered in safe mode.
 pub fn register(workspace: &Path) {
     if safe_mode::on() {
         return;

@@ -939,8 +939,8 @@ impl<E: Effects> Actions<E> {
 
     /// Takes the switches of the Cron tools and of /loop from the environment (ADR 0004), each
     /// on for a true value: RYUZI_DISABLE_CRON turns the tools and /loop off, RYUZI_SAFE_MODE
-    /// leaves the jobs on disk alone,
-    /// RYUZI_LOOP_KEEPALIVE and RYUZI_LOOP_PERSISTENT change how a loop goes on.
+    /// leaves the jobs on disk alone, RYUZI_LOOP_KEEPALIVE and RYUZI_LOOP_PERSISTENT change how a
+    /// loop goes on.
     pub fn with_cron(self, var: impl Fn(&str) -> Option<String>) -> Self {
         let on = |name| {
             let value = var(name).map(|value| value.trim().to_ascii_lowercase());

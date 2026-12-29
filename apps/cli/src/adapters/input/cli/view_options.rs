@@ -698,8 +698,6 @@ pub(crate) mod tests {
         assert_eq!(run.view(&all, None).map(|_| ()), Ok(()));
     }
 
-    /// The Session's process takes back the view's words, those its shell does not read apart, and
-    /// nothing that the view does not write.
     /// A Session the view dispatches is in the view's safe mode, by its option or its variable.
     #[test]
     fn a_view_in_safe_mode_dispatches_in_safe_mode() {
@@ -716,6 +714,8 @@ pub(crate) mod tests {
         }
     }
 
+    /// The Session's process takes back the view's words, those its shell does not read apart, and
+    /// nothing that the view does not write.
     #[test]
     fn a_dispatched_sessions_words_are_read_back() {
         let words = [

@@ -112,11 +112,14 @@ impl Profile {
     }
 
     fn reload(&mut self) {
+        // The default keys alone, with the file unread (fixtures/settings/safe-mode-120x40.json,
+        // keys).
+        if safe_mode::on() {
+            return;
+        }
         self.stamp = self.stamp();
         let platform = Platform::current();
         self.loaded = match fs::read_to_string(&self.path) {
-            // The default keys alone (fixtures/settings/safe-mode-120x40.json, keys).
-            _ if safe_mode::on() => None,
             Ok(raw) => Some(parse(&raw, platform)),
             Err(error) if error.kind() == io::ErrorKind::NotFound => None,
             Err(error) => Some(Loaded::error(platform, Diagnostic::read(error))),
