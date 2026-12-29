@@ -3025,8 +3025,8 @@ fn refuses_a_write(case: &str) {
         let requests: Vec<Value> = mock.finish().iter().map(body).collect();
 
         // The rows of each recorded step above the footer, without the sign that blinks, the
-        // times, the tokens and the verb of a Turn's end. The call's own row names the tool here,
-        // not the type, and the rows below it, while it waits, give the files' whole paths.
+        // times, the tokens and the verb of a Turn's end. The rows below the call's own, while it
+        // waits, give the files' whole paths here.
         let shown = |row: &str| {
             let row = row.trim_start_matches(['●', ' ']);
             if row.starts_with('✻') && row.contains("· done ") {
@@ -3048,7 +3048,7 @@ fn refuses_a_write(case: &str) {
             for n in rows.filter(|n| step["rows"].get(n.to_string().as_str()).is_some()) {
                 assert_eq!(
                     shown(&row(&capture, label, n)),
-                    shown(&recorded(step, n)).replace("reviewer(", "Agent("),
+                    shown(&recorded(step, n)),
                     "{way}, {label}, row {n}"
                 );
             }
