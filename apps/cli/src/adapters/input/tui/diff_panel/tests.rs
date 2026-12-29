@@ -3,10 +3,12 @@
 
 use std::fs;
 use std::process::Command;
+use std::sync::mpsc::{channel, TryRecvError};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use super::told::PAUSE;
 use super::*;
 use crate::adapters::output::profile::tests::Scratch;
 use crate::domain::patch;
@@ -30,18 +32,18 @@ fn case(name: &str) -> Value {
     cases.find(|case| case["name"] == name).unwrap().clone()
 }
 
-fn numbered(count: usize) -> String {
+pub(super) fn numbered(count: usize) -> String {
     (1..=count).map(|n| format!("line {n}\n")).collect()
 }
 
-struct Work {
+pub(super) struct Work {
     scratch: Scratch,
-    root: PathBuf,
+    pub root: PathBuf,
 }
 
 impl Work {
     /// The files of the fixture in a repository, uncommitted.
-    fn new(name: &str) -> Self {
+    pub fn new(name: &str) -> Self {
         let scratch = Scratch::new(&format!("diff-panel-{name}"));
         let root = scratch.0.join("ws");
         let work = Self { scratch, root };
@@ -68,12 +70,12 @@ impl Work {
         assert!(output.status.success(), "{args:?}: {output:?}");
     }
 
-    fn commit(&self) {
+    pub fn commit(&self) {
         self.git(&["add", "-A"]);
         self.git(&["commit", "-q", "-m", "one"]);
     }
 
-    fn write(&self, name: &str, text: impl AsRef<[u8]>) {
+    pub fn write(&self, name: &str, text: impl AsRef<[u8]>) {
         let path = self.root.join(name);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
@@ -81,7 +83,7 @@ impl Work {
 
     /// Changes `old` of the file `name` to `new` as an Edit does: its path as the row names it,
     /// and what it changed.
-    fn edit(&self, name: &str, old: &str, new: &str) -> (String, Edited) {
+    pub fn edit(&self, name: &str, old: &str, new: &str) -> (String, Edited) {
         let before = fs::read_to_string(self.root.join(name)).unwrap_or_default();
         let after = match old {
             "" => new.to_owned(),
@@ -186,7 +188,7 @@ fn prepared(name: &str) -> (Work, Vec<Turn>) {
     (work, turns)
 }
 
-fn look() -> Look {
+pub(super) fn look() -> Look {
     Look {
         colours: Colours::default(),
         plain: true,
@@ -383,12 +385,12 @@ fn an_attached_diff_cannot_speak_for_the_system() {
 fn a_file_renamed_from_a_hidden_one_is_hidden() {
     let (work, _) = prepared("diff-odd");
     let mut panel = Panel::new(reader(work.root.clone()));
-    while panel.reading.is_some() {
+    while panel.told.waits() {
         std::thread::sleep(Duration::from_millis(5));
         let denied = |path: &Path| path.ends_with("old-name.txt");
         panel.poll(denied, reader(work.root.clone()));
     }
-    assert_eq!(panel.hidden, 1);
+    assert_eq!(panel.told.denied.len(), 1);
     assert!(panel.files().iter().all(|file| file.path != "new-name.txt"));
 }
 
@@ -411,7 +413,7 @@ fn the_reader_ends_with_the_panel() {
 #[test]
 fn changes_are_read_again_after_a_pause() {
     let mut panel = Panel::new(|_| WorkingDiff::Unavailable);
-    while panel.reading.is_some() {
+    while panel.told.waits() {
         std::thread::sleep(Duration::from_millis(1));
         panel.poll(|_| false, |_| unreachable!());
     }
@@ -420,7 +422,7 @@ fn changes_are_read_again_after_a_pause() {
     panel.poll(|_| false, |_| panic!("read again at once"));
     let next = panel.deadline(read).expect("a time to look again");
     assert!(next <= read + PAUSE);
-    while panel.reading.is_none() {
+    while !panel.told.waits() {
         std::thread::sleep(Duration::from_millis(5));
         panel.poll(|_| false, |_| WorkingDiff::Merging);
     }

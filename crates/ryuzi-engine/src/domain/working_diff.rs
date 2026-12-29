@@ -2,6 +2,7 @@
 //! Turn changed (tests/fixtures/terminal/diff-panel-120x40.json).
 
 use std::path::PathBuf;
+use std::time::SystemTime;
 
 use super::patch::{self, Hunk, Kind};
 
@@ -47,6 +48,8 @@ pub struct ChangedFile {
     pub added: usize,
     pub removed: usize,
     pub body: Body,
+    /// When it was last written; None for a file that is gone, and for a Turn's.
+    pub modified: Option<SystemTime>,
 }
 
 /// What a file's own view shows.

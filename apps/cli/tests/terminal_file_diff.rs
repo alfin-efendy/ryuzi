@@ -1,10 +1,15 @@
 //! What a Bash call shows of the files it changed, and the panel of /diff, on a 120x40 pseudo
 //! console (seam S2; F08 R6 and R44), against fixtures/terminal/bash-file-diff-120x40.json and
 //! fixtures/terminal/diff-panel-120x40.json. The panel's keys in every recorded case are replayed
-//! without a console in `tui/diff_panel/tests.rs`.
+//! without a console in `tui/diff_panel/tests.rs`. What /diff shows beside the fullscreen
+//! transcript is in `terminal_file_diff/sidebar.rs`.
 #![cfg(windows)]
 
 mod common;
+#[path = "common/mouse.rs"]
+mod mouse;
+#[path = "terminal_file_diff/sidebar.rs"]
+mod sidebar;
 
 use std::fs;
 use std::path::PathBuf;
@@ -117,8 +122,19 @@ impl Bench {
         &self,
         mock: &MockProvider,
         args: &[&str],
+        steps: Vec<Step>,
+        variables: &[(&'static str, String)],
+    ) -> Capture {
+        self.launch_sized(mock, args, steps, variables, (120, 40))
+    }
+
+    fn launch_sized(
+        &self,
+        mock: &MockProvider,
+        args: &[&str],
         mut steps: Vec<Step>,
         variables: &[(&'static str, String)],
+        size: (usize, usize),
     ) -> Capture {
         steps.extend(exit_by_ctrl_c_twice());
         let mut extra = vec![
@@ -128,9 +144,7 @@ impl Bench {
             ("PATH", git_path()),
         ];
         extra.extend_from_slice(variables);
-        let capture = self
-            .probe
-            .launch_with(args, &self.ws, (120, 40), &steps, &extra);
+        let capture = self.probe.launch_with(args, &self.ws, size, &steps, &extra);
         assert_eq!(capture.exit_code(), 0);
         capture
     }
@@ -311,7 +325,7 @@ fn without_either_only_bypass_permissions_shows_it() {
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn safe_mode_shows_both_diffs() {
     replay_calls("safe-mode", "safe-mode", &[]);
-    walk("safe-mode", "default");
+    walk("safe-mode");
 }
 
 #[test]
@@ -428,10 +442,9 @@ fn slash(line: &str) -> [Step; 2] {
     [text("type-slash", line), keys("enter-slash", &["Enter"])]
 }
 
-/// Opens the panel after two Turns and walks it, with the renderer `tui`.
-fn walk(name: &str, tui: &str) {
-    let mut case = Case::new("diff-panel-120x40.json", name);
-    case.recorded["userSettings"]["tui"] = json!(tui);
+/// Opens the panel after two Turns and walks it.
+fn walk(name: &str) {
+    let case = Case::new("diff-panel-120x40.json", name);
     let bench = Bench::new(&case);
     let mock = bench.mock(&bench.turns(), &[]);
     let mut steps = two_turns();
@@ -450,15 +463,7 @@ fn walk(name: &str, tui: &str) {
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn the_panel_shows_files_turns_and_lines_as_recorded() {
-    walk("diff-inline", "default");
-}
-
-/// The fullscreen renderer draws the same panel above its composer until the one beside the
-/// transcript is there (fixtures/terminal/diff-panel-fullscreen-120x40.json, f02 ticket 48).
-#[test]
-#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
-fn the_fullscreen_renderer_draws_the_same_panel() {
-    walk("diff-inline", "fullscreen");
+    walk("diff-inline");
 }
 
 /// `[ ask ]` sends the file's diff with the next prompt alone, in Ryuzi's words.

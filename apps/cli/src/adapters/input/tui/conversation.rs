@@ -2694,6 +2694,20 @@ impl Conversation {
         self.panel.is_some()
     }
 
+    /// Whether the open panel is a Turn's question to the person, which stands under the
+    /// transcript with the changes of /diff beside both. The one of a plan stands across the
+    /// screen (tests/fixtures/terminal/diff-sidebar-120x40.json, over and question).
+    pub(super) fn asks_beside(&self) -> bool {
+        use Panel::{Collect, Permission, Switch};
+        let panel = self.panel.as_ref();
+        panel.is_some_and(|panel| matches!(panel, Permission(_) | Collect(_) | Switch(_)))
+    }
+
+    /// The Session's journal, where it is kept.
+    pub(super) fn journal_path(&self) -> Option<std::path::PathBuf> {
+        self.journal.as_ref().and_then(transcript_path)
+    }
+
     /// Whether a call's permission prompt or a sub-agent's question about another Provider is
     /// open, or its answer is not Yes and the Turn has not
     /// taken it yet.

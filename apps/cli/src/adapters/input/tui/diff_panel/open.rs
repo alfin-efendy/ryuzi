@@ -14,10 +14,13 @@ use crate::adapters::output::git;
 const DISMISSED: &str = "Diff dialog dismissed";
 
 impl Shell<'_> {
-    /// `/diff`, typed as `line`: opens the panel or closes the open one.
+    /// `/diff`, typed as `line`: opens the panel or closes the open one, which in the fullscreen
+    /// renderer stands beside the transcript.
     pub(in crate::adapters::input::tui) fn toggle_diff(&mut self, line: String) {
         let folder = self.folder();
-        let said = if self.diff.take().is_some() {
+        let said = if !self.composer.classic && self.reader.is_none() {
+            self.toggle_side()
+        } else if self.diff.take().is_some() {
             DISMISSED
         } else if !git::in_repository(&folder) {
             NO_REPOSITORY
@@ -34,7 +37,7 @@ impl Shell<'_> {
     }
 
     /// The Turns of the conversation that changed files with a file tool.
-    fn changing_turns(&self) -> Vec<Turn> {
+    pub(super) fn changing_turns(&self) -> Vec<Turn> {
         let mut turns = Vec::new();
         let points = self.conversation.prompt_points();
         for (at, point) in points.iter().enumerate() {
@@ -70,6 +73,7 @@ impl Shell<'_> {
 
     /// Takes the changes the panel waits for.
     pub(in crate::adapters::input::tui) fn poll_diff(&mut self) {
+        self.poll_side();
         if self.diff.is_none() {
             return;
         }
@@ -84,7 +88,8 @@ impl Shell<'_> {
     }
 
     pub(in crate::adapters::input::tui) fn diff_deadline(&self, now: Instant) -> Option<Instant> {
-        self.diff.as_ref().and_then(|panel| panel.deadline(now))
+        let panel = self.diff.as_ref().and_then(|panel| panel.deadline(now));
+        [panel, self.side_deadline(now)].into_iter().flatten().min()
     }
 
     /// Whether the open panel took `key`. It stands above the composer, so what has the keys
@@ -106,11 +111,14 @@ impl Shell<'_> {
         {
             return false;
         }
+        if self.side_key(key, width, height) {
+            return true;
+        }
         let Some(panel) = &mut self.diff else {
             return false;
         };
         // Without the keys the panel is closed after a Turn is stopped and vim's insert mode left.
-        let sooner = self.conversation.busy() || composer.vim_editing();
+        let sooner = self.conversation.busy() || self.composer.vim_editing();
         if *key == Key::Esc && sooner && !panel.has_the_keys() {
             return false;
         }
@@ -118,13 +126,7 @@ impl Shell<'_> {
             Pressed::Taken => {}
             Pressed::Passed => return false,
             Pressed::Closed => self.diff = None,
-            Pressed::Ask(path, attached) => {
-                let waiting = &mut self.conversation.attached;
-                *waiting = match waiting.as_ref().is_some_and(|waits| waits.path == path) {
-                    true => None,
-                    false => attached,
-                };
-            }
+            Pressed::Ask(path, attached) => self.attach(&path, attached),
         }
         true
     }
@@ -136,6 +138,9 @@ impl Shell<'_> {
         width: usize,
         height: usize,
     ) -> Option<Boxed> {
+        if let Some(narrow) = self.too_narrow(width) {
+            return Some(narrow);
+        }
         let panel = self.diff.as_ref()?;
         let most = frame.free_above(width, height)?;
         let attached = self.conversation.attached.as_ref();

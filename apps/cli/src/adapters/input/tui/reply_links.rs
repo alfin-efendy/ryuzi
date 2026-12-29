@@ -461,7 +461,7 @@ dd ee",
             let mut selection = Selection::default();
             for _ in 0..2 {
                 let row = (first.clone(), 0, url);
-                selection.start(cell, view, at, (120, 40), 0, row);
+                selection.start(cell, view, at, (120, 40), (0, 120), row);
             }
             let (from, to) = selection.range(view).expect("a selection");
             assert_eq!(

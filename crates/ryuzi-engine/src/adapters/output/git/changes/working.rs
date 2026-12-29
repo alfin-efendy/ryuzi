@@ -120,6 +120,7 @@ fn read(root: &Path, temporary: &Path, stopped: Stopped<'_>) -> Option<WorkingDi
                     added: 0,
                     removed: 0,
                     body: Body::Untracked,
+                    modified: None,
                 });
             }
         }
@@ -129,6 +130,10 @@ fn read(root: &Path, temporary: &Path, stopped: Stopped<'_>) -> Option<WorkingDi
     }
     if few {
         listed.sort_by(|one, other| one.path.cmp(&other.path));
+        for file in &mut listed {
+            let written = std::fs::symlink_metadata(root.join(&file.path));
+            file.modified = written.and_then(|file| file.modified()).ok();
+        }
         changes.listed = listed;
     }
     Some(WorkingDiff::Read(changes))
@@ -166,6 +171,7 @@ fn counted(told: &str) -> Option<Vec<ChangedFile>> {
             added: added.parse().unwrap_or(0),
             removed: removed.parse().unwrap_or(0),
             body: if binary { Body::Binary } else { Body::Empty },
+            modified: None,
         });
     }
     Some(files)

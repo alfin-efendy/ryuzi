@@ -68,6 +68,7 @@ mod default_footer;
 mod description_recordings;
 mod dialog_clicks;
 mod dialog_digits;
+mod diff_sidebar;
 mod effort_notice;
 mod effort_panel;
 mod enter_plan;
@@ -558,6 +559,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         see_worktree: |_| panic!("a test would ask git"),
         workflow_warnings: Vec::new(),
         diff: None,
+        side: diff_panel::side::Side::unkept(),
     }
 }
 

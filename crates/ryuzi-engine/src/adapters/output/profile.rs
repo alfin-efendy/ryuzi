@@ -435,6 +435,25 @@ pub fn copy_on_select() -> Option<bool> {
         .and_then(Value::as_bool)
 }
 
+/// Whether the changes beside the transcript were last left open or closed, as `diffSidebarOpen`
+/// of the global state file tells; None for who never did either
+/// (fixtures/terminal/diff-sidebar-120x40.json).
+pub fn diff_sidebar_open() -> Option<bool> {
+    GlobalState::load()?.state.get(DIFF_SIDEBAR)?.as_bool()
+}
+
+const DIFF_SIDEBAR: &str = "diffSidebarOpen";
+
+/// Records that the changes beside the transcript were opened or closed.
+pub fn record_diff_sidebar(open: bool) -> io::Result<()> {
+    if let Some(path) = state_file() {
+        update_file(&path, |state| {
+            state.insert(DIFF_SIDEBAR.into(), Value::Bool(open));
+        })?;
+    }
+    Ok(())
+}
+
 /// Records that a trailing backslash and Enter inserted a newline, as `hasUsedBackslashReturn`.
 pub fn record_backslash_return() -> io::Result<()> {
     if let Some(path) = state_file() {

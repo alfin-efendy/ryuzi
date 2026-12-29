@@ -1,0 +1,1067 @@
+//! The changes beside the fullscreen transcript (F02 R74): a column at the screen's right with the
+//! files this Session changed and all of their lines, one under another
+//! (tests/fixtures/terminal/diff-sidebar-120x40.json). The boxed panel shows one file at a time
+//! instead; what both show alike is in [`super`] and [`super::told`].
+//!
+//! The composer keeps the keys until a click or Ctrl+X Tab gives them to the column.
+
+use std::cell::RefCell;
+use std::collections::HashSet;
+use std::path::Path;
+use std::time::{Duration, Instant, SystemTime};
+
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+use ratatui::style::{Modifier, Style};
+
+use super::super::keys::Key;
+use super::super::{printable, view, wrap};
+use super::told::{Source, Stopped, Told};
+use super::{
+    cut_path, goes_on, lines, name_row, shown_name, signed_counts, why_no_lines, Attached, Body,
+    Boxed, ChangedFile, Look, Pressed, Row, Turn, CLOSE, LOADING,
+};
+use crate::domain::working_diff::{WorkingDiff, MOST_CHANGED};
+
+/// The least columns of a screen with room for both, and the columns from which the changes open
+/// by themselves for who never opened or closed them.
+pub const LEAST_SCREEN: usize = 110;
+pub const ROOMY_SCREEN: usize = 144;
+/// The column's width: 45 hundredths of the screen up to 90 cells, and 70 cells stay the
+/// transcript's. Made wider by hand it may leave the transcript 60.
+const SHARE: usize = 45;
+const WIDEST: usize = 90;
+const TRANSCRIPT: usize = 70;
+const TRANSCRIPT_LEAST: usize = 60;
+const NARROWEST: usize = 24;
+/// The cells a key makes it wider or narrower by.
+pub const STEP: usize = 4;
+/// How many files the list shows at a time, and how many diffs from before the Session are shown.
+const LISTED: usize = 8;
+const MOST_EARLIER: usize = 20;
+/// The cells a listed file's path leaves to its counts, and the least it has.
+const PATH_MARGIN: usize = 12;
+const PATH_LEAST: usize = 8;
+/// The rows an arrow moves, and the files of the list and the rows of the lines that a notch of the
+/// wheel moves (`w-list` and `w-body` of the `long-keys` case).
+const ARROW: isize = 3;
+const NOTCH: isize = 3;
+const NOTCH_ROWS: isize = 9;
+
+const LABEL: &str = "source: ";
+const CLOSE_HINT: &str = "/diff to close";
+const HIDDEN_TESTS: &str =
+    "Tests and generated files are hidden · click \"show\" above to view them";
+
+/// What the panel says on a screen that has become too narrow for it, and `/diff` on such a one.
+pub const TOO_NARROW: &str = "Resize your terminal to at least 110 columns to show the diff panel";
+
+/// Which uncommitted changes the column is about.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Base {
+    /// Those made since the Session started.
+    #[default]
+    Session,
+    /// All of them.
+    Uncommitted,
+}
+
+impl Base {
+    fn next(self) -> Self {
+        match self {
+            Base::Session => Base::Uncommitted,
+            Base::Uncommitted => Base::Session,
+        }
+    }
+}
+
+/// What can be pressed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Spot {
+    Source,
+    /// One of the open list of sources.
+    Option(usize),
+    Base,
+    Up,
+    /// A listed file, by its place in the list.
+    File(usize),
+    Down,
+    Tests,
+    /// `[ ask ]` of a listed file.
+    Ask(usize),
+    Earlier,
+    Close,
+}
+
+/// The column's inside: its cells, its rows with the one of `✕`, and how lines are coloured.
+#[derive(Debug, Clone, Copy)]
+pub struct Room<'a> {
+    pub width: usize,
+    pub rows: usize,
+    pub attached: Option<&'a str>,
+    pub look: Look,
+}
+
+/// A row and what can be pressed in it, by its cells.
+#[derive(Debug, Clone, Default)]
+struct Line {
+    row: Row,
+    spots: Vec<(usize, usize, Spot)>,
+}
+
+impl From<Row> for Line {
+    fn from(row: Row) -> Self {
+        let spots = Vec::new();
+        Self { row, spots }
+    }
+}
+
+impl Line {
+    fn said(text: impl Into<String>) -> Self {
+        Row::new(text).into()
+    }
+
+    /// The row `text`, all of which presses `spot`.
+    fn pressed(text: String, spot: Spot) -> Self {
+        let spots = vec![(0, wrap::cells(&text), spot)];
+        let row = Row::new(text);
+        Self { row, spots }
+    }
+}
+
+/// The rows under the one of `✕`: those that stay, and those that scroll under them.
+#[derive(Debug, Default)]
+struct Laid {
+    head: Vec<Line>,
+    /// Which of the head's rows are the list's.
+    list: std::ops::Range<usize>,
+    body: Vec<Part>,
+    /// How many rows the body has, how many of them are shown, and where each listed file starts
+    /// among them.
+    long: usize,
+    shown: usize,
+    starts: Vec<usize>,
+}
+
+/// A row of the body, or the lines of a file, by its place among the [`Kept`] ones.
+#[derive(Debug)]
+enum Part {
+    Row(Line),
+    Lines(usize, usize),
+}
+
+impl Laid {
+    fn most(&self) -> usize {
+        self.long.saturating_sub(self.shown)
+    }
+
+    fn push(&mut self, line: Line) {
+        self.body.push(Part::Row(line));
+        self.long += 1;
+    }
+}
+
+/// The column as it is drawn.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Drawn {
+    rows: Vec<String>,
+    /// The cells with a style, by row and column.
+    styles: Vec<super::Span>,
+    border: Style,
+}
+
+impl Drawn {
+    /// Puts the first `rows` of it into `buf`, whose cells from `column` on are the column's.
+    pub fn draw(&self, area: Rect, buf: &mut Buffer, column: usize, rows: usize) {
+        let left = area.x + column as u16;
+        let inside = usize::from(area.width).saturating_sub(column + 1);
+        for y in 0..rows.min(usize::from(area.height)) {
+            let at = area.y + y as u16;
+            for x in left..area.right() {
+                buf[(x, at)].reset();
+            }
+            buf.set_string(left, at, "│", self.border);
+            if let Some(row) = self.rows.get(y) {
+                buf.set_stringn(left + 1, at, row, inside, Style::default());
+            }
+        }
+        for &(row, from, to, style) in self.styles.iter().filter(|cells| cells.0 < rows) {
+            for x in from..to.min(inside) {
+                let at = (left + 1 + x as u16, area.y + row as u16);
+                if let Some(cell) = buf.cell_mut(at) {
+                    cell.set_style(style);
+                }
+            }
+        }
+    }
+}
+
+/// How many cells the column takes of a screen `width` cells wide, its border included; `wide` is
+/// the width it was given by hand. None on a screen without room for it.
+pub fn cells(width: usize, wide: Option<usize>) -> usize {
+    if width < LEAST_SCREEN {
+        return 0;
+    }
+    let share = width * SHARE / 100;
+    match wide {
+        Some(wide) => wide.clamp(NARROWEST, share.min(width - TRANSCRIPT_LEAST)),
+        None => share.min(WIDEST).min(width - TRANSCRIPT),
+    }
+}
+
+/// The box above the composer that says so.
+pub fn too_narrow(width: usize) -> Boxed {
+    let inside = width.saturating_sub(4);
+    let said = view::cut(TOO_NARROW, inside);
+    let gap = " ".repeat(inside.saturating_sub(wrap::cells(&said)));
+    Boxed {
+        rows: vec![
+            format!("╭{}{CLOSE}─╮", "─".repeat(width.saturating_sub(4))),
+            format!("│ {said}{gap} │"),
+            format!("╰{}╯", "─".repeat(width.saturating_sub(2))),
+        ],
+        ..Boxed::default()
+    }
+}
+
+fn source_name(source: Source) -> String {
+    match source {
+        Source::Current => "Current".to_owned(),
+        Source::Turn(number) => format!("T{number}"),
+    }
+}
+
+#[derive(Debug)]
+pub struct Sidebar {
+    told: Told,
+    /// Whether it is shown, or only waits to see whether there is something to show.
+    pub shown: bool,
+    pub base: Base,
+    /// When the Session started, and the files that differed when the changes were first read:
+    /// one of them that was last written before the Session is not the Session's.
+    since: SystemTime,
+    first: Option<HashSet<String>>,
+    source: Source,
+    /// The marked option of the open list of sources.
+    open: Option<usize>,
+    /// Whether the tests and the files from before the Session are shown.
+    tests: bool,
+    earlier: bool,
+    /// Whether it has the keys, and what of it they press.
+    pub focused: bool,
+    spot: Option<Spot>,
+    /// How many rows of the body, and files of the list, are scrolled past.
+    scroll: usize,
+    passed: usize,
+    /// What of it is under the pointer.
+    hover: Option<Spot>,
+    /// The lines of each file as they were last laid out.
+    lines: RefCell<Kept>,
+    times: usize,
+    /// What of the conversation it was last told: how many entries, and whether a Turn runs.
+    pub seen: Option<(usize, bool)>,
+}
+
+/// The lines of files, and what they were laid out for.
+#[derive(Debug, Default)]
+struct Kept {
+    of: Option<(usize, Source, usize, Look)>,
+    files: Vec<Lines>,
+}
+
+/// The lines of the file at `path`: without colours, which says how many rows they take, and
+/// with them once one is shown, since the highlighter takes some time.
+#[derive(Debug)]
+struct Lines {
+    path: String,
+    plain: Vec<Row>,
+    coloured: Option<Vec<Row>>,
+}
+
+/// The files of a source, parted.
+#[derive(Debug, Default)]
+struct Parted<'a> {
+    listed: Vec<&'a ChangedFile>,
+    /// How many tests and generated files there are, and those from before the Session.
+    tests: usize,
+    earlier: Vec<&'a ChangedFile>,
+}
+
+impl Sidebar {
+    /// The column of a Session that started at `since`, which starts to read the changes with
+    /// `read`, called on a thread of its own.
+    pub fn new(
+        since: SystemTime,
+        read: impl FnOnce(Stopped<'_>) -> WorkingDiff + Send + 'static,
+    ) -> Self {
+        Self {
+            told: Told::new(read),
+            shown: false,
+            base: Base::Session,
+            since,
+            first: None,
+            source: Source::Current,
+            open: None,
+            tests: false,
+            earlier: false,
+            focused: false,
+            spot: None,
+            scroll: 0,
+            passed: 0,
+            hover: None,
+            lines: RefCell::default(),
+            times: 0,
+            seen: None,
+        }
+    }
+
+    /// Files may have changed: they are read again.
+    pub fn changed(&mut self) {
+        self.told.changed();
+    }
+
+    /// Takes what was read, without the files that `denied` says a Read rule hides, and reads
+    /// again what changed since with `read`. Whether something new is there.
+    pub fn poll(
+        &mut self,
+        denied: impl Fn(&Path) -> bool,
+        read: impl FnOnce(Stopped<'_>) -> WorkingDiff + Send + 'static,
+    ) -> bool {
+        let arrived = self.told.arrived(denied);
+        let new = arrived.is_some();
+        if let Some(diff) = arrived {
+            if let (WorkingDiff::Read(changes), None) = (&diff, &self.first) {
+                let files = changes.listed.iter().chain(&self.told.denied);
+                self.first = Some(files.map(|file| file.path.clone()).collect());
+            }
+            if self.told.read.as_ref() != Some(&diff) {
+                self.told.read = Some(diff);
+                self.times += 1;
+            }
+        }
+        self.told.read_again(read);
+        new
+    }
+
+    /// Another Session takes the place of the one before: what differs now is from before it.
+    pub fn renew(&mut self, since: SystemTime) {
+        self.since = since;
+        self.first = self.told.read.as_ref().map(|_| {
+            let files = self.told.files(Source::Current).iter();
+            let files = files.chain(&self.told.denied);
+            files.map(|file| file.path.clone()).collect()
+        });
+        self.source = Source::Current;
+        self.focus(false);
+        self.scroll = 0;
+        self.passed = 0;
+        self.told.changed();
+    }
+
+    /// Whether the last reading was longer ago than `ago`, and none was started since.
+    pub fn read_before(&self, now: Instant, ago: Duration) -> bool {
+        self.told.again_at(now, ago) <= now
+    }
+
+    /// When that will be.
+    pub fn read_again_at(&self, now: Instant, ago: Duration) -> Instant {
+        self.told.again_at(now, ago)
+    }
+
+    pub fn deadline(&self, now: Instant) -> Option<Instant> {
+        self.told.deadline(now)
+    }
+
+    /// Whether the changes were read, and hold a file that this Session changed.
+    pub fn has_changes(&self) -> Option<bool> {
+        self.told.read.as_ref()?;
+        let (files, ..) = self.told.counted(Source::Current).unwrap_or_default();
+        Some(files > self.early().count())
+    }
+
+    /// The Turns that changed files, the oldest first.
+    pub fn tell(&mut self, turns: Vec<Turn>) {
+        if self.told.turns == turns {
+            return;
+        }
+        let marked = self.open.map(|open| self.told.options()[open]);
+        self.told.turns = turns;
+        self.times += 1;
+        if self.source != Source::Current && self.told.turn(self.source).is_none() {
+            self.source = Source::Current;
+            self.scroll = 0;
+        }
+        self.open = marked
+            .filter(|_| !self.told.turns.is_empty())
+            .map(|marked| {
+                let at = self
+                    .told
+                    .options()
+                    .iter()
+                    .position(|option| *option == marked);
+                at.unwrap_or(0)
+            });
+    }
+
+    /// Whether `file` was changed before the Session and not since.
+    fn is_early(&self, file: &ChangedFile) -> bool {
+        let first = self.first.as_ref();
+        self.base == Base::Session
+            && first.is_some_and(|first| first.contains(&file.path))
+            && file.modified.is_some_and(|at| at < self.since)
+    }
+
+    /// The files from before the Session, those a Read rule hides among them.
+    fn early(&self) -> impl Iterator<Item = &ChangedFile> {
+        let files = self.told.files(Source::Current).iter();
+        (files.chain(&self.told.denied)).filter(|file| self.is_early(file))
+    }
+
+    fn parted(&self) -> Parted<'_> {
+        let files = self.told.files(self.source).iter();
+        if self.source != Source::Current {
+            let listed = files.collect();
+            return Parted {
+                listed,
+                ..Parted::default()
+            };
+        }
+        let (earlier, now): (Vec<_>, Vec<_>) = files.partition(|file| self.is_early(file));
+        let (tests, other): (Vec<_>, Vec<_>) = now
+            .iter()
+            .copied()
+            .partition(|file| noise::is_noise(&file.path));
+        Parted {
+            tests: tests.len(),
+            listed: if self.tests { now } else { other },
+            earlier,
+        }
+    }
+
+    /// The files and lines of the shown source, without those from before the Session.
+    fn counted(&self) -> Option<(usize, usize, usize)> {
+        let (mut files, mut added, mut removed) = self.told.counted(self.source)?;
+        if self.source == Source::Current {
+            for file in self.early() {
+                files = files.saturating_sub(1);
+                added = added.saturating_sub(file.added);
+                removed = removed.saturating_sub(file.removed);
+            }
+        }
+        Some((files, added, removed))
+    }
+
+    /// Why no file is listed: what stands in the middle of the column.
+    fn message(&self, parted: &Parted<'_>) -> Vec<String> {
+        let said = |said: &[&str]| said.iter().map(|&said| said.to_owned()).collect();
+        if !parted.listed.is_empty() || self.source != Source::Current {
+            return Vec::new();
+        }
+        let changes = match &self.told.read {
+            None => return said(&[LOADING]),
+            Some(WorkingDiff::Read(changes)) => changes,
+            Some(WorkingDiff::Merging | WorkingDiff::Unavailable) => {
+                return said(&[
+                    "Diff unavailable",
+                    "Couldn't read the git diff — it will retry on the next change",
+                ]);
+            }
+        };
+        let (files, ..) = self.counted().unwrap_or_default();
+        if files == 0 {
+            return match (changes.committed, self.base) {
+                (false, _) => said(&[
+                    "No commits yet",
+                    "Nothing to diff against until the repo's first commit",
+                ]),
+                (true, Base::Session) => said(&["No changes this session"]),
+                (true, Base::Uncommitted) => said(&["No uncommitted changes"]),
+            };
+        }
+        if changes.files > MOST_CHANGED {
+            return said(&[
+                "Too many changed files to show diff",
+                "Per-file diff is skipped above 500 files",
+            ]);
+        }
+        match (self.hidden() > 0, parted.tests > 0) {
+            (true, true) => said(&[
+                "Only hidden files changed",
+                "Read-denied, test, and generated files are hidden in this panel",
+            ]),
+            (true, false) => said(&[
+                "Only read-denied files changed",
+                "Read-denied files are hidden in this panel",
+            ]),
+            _ => said(&["Only tests and generated files changed", HIDDEN_TESTS]),
+        }
+    }
+
+    /// How many of the Session's files a Read rule hides.
+    fn hidden(&self) -> usize {
+        let denied = self.told.denied.iter();
+        denied.filter(|file| !self.is_early(file)).count()
+    }
+
+    /// The row with the counts and the source; how to close the column, while the composer has the
+    /// keys.
+    fn first_row(&self, width: usize) -> Line {
+        let counted = self.counted().filter(|(files, ..)| *files > 0);
+        let left = counted.map_or_else(String::new, |(files, added, removed)| {
+            let noun = if files == 1 { "file" } else { "files" };
+            let counts = signed_counts(added, removed);
+            let gap = if counts.is_empty() { "" } else { " " };
+            format!("{files} {noun} changed{gap}{counts}")
+        });
+        let source = match self.open {
+            _ if self.told.turns.is_empty() => String::new(),
+            _ => format!("{LABEL}{} ▾", source_name(self.source)),
+        };
+        let cells = wrap::cells(&source);
+        let used = wrap::cells(&left) + cells;
+        let hint = CLOSE_HINT.len() + 4;
+        let hint = match !self.focused && used + hint <= width {
+            true => format!("  {CLOSE_HINT}  "),
+            false => String::new(),
+        };
+        let mut line = Line::said(view::cut(&left, width.saturating_sub(cells)));
+        line.row.right = format!("{hint}{source}");
+        if cells > 0 {
+            // The mark covers the source's name alone.
+            let from = width.saturating_sub(cells) + LABEL.len();
+            line.spots
+                .push((from, width.saturating_sub(2), Spot::Source));
+        }
+        // It shows nothing, as in the reference, and stands between the source and the files.
+        line.spots.push((width, width, Spot::Base));
+        line
+    }
+
+    /// The rows of the list.
+    fn list(&self, parted: &Parted<'_>, width: usize) -> Vec<Line> {
+        let count = parted.listed.len();
+        let start = self.passed.min(count.saturating_sub(LISTED));
+        let below = count.saturating_sub(start + LISTED);
+        let mut rows = Vec::new();
+        if start > 0 {
+            rows.push(Line::pressed(format!("↑ {start} more above"), Spot::Up));
+        }
+        for (at, file) in parted.listed.iter().enumerate().skip(start).take(LISTED) {
+            let counts = signed_counts(file.added, file.removed);
+            let room = width.saturating_sub(PATH_MARGIN).max(PATH_LEAST);
+            let cells = width.saturating_sub(wrap::cells(&counts));
+            rows.push(Line {
+                row: Row {
+                    left: cut_path(&shown_name(file), room, 0),
+                    right: counts,
+                    ..Row::default()
+                },
+                spots: vec![(0, cells, Spot::File(at))],
+            });
+        }
+        let current = self.source == Source::Current;
+        let hidden = if current { self.hidden() } else { 0 };
+        let told = self.told.files(Source::Current).len() + self.told.denied.len();
+        let files = self.told.counted(Source::Current).unwrap_or_default().0;
+        let unlisted = if current {
+            files.saturating_sub(told)
+        } else {
+            0
+        };
+        let more = [
+            (below > 0).then(|| format!("{below} more below (opt+↓ to scroll)")),
+            (hidden > 0).then(|| format!("{hidden} read-denied")),
+            (unlisted > 0).then(|| format!("{unlisted} not shown")),
+        ];
+        let more: Vec<String> = more.into_iter().flatten().collect();
+        let more = more.join(" · ");
+        if below > 0 {
+            let more = view::cut(&format!("↓ {more}"), width);
+            rows.push(Line::pressed(more, Spot::Down));
+        } else if !more.is_empty() {
+            rows.push(Line::said(view::cut(&format!("… {more}"), width)));
+        }
+        if parted.tests > 0 {
+            let noun = if parted.tests == 1 { "test" } else { "tests" };
+            let verb = if self.tests { "hide" } else { "show" };
+            let toggle = format!("{} {noun}/generated ({verb})", parted.tests);
+            rows.push(Line::pressed(toggle, Spot::Tests));
+        }
+        rows
+    }
+
+    /// What the column is about, where that is not this Session's changes.
+    fn about(&self) -> Option<String> {
+        let counted = self.counted().unwrap_or_default().0;
+        match (self.told.turn(self.source), &self.told.read) {
+            (Some(turn), _) => Some(printable::line(turn.title())),
+            (None, Some(WorkingDiff::Read(changes))) if !changes.committed => {
+                (counted > 0).then(|| "no commits yet — showing staged and new files".to_owned())
+            }
+            _ => (self.base == Base::Uncommitted).then(|| "uncommitted (vs HEAD)".to_owned()),
+        }
+    }
+
+    /// Puts the rows of `file` at the end of `laid`'s body; `at`, its place in the list.
+    fn put_file(&self, laid: &mut Laid, file: &ChangedFile, at: Option<usize>, room: Room<'_>) {
+        let width = room.width;
+        let rule = || Line::said("─".repeat(width));
+        let lined = matches!(file.body, Body::Lines { .. }) && self.source == Source::Current;
+        let ask = lined.then(|| room.attached == Some(file.path.as_str()));
+        let mut name = Line::from(name_row(file, width, ask));
+        if let (Some((from, to)), Some(at)) = (name.row.inverse.take(), at) {
+            name.spots.push((from, to, Spot::Ask(at)));
+        }
+        [rule(), name, rule()]
+            .into_iter()
+            .for_each(|line| laid.push(line));
+        if !matches!(file.body, Body::Lines { .. }) {
+            let why = why_no_lines(file, width).into_iter();
+            return why.for_each(|row| laid.push(row.into()));
+        }
+        let mut kept = self.lines.borrow_mut();
+        let of = Some((self.times, self.source, width, room.look));
+        if kept.of != of {
+            *kept = Kept {
+                of,
+                files: Vec::new(),
+            };
+        }
+        let known = kept.files.iter().position(|known| known.path == file.path);
+        let known = known.unwrap_or_else(|| {
+            kept.files.push(Lines {
+                path: file.path.clone(),
+                plain: self.lines_of(file, width, None),
+                coloured: None,
+            });
+            kept.files.len() - 1
+        });
+        let long = kept.files[known].plain.len();
+        laid.body.push(Part::Lines(known, long));
+        laid.long += long;
+    }
+
+    /// The rows of `file`'s lines.
+    fn lines_of(&self, file: &ChangedFile, width: usize, look: Option<Look>) -> Vec<Row> {
+        let Body::Lines { hunks, cut } = &file.body else {
+            return Vec::new();
+        };
+        let files = self.told.files(self.source);
+        let more = !cut && self.source == Source::Current && goes_on(files, file);
+        lines(file, hunks, *cut, more, width, look)
+    }
+
+    /// The rows of `laid`'s body that are shown, `scroll` rows of it passed.
+    fn shown_body(&self, laid: Laid, scroll: usize, room: Room<'_>) -> Vec<Line> {
+        let mut rows = Vec::new();
+        let mut at = 0;
+        let end = scroll + laid.shown;
+        for part in laid.body {
+            let long = match part {
+                Part::Row(_) => 1,
+                Part::Lines(_, long) => long,
+            };
+            let (from, to) = (at.max(scroll), (at + long).min(end));
+            if from < to {
+                match part {
+                    Part::Row(line) => rows.push(line),
+                    Part::Lines(known, _) => {
+                        let mut kept = self.lines.borrow_mut();
+                        let lines = &mut kept.files[known];
+                        if lines.coloured.is_none() {
+                            let files = self.told.files(self.source);
+                            let file = files.iter().find(|file| file.path == lines.path);
+                            let look = Some(room.look);
+                            lines.coloured = file.map(|file| self.lines_of(file, room.width, look));
+                        }
+                        let drawn = lines.coloured.as_ref().unwrap_or(&lines.plain);
+                        let drawn = drawn.iter().skip(from - at).take(to - from);
+                        rows.extend(drawn.cloned().map(Line::from));
+                    }
+                }
+            }
+            at += long;
+        }
+        rows
+    }
+
+    fn laid(&self, room: Room<'_>) -> Laid {
+        let width = room.width;
+        // Under the row of `✕`, and over a blank one.
+        let height = room.rows.saturating_sub(2);
+        let parted = self.parted();
+        let message = self.message(&parted);
+        let mut laid = Laid::default();
+        laid.head.push(self.first_row(width));
+        laid.head.extend(
+            self.about()
+                .map(|about| Line::said(view::cut(&about, width))),
+        );
+        let list = self.list(&parted, width);
+        let earlier = (!parted.earlier.is_empty()).then(|| {
+            let count = parted.earlier.len();
+            let noun = if count == 1 { "file" } else { "files" };
+            let verb = if self.earlier { "hide" } else { "show" };
+            let toggle = format!("+{count} {noun} edited before this session ({verb})");
+            Line::pressed(toggle, Spot::Earlier)
+        });
+        let unfolded = self.earlier && earlier.is_some();
+        if !message.is_empty() && !unfolded {
+            let from = laid.head.len();
+            laid.list = from..from + list.len();
+            laid.head.extend(list);
+            return self.centred(laid, message, earlier, width, height);
+        }
+        laid.head.push(Line::default());
+        let from = laid.head.len();
+        laid.list = from..from + list.len();
+        if message.is_empty() && !list.is_empty() {
+            laid.head.extend(list);
+            laid.head.push(Line::default());
+        }
+        laid.shown = height.saturating_sub(laid.head.len());
+        if !message.is_empty() {
+            let message = message.iter().flat_map(|text| wrap::words(text, width));
+            message.map(Line::said).for_each(|line| laid.push(line));
+            laid.push(Line::default());
+        }
+        for (at, file) in parted.listed.iter().enumerate() {
+            laid.starts.push(laid.long);
+            self.put_file(&mut laid, file, Some(at), room);
+            laid.push(Line::default());
+        }
+        earlier.into_iter().for_each(|line| laid.push(line));
+        if unfolded {
+            laid.push(Line::default());
+            for file in &parted.earlier {
+                let least = width.saturating_sub(PATH_MARGIN).max(PATH_LEAST);
+                laid.push(Line::from(Row {
+                    left: cut_path(&shown_name(file), least, 0),
+                    right: signed_counts(file.added, file.removed),
+                    ..Row::default()
+                }));
+            }
+            if parted.earlier.len() > MOST_EARLIER {
+                let many = format!("diffs hidden above {MOST_EARLIER} files");
+                laid.push(Line::said(many));
+            } else {
+                for file in &parted.earlier {
+                    self.put_file(&mut laid, file, None, room);
+                }
+            }
+        }
+        laid
+    }
+
+    /// `message` in the middle of what `laid` leaves of `height` rows, with `earlier` under it.
+    fn centred(
+        &self,
+        mut laid: Laid,
+        message: Vec<String>,
+        earlier: Option<Line>,
+        width: usize,
+        height: usize,
+    ) -> Laid {
+        let message: Vec<String> = (message.iter())
+            .flat_map(|text| wrap::words(text, width.max(1)))
+            .collect();
+        laid.head.push(Line::default());
+        let under = if earlier.is_some() { 3 } else { 0 };
+        let free = height.checked_sub(laid.head.len() + under + message.len());
+        let before = free.unwrap_or(0) / 2;
+        laid.head.extend(vec![Line::default(); before]);
+        for text in message {
+            let left = match free {
+                Some(_) => width.saturating_sub(wrap::cells(&text)) / 2,
+                None => 0,
+            };
+            laid.head
+                .push(Line::said(format!("{}{text}", " ".repeat(left))));
+        }
+        let after = free.map_or(1, |free| free - before + 1);
+        if let Some(earlier) = earlier {
+            laid.head.extend(vec![Line::default(); after]);
+            laid.head.push(earlier);
+        }
+        laid
+    }
+
+    /// The rows on the screen, the one of `✕` first.
+    fn visible(&self, room: Room<'_>) -> Vec<Line> {
+        let mut laid = self.laid(room);
+        let scroll = self.scroll.min(laid.most());
+        let from = room.width.saturating_sub(1);
+        let mut first = Line::said(format!("{}{CLOSE}", " ".repeat(from)));
+        first.spots.push((from, room.width, Spot::Close));
+        let head = std::mem::take(&mut laid.head);
+        let body = self.shown_body(laid, scroll, room);
+        let rows = [first].into_iter().chain(head).chain(body);
+        let mut rows: Vec<Line> = rows.take(room.rows).collect();
+        if self.open.is_some() {
+            self.unfolded(&mut rows, room.width);
+        }
+        rows
+    }
+
+    /// Puts the open list of sources over the ends of `rows`, from the one that names the source
+    /// (the `long-keys` case, a13).
+    fn unfolded(&self, rows: &mut [Line], width: usize) {
+        let from = width.saturating_sub(LABEL.len() + wrap::cells(&source_name(self.source)) + 2);
+        for (at, option) in self.told.options().into_iter().enumerate() {
+            let Some(line) = rows.get_mut(at + 1) else {
+                break;
+            };
+            let name = format!("  {}", source_name(option));
+            let cells = wrap::cells(&name);
+            let text = line.row.text(width);
+            let before = wrap::hard(&text, from.max(1)).swap_remove(0);
+            let gap = " ".repeat(from.saturating_sub(wrap::cells(&before)));
+            line.row = Row {
+                styles: std::mem::take(&mut line.row.styles),
+                ..Row::new(format!("{before}{gap}{name}"))
+            };
+            line.row.styles.retain(|&(_, to, _)| to <= from);
+            line.spots.retain(|&(_, to, _)| at > 0 && to <= from);
+            line.spots.push((from, from + cells, Spot::Option(at)));
+        }
+    }
+
+    /// What can be pressed now, in the order Tab walks it: `✕` last.
+    fn ring(&self, room: Room<'_>) -> Vec<Spot> {
+        let rows = self.visible(room);
+        let spots = |line: &Line| line.spots.iter().map(|spot| spot.2).collect::<Vec<_>>();
+        let mut ring: Vec<Spot> = rows.iter().skip(1).flat_map(spots).collect();
+        if self.open.is_some() {
+            // The list stands in the place of its button.
+            ring.retain(|spot| !matches!(spot, Spot::Option(_)));
+            ring.splice(0..0, [Spot::Source, Spot::Base]);
+        }
+        ring.push(Spot::Close);
+        ring
+    }
+
+    /// Whether the rows that scroll have more of them than are shown.
+    fn scrolls(&self, room: Room<'_>) -> bool {
+        self.laid(room).most() > 0
+    }
+
+    /// Gives it the keys, or takes them away.
+    pub fn focus(&mut self, focused: bool) {
+        self.focused = focused;
+        self.spot = None;
+        self.open = None;
+    }
+
+    /// The key `key`, which it has.
+    pub fn key(&mut self, key: &Key, room: Room<'_>) -> Pressed {
+        match key {
+            Key::Esc => self.focus(false),
+            Key::Tab => self.walk(1, room),
+            Key::BackTab => self.walk(-1, room),
+            Key::Enter => {
+                let Some(spot) = self.spot else {
+                    return Pressed::Taken;
+                };
+                let at = self.ring(room).iter().position(|other| *other == spot);
+                let pressed = self.press(spot, room);
+                // What stands in the place of a spot that went takes the mark (a16).
+                let ring = self.ring(room);
+                if let Some(at) = at.filter(|_| !ring.contains(&spot)) {
+                    self.spot = ring.get(at).or(ring.last()).copied();
+                }
+                return pressed;
+            }
+            Key::Up | Key::Down if self.open.is_some() => {
+                let count = self.told.options().len();
+                let by = if *key == Key::Up { count - 1 } else { 1 };
+                self.open = self.open.map(|open| (open + by) % count);
+            }
+            Key::Up | Key::Down if !self.scrolls(room) => {
+                self.walk(if *key == Key::Up { -1 } else { 1 }, room);
+            }
+            Key::Up => self.scroll_by(-ARROW, room),
+            Key::Down => self.scroll_by(ARROW, room),
+            Key::PageUp => self.scroll_by(-(self.laid(room).shown as isize), room),
+            Key::PageDown => self.scroll_by(self.laid(room).shown as isize, room),
+            Key::Home => self.scroll = 0,
+            Key::End => self.scroll = self.laid(room).most(),
+            // What is typed is the composer's, unless something is marked (the `keys2` case, a14,
+            // and `mouse`).
+            _ if self.spot.is_none() => {
+                self.focused = false;
+                return Pressed::Passed;
+            }
+            _ => {}
+        }
+        Pressed::Taken
+    }
+
+    fn scroll_by(&mut self, by: isize, room: Room<'_>) {
+        let most = self.laid(room).most();
+        self.scroll = self.scroll.min(most).saturating_add_signed(by).min(most);
+    }
+
+    fn walk(&mut self, by: isize, room: Room<'_>) {
+        let ring = self.ring(room);
+        let count = ring.len() as isize;
+        let at = ring.iter().position(|spot| Some(*spot) == self.spot);
+        let to = match at {
+            Some(at) => (at as isize + by).rem_euclid(count),
+            None if by > 0 => 0,
+            None => count - 1,
+        };
+        let spot = ring[to as usize];
+        self.spot = Some(spot);
+        self.open = None;
+        if spot == Spot::Source {
+            self.unfold();
+        }
+    }
+
+    fn choose(&mut self, option: usize) {
+        self.open = None;
+        if let Some(source) = self.told.options().get(option) {
+            self.source = *source;
+        }
+        self.scroll = 0;
+        self.passed = 0;
+    }
+
+    /// Opens the list of sources with its mark on the shown one.
+    fn unfold(&mut self) {
+        let options = self.told.options();
+        let at = options.iter().position(|option| *option == self.source);
+        self.open = Some(at.unwrap_or(0));
+    }
+
+    /// Moves the list by `by` files: whether it has more of them than it shows.
+    pub fn list_by(&mut self, by: isize) -> bool {
+        let most = self.parted().listed.len().saturating_sub(LISTED);
+        self.passed = self.passed.min(most).saturating_add_signed(by).min(most);
+        most > 0
+    }
+
+    /// Takes the mark off what is marked: whether something was.
+    pub fn unmark(&mut self) -> bool {
+        self.open = None;
+        self.spot.take().is_some()
+    }
+
+    /// Shows the next of the changes it can be about.
+    pub fn cycle_base(&mut self) {
+        self.base = self.base.next();
+        self.scroll = 0;
+    }
+
+    fn press(&mut self, spot: Spot, room: Room<'_>) -> Pressed {
+        match spot {
+            Spot::Close => return Pressed::Closed,
+            Spot::Source => match self.open {
+                Some(option) => self.choose(option),
+                None => self.unfold(),
+            },
+            Spot::Option(option) => {
+                self.choose(option);
+                self.spot = Some(Spot::Source);
+            }
+            Spot::Base => self.cycle_base(),
+            Spot::Up | Spot::Down => {
+                self.list_by(if spot == Spot::Up { -1 } else { 1 });
+            }
+            Spot::Tests => self.tests = !self.tests,
+            Spot::Earlier => self.earlier = !self.earlier,
+            Spot::File(at) => {
+                let laid = self.laid(room);
+                let start = laid.starts.get(at).copied();
+                self.scroll = start.unwrap_or(self.scroll).min(laid.most());
+            }
+            Spot::Ask(at) => {
+                let parted = self.parted();
+                if let Some(ChangedFile {
+                    path,
+                    body: Body::Lines { hunks, cut },
+                    ..
+                }) = parted.listed.get(at)
+                {
+                    return Pressed::Ask(path.clone(), Attached::new(path, hunks, *cut));
+                }
+            }
+        }
+        Pressed::Taken
+    }
+
+    /// A click on the cell (`row`, `column`) of its inside, which gives it the keys. Passed where
+    /// nothing can be pressed.
+    pub fn click(&mut self, row: usize, column: usize, room: Room<'_>) -> Pressed {
+        let rows = self.visible(room);
+        let spots = rows
+            .get(row)
+            .map_or(Default::default(), |line| line.spots.clone());
+        let hit = spots.into_iter().find(|&(from, to, spot)| match spot {
+            // The label before the source and the arrow after it are part of it.
+            Spot::Source => (from - LABEL.len()..to + 2).contains(&column),
+            _ => (from..to).contains(&column),
+        });
+        if !matches!(hit, Some((.., Spot::Option(_)))) {
+            self.open = None;
+        }
+        // `[ ask ]` is pressed with the keys left where they are (the `ask` case).
+        self.focused |= !matches!(hit, Some((.., Spot::Ask(_))));
+        self.spot = None;
+        let pressed = hit.map_or(Pressed::Passed, |(.., spot)| self.press(spot, room));
+        // What was pressed can have moved away from the pointer (the `pre` case).
+        self.point(Some((row, column)), room);
+        pressed
+    }
+
+    /// The pointer moved to the cell (`row`, `column`) of its inside, or away.
+    pub fn point(&mut self, cell: Option<(usize, usize)>, room: Room<'_>) {
+        self.hover = cell.and_then(|(row, column)| {
+            let rows = self.visible(room);
+            let mut spots = rows.get(row)?.spots.iter();
+            let over = spots.find(|(from, to, _)| (*from..*to).contains(&column));
+            over.map(|(.., spot)| *spot)
+        });
+    }
+
+    /// A notch of the wheel over the row `row`: a long list moves under the pointer, else the
+    /// lines.
+    pub fn wheel(&mut self, up: bool, row: usize, room: Room<'_>) {
+        let laid = self.laid(room);
+        let by = if up { -1 } else { 1 };
+        let over = row
+            .checked_sub(1)
+            .is_some_and(|row| laid.list.contains(&row));
+        if !over || !self.list_by(by * NOTCH) {
+            self.scroll_by(by * NOTCH_ROWS, room);
+        }
+    }
+
+    /// The column drawn in `room`.
+    pub fn drawn(&self, room: Room<'_>) -> Drawn {
+        let mut drawn = Drawn {
+            border: room.look.colours.border_beside(self.focused),
+            ..Drawn::default()
+        };
+        for (at, line) in self.visible(room).into_iter().enumerate() {
+            drawn.rows.push(line.row.text(room.width));
+            let styles = line.row.styles.iter();
+            (drawn.styles).extend(styles.map(|&(from, to, style)| (at, from, to, style)));
+            for (from, to, spot) in line.spots {
+                let marked = match spot {
+                    Spot::Option(option) => self.open == Some(option),
+                    spot => self.focused && self.spot == Some(spot),
+                };
+                if marked || self.hover == Some(spot) {
+                    let inverse = Style::new().add_modifier(Modifier::REVERSED);
+                    drawn.styles.push((at, from, to, inverse));
+                }
+            }
+        }
+        drawn
+    }
+}
+
+mod noise;
+#[cfg(test)]
+mod tests;

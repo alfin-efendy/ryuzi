@@ -9,9 +9,7 @@
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{channel, Receiver, TryRecvError};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use super::conversation::{gutter, DIFF_INDENT};
 use super::highlight::edit::cut_hunks;
@@ -22,9 +20,8 @@ use super::view::cut_path;
 use super::{printable, wrap};
 use crate::application::hooks::escape;
 use crate::domain::patch::{Hunk, Kind};
-use crate::domain::working_diff::{
-    cut, unified, Body, ChangedFile, Changes, Edited, Placed, WorkingDiff,
-};
+use crate::domain::working_diff::{cut, unified, Body, ChangedFile, Edited, Placed, WorkingDiff};
+use told::{Source, Stopped, Told};
 
 /// How many files the list shows at a time, and how many rows above the chosen one stay in it.
 const SHOWN: usize = 5;
@@ -38,12 +35,6 @@ const NAME_LEAST: usize = 20;
 /// that a prompt takes along.
 const LEFT_FREE: usize = 13;
 const MOST_ATTACHED: usize = 32_000;
-/// How often the shell looks whether the changes were read.
-const LOOK: Duration = Duration::from_millis(30);
-/// How long the changes stand before they are read again, which a Turn at work asks for with each
-/// of its calls.
-const PAUSE: Duration = Duration::from_secs(1);
-
 const LOADING: &str = "Loading diff…";
 const EMPTY: &str = "No changes yet";
 const MANY: &str = "Too many files to display details";
@@ -100,6 +91,7 @@ impl Turn {
                     added: edited.added,
                     removed: edited.removed,
                     body,
+                    modified: None,
                 }
             })
             .collect();
@@ -177,13 +169,6 @@ enum Focus {
     Ask,
 }
 
-/// Which changes are shown.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Source {
-    Current,
-    Turn(usize),
-}
-
 /// A row of the panel without its frame.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Row {
@@ -234,7 +219,7 @@ pub struct Look {
 /// What the rows of the open file's lines were laid out for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Drawn {
-    told: usize,
+    times: usize,
     source: Source,
     chosen: usize,
     width: usize,
@@ -243,20 +228,10 @@ struct Drawn {
 
 #[derive(Debug)]
 pub struct Panel {
-    read: Option<WorkingDiff>,
-    /// When that was.
-    read_at: Option<Instant>,
-    /// How many of its files a Read rule hides.
-    hidden: usize,
-    /// The reader at work, and whether something changed since it started. It ends early once the
-    /// panel, and `open_yet` with it, is gone.
-    reading: Option<Receiver<WorkingDiff>>,
-    stale: bool,
-    open_yet: Arc<()>,
-    turns: Vec<Turn>,
+    told: Told,
     /// How often other files were told, and the rows of the open file's lines as they were last
     /// laid out: that takes the highlighter some time, and a key and a frame both ask for them.
-    told: usize,
+    times: usize,
     drawn: RefCell<Option<(Drawn, Vec<Row>)>>,
     source: Source,
     /// Whether one file's lines are shown in the place of the list.
@@ -277,15 +252,9 @@ pub struct Panel {
 impl Panel {
     /// The panel, which starts to read the changes with `read`, called on a thread of its own.
     pub fn new(read: impl FnOnce(Stopped<'_>) -> WorkingDiff + Send + 'static) -> Self {
-        let mut panel = Self {
-            read: None,
-            read_at: None,
-            hidden: 0,
-            reading: None,
-            stale: false,
-            open_yet: Arc::new(()),
-            turns: Vec::new(),
-            told: 0,
+        Self {
+            told: Told::new(read),
+            times: 0,
             drawn: RefCell::default(),
             source: Source::Current,
             detail: false,
@@ -295,23 +264,12 @@ impl Panel {
             open: None,
             scroll: 0,
             seen: None,
-        };
-        panel.start(read);
-        panel
-    }
-
-    fn start(&mut self, read: impl FnOnce(Stopped<'_>) -> WorkingDiff + Send + 'static) {
-        let (sender, receiver) = channel();
-        self.stale = false;
-        self.reading = Some(receiver);
-        let open_yet = Arc::downgrade(&self.open_yet);
-        let closed = move || open_yet.strong_count() == 0;
-        std::thread::spawn(move || sender.send(read(&closed)));
+        }
     }
 
     /// Files may have changed: they are read again.
     pub fn changed(&mut self) {
-        self.stale = true;
+        self.told.changed();
     }
 
     /// Takes what was read, without the files that `denied` says a Read rule hides, and reads
@@ -321,46 +279,18 @@ impl Panel {
         denied: impl Fn(&Path) -> bool,
         read: impl FnOnce(Stopped<'_>) -> WorkingDiff + Send + 'static,
     ) {
-        if let Some(reading) = &self.reading {
-            let mut diff = match reading.try_recv() {
-                Ok(diff) => diff,
-                Err(TryRecvError::Empty) => return,
-                Err(TryRecvError::Disconnected) => WorkingDiff::Unavailable,
-            };
-            self.reading = None;
-            self.read_at = Some(Instant::now());
-            self.hidden = 0;
-            if let WorkingDiff::Read(changes) = &mut diff {
-                let listed = changes.listed.len();
-                let root = &changes.root;
-                // The lines of a renamed file are its old name's too.
-                changes.listed.retain(|file| {
-                    let mut names = [Some(&file.path), file.before.as_ref()].into_iter();
-                    !names.any(|name| name.is_some_and(|name| denied(&root.join(name))))
-                });
-                self.hidden = listed - changes.listed.len();
-            }
-            let first = self.read.is_none();
+        if let Some(diff) = self.told.arrived(denied) {
+            let first = self.told.read.is_none();
             let path = self.file().map(|file| file.path.clone());
-            self.read = Some(diff);
+            self.told.read = Some(diff);
             self.keep(path, first);
         }
-        if self.stale && self.rested() <= Instant::now() {
-            self.start(read);
-        }
-    }
-
-    /// When the changes may be read again.
-    fn rested(&self) -> Instant {
-        self.read_at.map_or_else(Instant::now, |at| at + PAUSE)
+        self.told.read_again(read);
     }
 
     /// When the shell must look again.
     pub fn deadline(&self, now: Instant) -> Option<Instant> {
-        match self.reading {
-            Some(_) => Some(now + LOOK),
-            None => self.stale.then(|| self.rested()),
-        }
+        self.told.deadline(now)
     }
 
     /// Whether the panel has the keys.
@@ -370,22 +300,23 @@ impl Panel {
 
     /// The Turns that changed files, the oldest first.
     pub fn tell(&mut self, turns: Vec<Turn>) {
-        if self.turns == turns {
+        if self.told.turns == turns {
             return;
         }
         let path = self.file().map(|file| file.path.clone());
         // The mark stays on its Turn when a new one comes before it.
-        let marked = self.open.map(|open| self.options()[open]);
-        self.turns = turns;
-        let known = |source: Source| match source {
-            Source::Current => true,
-            Source::Turn(number) => self.turns.iter().any(|turn| turn.number == number),
-        };
-        if !known(self.source) {
+        let marked = self.open.map(|open| self.told.options()[open]);
+        self.told.turns = turns;
+        let known = self.source == Source::Current || self.told.turn(self.source).is_some();
+        if !known {
             self.source = Source::Current;
         }
         self.open = marked.map(|marked| {
-            let at = self.options().iter().position(|option| *option == marked);
+            let at = self
+                .told
+                .options()
+                .iter()
+                .position(|option| *option == marked);
             at.unwrap_or(0)
         });
         self.keep(path, false);
@@ -394,7 +325,7 @@ impl Panel {
     /// Keeps the file at `path` chosen after the files changed; `first`, when there were none yet,
     /// puts the focus on the first.
     fn keep(&mut self, path: Option<String>, first: bool) {
-        self.told += 1;
+        self.times += 1;
         let count = self.files().len();
         let found = path.and_then(|path| self.files().iter().position(|file| file.path == path));
         if self.detail && found.is_none() {
@@ -406,38 +337,21 @@ impl Panel {
             None if first && count > 0 => Some(Focus::File(0)),
             Some(Focus::File(_)) => (count > 0).then_some(Focus::File(self.chosen)),
             Some(Focus::Ask) if !self.detail => (count > 0).then_some(Focus::File(self.chosen)),
-            Some(Focus::Source) if self.turns.is_empty() => None,
+            Some(Focus::Source) if self.told.turns.is_empty() => None,
             focus => focus,
         };
     }
 
     fn turn(&self) -> Option<&Turn> {
-        match self.source {
-            Source::Current => None,
-            Source::Turn(number) => self.turns.iter().find(|turn| turn.number == number),
-        }
+        self.told.turn(self.source)
     }
 
     fn files(&self) -> &[ChangedFile] {
-        match (self.turn(), &self.read) {
-            (Some(turn), _) => &turn.files,
-            (None, Some(WorkingDiff::Read(changes))) => &changes.listed,
-            _ => &[],
-        }
+        self.told.files(self.source)
     }
 
     fn file(&self) -> Option<&ChangedFile> {
         self.files().get(self.chosen)
-    }
-
-    /// The sources in the order they are offered: the newest Turn first.
-    fn options(&self) -> Vec<Source> {
-        let turns = self
-            .turns
-            .iter()
-            .rev()
-            .map(|turn| Source::Turn(turn.number));
-        [Source::Current].into_iter().chain(turns).collect()
     }
 
     /// Whether the open file's diff can go with a prompt: only lines that are not committed.
@@ -449,7 +363,7 @@ impl Panel {
     /// What Tab walks through.
     fn ring(&self) -> Vec<Focus> {
         let mut ring = vec![Focus::Close];
-        ring.extend((!self.turns.is_empty()).then_some(Focus::Source));
+        ring.extend((!self.told.turns.is_empty()).then_some(Focus::Source));
         match self.detail {
             true => ring.extend(self.askable().then_some(Focus::Ask)),
             false => ring.extend((0..self.files().len()).map(Focus::File)),
@@ -508,7 +422,7 @@ impl Panel {
         match (self.focus, self.open) {
             (Some(Focus::Close), _) => return self.back(),
             (Some(Focus::Source), Some(option)) => {
-                self.source = self.options()[option];
+                self.source = self.told.options()[option];
                 self.detail = false;
                 self.chosen = 0;
                 self.scroll = 0;
@@ -552,6 +466,7 @@ impl Panel {
     /// Opens the list of sources with its mark on the shown one.
     fn unfold(&mut self) {
         let at = self
+            .told
             .options()
             .iter()
             .position(|option| *option == self.source);
@@ -562,7 +477,7 @@ impl Panel {
     fn step(&mut self, by: isize) {
         match (self.focus, self.open) {
             (Some(Focus::Source), Some(open)) => {
-                let count = self.options().len() as isize;
+                let count = self.told.options().len() as isize;
                 self.open = Some((open as isize + by).rem_euclid(count) as usize);
             }
             (Some(Focus::Source), None) => self.unfold(),
@@ -582,7 +497,9 @@ impl Panel {
         let at = ring.iter().position(|focus| Some(*focus) == self.focus);
         let to = match at {
             // Without a source to go to, Up and Down stop at the ends.
-            Some(at) if !whole && self.turns.is_empty() => (at as isize + by).clamp(0, count - 1),
+            Some(at) if !whole && self.told.turns.is_empty() => {
+                (at as isize + by).clamp(0, count - 1)
+            }
             Some(at) => (at as isize + by).rem_euclid(count),
             None if by > 0 => 0,
             None => count - 1,
@@ -633,53 +550,31 @@ impl Panel {
         };
         let counted = usize::from(self.counted().is_some());
         let hidden = usize::from(self.shows_hidden());
-        5 + counted + usize::from(!self.turns.is_empty()) + shown + hidden
+        5 + counted + usize::from(!self.told.turns.is_empty()) + shown + hidden
     }
 
     fn loading(&self) -> bool {
-        self.read.is_none() && self.source == Source::Current
+        self.told.read.is_none() && self.source == Source::Current
     }
 
     fn shows_hidden(&self) -> bool {
-        self.hidden > 0 && !self.detail && self.source == Source::Current
+        !self.told.denied.is_empty() && !self.detail && self.source == Source::Current
     }
 
-    /// Whether a blank row follows the open file's lines: the reference ends every diff but the
-    /// last of its text files with one (the `diff-odd` and `keys-detail` cases).
+    /// Whether a blank row follows the open file's lines.
     fn goes_on(&self, cut: bool) -> bool {
-        let text = |file: &ChangedFile| {
-            matches!(
-                file.body,
-                Body::Lines { .. } | Body::Large | Body::Unavailable
-            )
-        };
-        let last = self.files().iter().rposition(text);
-        !cut && self.source == Source::Current && last != Some(self.chosen)
+        let file = self.file();
+        !cut && self.source == Source::Current
+            && file.is_some_and(|file| goes_on(self.files(), file))
     }
 
     /// The files and lines the shown source changes.
     fn counted(&self) -> Option<(usize, usize, usize)> {
-        if let Some(turn) = self.turn() {
-            let sum = |count: fn(&ChangedFile) -> usize| turn.files.iter().map(count).sum();
-            return Some((
-                turn.files.len(),
-                sum(|file| file.added),
-                sum(|file| file.removed),
-            ));
-        }
-        match &self.read {
-            Some(WorkingDiff::Read(Changes {
-                files,
-                added,
-                removed,
-                ..
-            })) => Some((*files, *added, *removed)),
-            _ => None,
-        }
+        self.told.counted(self.source)
     }
 
     fn title(&self) -> String {
-        match (self.turn(), &self.read) {
+        match (self.turn(), &self.told.read) {
             (Some(turn), _) => turn.title(),
             (None, Some(WorkingDiff::Read(changes))) if !changes.committed => {
                 "Staged and new files (no commits yet)".into()
@@ -726,7 +621,7 @@ impl Panel {
 
     /// The row that names the source, once a Turn changed files, and the open list under it.
     fn sources(&self, rows: &mut Vec<Row>) {
-        if self.turns.is_empty() {
+        if self.told.turns.is_empty() {
             return;
         }
         let name = |source: Source| match source {
@@ -741,7 +636,7 @@ impl Panel {
             row.inverse = Some((LABEL.len(), LABEL.len() + shown.len()));
         }
         rows.push(row);
-        for (at, option) in self.options().into_iter().enumerate() {
+        for (at, option) in self.told.options().into_iter().enumerate() {
             let Some(open) = self.open else { break };
             let mut row = Row::new(format!("  {}", name(option)));
             if at == open && self.focused {
@@ -761,8 +656,8 @@ impl Panel {
         if files.is_empty() {
             let changed = self
                 .counted()
-                .is_some_and(|(files, ..)| files > self.hidden);
-            let message = match &self.read {
+                .is_some_and(|(files, ..)| files > self.told.denied.len());
+            let message = match &self.told.read {
                 Some(WorkingDiff::Unavailable) if self.turn().is_none() => UNREAD,
                 _ if changed => MANY,
                 _ => EMPTY,
@@ -803,12 +698,12 @@ impl Panel {
         let below = files.len().saturating_sub(start + SHOWN);
         rows.extend(windowed.then(|| more('↓', below)));
         if self.shows_hidden() {
-            let noun = if self.hidden == 1 {
+            let noun = if self.told.denied.len() == 1 {
                 "file is"
             } else {
                 "files are"
             };
-            let hidden = self.hidden;
+            let hidden = self.told.denied.len();
             rows.push(Row::new(format!("  {hidden} {noun} hidden by a Read rule")));
         }
     }
@@ -822,156 +717,38 @@ impl Panel {
         look: Option<Look>,
         rows: &mut Vec<Row>,
     ) {
-        let note = match &file.body {
-            Body::Untracked => " (untracked)",
-            Body::Lines { cut: true, .. } => " (truncated)",
-            _ => "",
-        };
-        let right = match (self.askable(), attached == Some(file.path.as_str())) {
-            (false, _) => "",
-            (true, false) => "[ ask ]",
-            (true, true) => "[ asked ✓ ]",
-        };
-        let cells = wrap::cells(right);
-        let room = width.saturating_sub(note.len() + cells + usize::from(cells > 0));
-        let asks = self.has(Focus::Ask) && cells > 0;
-        rows.push(Row {
-            left: cut_path(&shown_name(file), room, 0),
-            note: note.into(),
-            right: right.into(),
-            inverse: asks.then_some((width.saturating_sub(cells), width)),
-            ..Row::default()
-        });
+        let ask = (self.askable()).then(|| attached == Some(file.path.as_str()));
+        let mut name = name_row(file, width, ask);
+        if !self.has(Focus::Ask) {
+            name.inverse = None;
+        }
+        rows.push(name);
         rows.push(Row::new("─".repeat(width)));
-        let said = match &file.body {
-            Body::Lines { hunks, cut } => {
-                let drawn = Drawn {
-                    told: self.told,
-                    source: self.source,
-                    chosen: self.chosen,
-                    width,
-                    look,
-                };
-                // Without a look only their number counts.
-                let serves = |of: &Drawn| {
-                    let look = look.or(of.look);
-                    Drawn { look, ..drawn } == *of
-                };
-                let mut held = self.drawn.borrow_mut();
-                let lines = match held.take_if(|(of, _)| serves(of)) {
-                    Some(held) => held,
-                    None => (drawn, self.lines(file, hunks, *cut, width, look)),
-                };
-                rows.extend(lines.1.iter().cloned());
-                *held = Some(lines);
-                return;
-            }
-            Body::Untracked => {
-                let plain = |c: char| c.is_ascii_alphanumeric() || "._/@+-".contains(c);
-                let stage = match file.path.chars().all(plain) {
-                    true => format!("Run `git add :/{}` to see line counts.", file.path),
-                    // A name the shell would read in another way is not put in a command.
-                    false => "Stage it with git add to see line counts.".into(),
-                };
-                vec!["New file not yet staged.".into(), stage]
-            }
-            Body::Binary => vec!["Binary file - cannot display diff".into()],
-            Body::Large => vec!["Large file - diff exceeds 1 MB limit".into()],
-            Body::Empty => vec!["No diff content".into()],
-            Body::Unavailable => vec!["Diff unavailable".into()],
+        let Body::Lines { hunks, cut } = &file.body else {
+            return rows.extend(why_no_lines(file, width));
         };
-        let wrapped = said.iter().flat_map(|text| wrap::words(text, width.max(1)));
-        rows.extend(wrapped.map(Row::new));
-    }
-
-    /// The lines of `hunks`, numbered as a unified diff counts them: a removed line in the old
-    /// text, any other in the new one.
-    fn lines(
-        &self,
-        file: &ChangedFile,
-        hunks: &[Placed],
-        cut: bool,
-        width: usize,
-        look: Option<Look>,
-    ) -> Vec<Row> {
-        let texts = cut_hunks(&hunks.iter().map(|p| p.hunk.clone()).collect::<Vec<_>>());
-        let mut drawn: Vec<String> = Vec::new();
-        // The rows that start a hunk, which nothing parts from the one before.
-        let mut starts = Vec::new();
-        for (at, (placed, hunk)) in hunks.iter().zip(&texts).enumerate() {
-            starts.push(drawn.len());
-            let (mut old, mut new) = (hunk.old_start, placed.new_start);
-            let mut numbered = Vec::new();
-            for line in &hunk.lines {
-                let (number, sign) = match line.kind {
-                    Kind::Removed => (&mut old, '-'),
-                    Kind::Added => (&mut new, '+'),
-                    Kind::Context => {
-                        old += 1;
-                        (&mut new, ' ')
-                    }
-                };
-                numbered.push((*number, sign, line.text.as_str()));
-                *number += 1;
+        let drawn = Drawn {
+            times: self.times,
+            source: self.source,
+            chosen: self.chosen,
+            width,
+            look,
+        };
+        // Without a look only their number counts.
+        let serves = |of: &Drawn| {
+            let look = look.or(of.look);
+            Drawn { look, ..drawn } == *of
+        };
+        let mut held = self.drawn.borrow_mut();
+        let laid = match held.take_if(|(of, _)| serves(of)) {
+            Some(held) => held,
+            None => {
+                let more = self.goes_on(*cut);
+                (drawn, lines(file, hunks, *cut, more, width, look))
             }
-            if at + 1 == hunks.len() && self.goes_on(cut) {
-                numbered.push((new, ' ', ""));
-            }
-            let digits = numbered.iter().map(|(number, ..)| number.to_string().len());
-            let digits = digits.max().unwrap_or(1);
-            let room = width.saturating_sub(digits + 3).max(1);
-            for (number, sign, text) in numbered {
-                let mut text = printable::tabbed(text).into_owned();
-                printable::visible(&mut text);
-                for (piece, text) in wrap::hard(&text, room).iter().enumerate() {
-                    let gutter = gutter((piece == 0).then_some(number), digits);
-                    drawn.push(format!("{gutter}{sign}{text}"));
-                }
-            }
-        }
-        // The transcript's rows of the same file, whose colours these take.
-        let marks = look.map(|look| {
-            let indent = " ".repeat(DIFF_INDENT);
-            let head = format!(
-                "  ⎿ \u{a0}Updated {} +1",
-                printable::line(file.path.clone())
-            );
-            let mut told = vec![head];
-            let mut places = Vec::new();
-            for (at, row) in drawn.iter().enumerate() {
-                if at > 0 && starts.contains(&at) {
-                    told.push(format!("{indent}..."));
-                }
-                places.push(told.len());
-                told.push(format!("{indent}{row}"));
-            }
-            let marks = edit_marks(&told, look.colours, look.plain, width + DIFF_INDENT);
-            places
-                .into_iter()
-                .map(|at| marks[at].clone())
-                .collect::<Vec<_>>()
-        });
-        let mut rows = Vec::new();
-        for (at, row) in drawn.into_iter().enumerate() {
-            let marks = marks.iter().filter_map(|marks| marks.get(at)).flatten();
-            let style = |(from, to, mark): &(usize, usize, Mark)| match mark {
-                Mark::Edit(style) => Some((
-                    from.saturating_sub(DIFF_INDENT),
-                    to.saturating_sub(DIFF_INDENT),
-                    *style,
-                )),
-                _ => None,
-            };
-            rows.push(Row {
-                left: row,
-                styles: marks.filter_map(style).collect(),
-                ..Row::default()
-            });
-        }
-        if cut {
-            rows.push(Row::new(CUT));
-        }
-        rows
+        };
+        rows.extend(laid.1.iter().cloned());
+        *held = Some(laid);
     }
 
     /// The panel in its frame on a screen of `size`, of at most `most` rows with the frame.
@@ -1034,8 +811,154 @@ impl Panel {
     }
 }
 
-/// Whether the panel that waits for the changes is gone.
-type Stopped<'a> = &'a (dyn Fn() -> bool + Sync);
+/// The row that names `file` over its lines; with `ask`, whether its diff waits for the next
+/// prompt, that row's end attaches the diff or drops it.
+fn name_row(file: &ChangedFile, width: usize, ask: Option<bool>) -> Row {
+    let note = match &file.body {
+        Body::Untracked => " (untracked)",
+        Body::Lines { cut: true, .. } => " (truncated)",
+        _ => "",
+    };
+    let right = match ask {
+        None => "",
+        Some(false) => "[ ask ]",
+        Some(true) => "[ asked ✓ ]",
+    };
+    let cells = wrap::cells(right);
+    let room = width.saturating_sub(note.len() + cells + usize::from(cells > 0));
+    Row {
+        left: cut_path(&shown_name(file), room, 0),
+        note: note.into(),
+        right: right.into(),
+        inverse: (cells > 0).then_some((width.saturating_sub(cells), width)),
+        ..Row::default()
+    }
+}
+
+/// Why `file` shows no lines.
+fn why_no_lines(file: &ChangedFile, width: usize) -> Vec<Row> {
+    let said = match &file.body {
+        Body::Lines { .. } => Vec::new(),
+        Body::Untracked => {
+            let plain = |c: char| c.is_ascii_alphanumeric() || "._/@+-".contains(c);
+            let stage = match file.path.chars().all(plain) {
+                true => format!("Run `git add :/{}` to see line counts.", file.path),
+                // A name the shell would read in another way is not put in a command.
+                false => "Stage it with git add to see line counts.".into(),
+            };
+            vec!["New file not yet staged.".into(), stage]
+        }
+        Body::Binary => vec!["Binary file - cannot display diff".into()],
+        Body::Large => vec!["Large file - diff exceeds 1 MB limit".into()],
+        Body::Empty => vec!["No diff content".into()],
+        Body::Unavailable => vec!["Diff unavailable".into()],
+    };
+    let wrapped = said.iter().flat_map(|text| wrap::words(text, width.max(1)));
+    wrapped.map(Row::new).collect()
+}
+
+/// Whether a blank row follows the lines of `file` among `files`: the reference ends every diff but
+/// the last of its text files with one (the `diff-odd` and `keys-detail` cases).
+fn goes_on(files: &[ChangedFile], file: &ChangedFile) -> bool {
+    let text = |file: &&ChangedFile| {
+        matches!(
+            file.body,
+            Body::Lines { .. } | Body::Large | Body::Unavailable
+        )
+    };
+    let last = files.iter().rfind(text);
+    last.is_some_and(|last| last.path != file.path)
+}
+
+/// The lines of `hunks`, numbered as a unified diff counts them: a removed line in the old
+/// text, any other in the new one. With `more` a blank row follows the last ([`goes_on`]).
+fn lines(
+    file: &ChangedFile,
+    hunks: &[Placed],
+    cut: bool,
+    more: bool,
+    width: usize,
+    look: Option<Look>,
+) -> Vec<Row> {
+    let texts = cut_hunks(&hunks.iter().map(|p| p.hunk.clone()).collect::<Vec<_>>());
+    let mut drawn: Vec<String> = Vec::new();
+    // The rows that start a hunk, which nothing parts from the one before.
+    let mut starts = Vec::new();
+    for (at, (placed, hunk)) in hunks.iter().zip(&texts).enumerate() {
+        starts.push(drawn.len());
+        let (mut old, mut new) = (hunk.old_start, placed.new_start);
+        let mut numbered = Vec::new();
+        for line in &hunk.lines {
+            let (number, sign) = match line.kind {
+                Kind::Removed => (&mut old, '-'),
+                Kind::Added => (&mut new, '+'),
+                Kind::Context => {
+                    old += 1;
+                    (&mut new, ' ')
+                }
+            };
+            numbered.push((*number, sign, line.text.as_str()));
+            *number += 1;
+        }
+        if at + 1 == hunks.len() && more {
+            numbered.push((new, ' ', ""));
+        }
+        let digits = numbered.iter().map(|(number, ..)| number.to_string().len());
+        let digits = digits.max().unwrap_or(1);
+        let room = width.saturating_sub(digits + 3).max(1);
+        for (number, sign, text) in numbered {
+            let mut text = printable::tabbed(text).into_owned();
+            printable::visible(&mut text);
+            for (piece, text) in wrap::hard(&text, room).iter().enumerate() {
+                let gutter = gutter((piece == 0).then_some(number), digits);
+                drawn.push(format!("{gutter}{sign}{text}"));
+            }
+        }
+    }
+    // The transcript's rows of the same file, whose colours these take.
+    let marks = look.map(|look| {
+        let indent = " ".repeat(DIFF_INDENT);
+        let head = format!(
+            "  ⎿ \u{a0}Updated {} +1",
+            printable::line(file.path.clone())
+        );
+        let mut told = vec![head];
+        let mut places = Vec::new();
+        for (at, row) in drawn.iter().enumerate() {
+            if at > 0 && starts.contains(&at) {
+                told.push(format!("{indent}..."));
+            }
+            places.push(told.len());
+            told.push(format!("{indent}{row}"));
+        }
+        let marks = edit_marks(&told, look.colours, look.plain, width + DIFF_INDENT);
+        places
+            .into_iter()
+            .map(|at| marks[at].clone())
+            .collect::<Vec<_>>()
+    });
+    let mut rows = Vec::new();
+    for (at, row) in drawn.into_iter().enumerate() {
+        let marks = marks.iter().filter_map(|marks| marks.get(at)).flatten();
+        let style = |(from, to, mark): &(usize, usize, Mark)| match mark {
+            Mark::Edit(style) => Some((
+                from.saturating_sub(DIFF_INDENT),
+                to.saturating_sub(DIFF_INDENT),
+                *style,
+            )),
+            _ => None,
+        };
+        rows.push(Row {
+            left: row,
+            styles: marks.filter_map(style).collect(),
+            ..Row::default()
+        });
+    }
+    if cut {
+        rows.push(Row::new(CUT));
+    }
+    rows
+}
 
 /// Where the changes of the repository around `folder` are read.
 pub fn reader(folder: PathBuf) -> impl FnOnce(Stopped<'_>) -> WorkingDiff + Send + 'static {
@@ -1060,7 +983,10 @@ fn shown_name(file: &ChangedFile) -> String {
     })
 }
 
+pub mod beside;
 mod open;
+pub mod side;
+mod told;
 
 #[cfg(test)]
 mod tests;

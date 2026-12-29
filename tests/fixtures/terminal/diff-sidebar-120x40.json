@@ -3051,19 +3051,6 @@
           "footer": "  ⏸ manual mode on"
         },
         {
-          "step": "ask",
-          "input": "a click on `[ ask ]`",
-          "border": 70,
-          "pane": "as before",
-          "footer": "  ⏸ manual mode on"
-        },
-        {
-          "step": "ask-again",
-          "border": 70,
-          "pane": "as before",
-          "footer": "  ⏸ manual mode on"
-        },
-        {
           "step": "source",
           "input": "a click on the source",
           "border": 70,

@@ -137,6 +137,15 @@ impl Colours {
         self.palette.as_ref().filter(|_| self.level != Level::None)
     }
 
+    /// The border of the changes beside the transcript, `focused` while they have the keys.
+    pub fn border_beside(&self, focused: bool) -> Style {
+        match self.panel_palette() {
+            Some(palette) if focused => Style::new().fg(palette.suggestion),
+            Some(palette) => palette.secondary,
+            None => Style::new(),
+        }
+    }
+
     /// The name of the theme the colours are of, a custom theme's base and `auto` as the
     /// terminal shows it, as the reference's `currentTheme` gives it to its reply highlighter.
     pub fn theme_name(&self) -> &'static str {

@@ -9,6 +9,7 @@ use std::time::Instant;
 use super::composer::{Composer, Paths};
 use super::conversation::{self, Conversation, Pin, Save, SaveRule};
 use super::dialogs::{ask, fix_prompt, Answer, Dialog};
+use super::diff_panel;
 use super::javascript;
 use super::shell::{Reader, Shell};
 use super::skills::Skills;
@@ -938,7 +939,9 @@ pub(super) fn session<P: Profile>(
         see_worktree: crate::adapters::output::git::worktree::leaving::see,
         workflow_warnings: Vec::new(),
         diff: None,
+        side: diff_panel::side::Side::new(None),
     };
+    shell.side.renew(shell.conversation.journal_path());
     if shell.reader.is_some() {
         shell.conversation.read_flat();
     }
