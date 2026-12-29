@@ -692,7 +692,8 @@ fn asking_shell(boot: &mut Boot) -> (Shell<'_>, ToolRecord, [Sender<Vec<Content>
 
 /// The way out of a background sub-agent that asks again and again, which the hint of its question
 /// names: the stop chord, twice. It works while the question stands, where Ctrl+C does nothing:
-/// the question goes, the call does not run, and the sub-agent sends nothing more.
+/// the question goes, the call does not run, and the sub-agent sends nothing more. No other key of
+/// the composer works there: Alt+P would open the model picker in the question's place.
 #[test]
 fn the_stop_chord_ends_a_sub_agent_that_asks() {
     let mut boot = Boot::default();
@@ -702,6 +703,15 @@ fn the_stop_chord_ends_a_sub_agent_that_asks() {
     shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
     shell.key(Key::CtrlC);
     let now = Instant::now();
+    for input in super::keys::Parser::default().push("\u{1b}p") {
+        shell.take_console_input(None, false, input, now, WIDTH, HEIGHT);
+    }
+    let asks = " Do you want to create one.txt?".to_owned();
+    assert!(shell.screen().contains(&asks), "{:#?}", shell.screen());
+    // The hint wraps on a narrow screen.
+    let narrow = shell.conversation.panel(40).unwrap();
+    let last = "ctrl+k twice to stop background agents";
+    assert_eq!(narrow.last().unwrap(), last, "{narrow:#?}");
     stop_chord(&mut shell, now);
     assert!(shell.conversation.panel(WIDTH).is_some());
     assert_eq!(shell.conversation.agent_count(), 1);
@@ -824,6 +834,23 @@ fn the_view_shows_a_refused_call_that_did_not_run() {
         assert!(screen.contains("Did not run 1 call"), "{way}: {screen}");
         assert!(!screen.contains("Interrupted"), "{way}: {screen}");
     }
+}
+
+/// A sub-agent goes on after /clear, and so do its questions: the person answers them in the new
+/// conversation.
+#[test]
+fn a_question_after_clear_reaches_the_person() {
+    let mut boot = Boot::default();
+    let (mut shell, record, [first, second]) = asking_shell(&mut boot);
+    shell.enter("/clear");
+    first.send(write_here("one")).unwrap();
+    refuse(&mut shell, &[Key::Esc]);
+    shell.wait(|_| record.provider.requests().len() == 4);
+    assert_refused(&record, "one", "Escape");
+    second.send(write_here("two")).unwrap();
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    shell.key(Key::Char('1'));
+    shell.wait(|_| record.file(r"D:\p\ws\two.txt").is_some());
 }
 
 /// The shell goes away with the question of one sub-agent on the screen and that of another one
