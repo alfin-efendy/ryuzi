@@ -403,8 +403,10 @@ mod windows {
                             }
                         }
                         WINDOW_BUFFER_SIZE_EVENT => {
-                            let sent = send_since(&mut units, sender, frame, prefix, came)
-                                && sender.send(Received::Resize).is_ok();
+                            let text_sent = send_since(&mut units, sender, frame, prefix, came);
+                            let at = Instant::now();
+                            crate::adapters::output::process::report_input_read(at, "");
+                            let sent = text_sent && sender.send(Received::Resize(at)).is_ok();
                             prefix = units.len();
                             if !sent {
                                 return;
@@ -450,13 +452,10 @@ mod windows {
         let lone_interrupt = super::is_interrupt(&String::from_utf16_lossy(&units[prefix..]));
         let text = String::from_utf16_lossy(&units[..keep]);
         units.drain(..keep);
-        sender
-            .send(Received::Text(
-                frame,
-                text,
-                super::Read::new(!units.is_empty(), lone_interrupt).since(came),
-            ))
-            .is_ok()
+        let read = super::Read::new(!units.is_empty(), lone_interrupt)
+            .since(came)
+            .reported(&text);
+        sender.send(Received::Text(frame, text, read)).is_ok()
     }
 }
 
@@ -572,19 +571,13 @@ mod other {
             }
             pending.extend_from_slice(&buffer[..read as usize]);
             let text = super::decode_utf8(&mut pending);
-            if sender
-                .send(Received::Text(
-                    frame,
-                    text,
-                    super::Read::new(
-                        !pending.is_empty(),
-                        std::str::from_utf8(&buffer[..read as usize])
-                            .is_ok_and(super::is_interrupt),
-                    )
-                    .since(came),
-                ))
-                .is_err()
-            {
+            let read = super::Read::new(
+                !pending.is_empty(),
+                std::str::from_utf8(&buffer[..read as usize]).is_ok_and(super::is_interrupt),
+            )
+            .since(came)
+            .reported(&text);
+            if sender.send(Received::Text(frame, text, read)).is_err() {
                 return;
             }
         }

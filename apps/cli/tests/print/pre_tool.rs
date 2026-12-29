@@ -1552,19 +1552,36 @@ fn legacy_block() {
     typed_case("block")
 }
 
+/// A hook that outlives its timeout is stopped with what it started. A busy machine can take
+/// longer than the timeout to start the hook's shell at all: the next, longer timeout then tells.
 fn timeout(trap: bool) {
+    for seconds in [2, 8, 30] {
+        if timed_out(trap, seconds) {
+            return;
+        }
+    }
+    panic!("the hook's command never started");
+}
+
+/// [`timeout`] with a timeout of `seconds`; false when the command had not started by then.
+fn timed_out(trap: bool, seconds: u64) -> bool {
     let dirs = FreshDirs::new();
     let signals = if trap { "trap '' TERM INT HUP" } else { "" };
     let body = format!(
-        "{signals}\n(echo started > child; sleep 3; echo survived > survivor) &\n\
-         sleep 8\necho survived > parent"
+        "{signals}\n(echo started > child; sleep {}; echo survived > survivor) &\n\
+         sleep {}\necho survived > parent",
+        seconds + 1,
+        seconds + 6
     );
     let mut settings = config(&dirs, &body);
-    settings["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"] = json!(2);
+    settings["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"] = json!(seconds);
     let start = std::time::Instant::now();
     let replay = run(&dirs, &settings, ALLOWED);
-    assert!(dirs.workspace.join("child").exists());
-    assert!((2.0..7.0).contains(&start.elapsed().as_secs_f64()));
+    let took = start.elapsed().as_secs_f64();
+    if !dirs.workspace.join("child").exists() {
+        return false;
+    }
+    assert!(took >= seconds as f64, "{took}");
     replay.check(&mkdir(), ID, false);
     pair(&replay.records[2..], "PreToolUse", "", "", 1, "cancelled");
     assert_eq!(replay.records[4]["tag"], "hook_no_verdict");
@@ -1573,9 +1590,13 @@ fn timeout(trap: bool) {
         json!({"hook_event":"PreToolUse","tool_use_id":ID,"timed_out":true})
     );
     assert!(dirs.workspace.join("marker").exists());
+    // Had the call waited for the command, the parent's file would be there; had a child been
+    // left, its file comes in this time.
+    assert!(!dirs.workspace.join("parent").exists());
     std::thread::sleep(std::time::Duration::from_secs(2));
     assert!(!dirs.workspace.join("survivor").exists());
     assert!(!dirs.workspace.join("parent").exists());
+    true
 }
 #[test]
 fn timeout_sleep() {

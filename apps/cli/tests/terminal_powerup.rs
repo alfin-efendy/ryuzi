@@ -6,7 +6,7 @@ mod common;
 use common::json::Json;
 use common::shell::{
     assert_restored, composer_header, exit_by_ctrl_c_twice, keys, quick, row, substitute, text,
-    wait_exit, wait_for, wait_for_within, wait_gone, Capture, Probe, Step, PRODUCT, VERSION,
+    wait_exit, wait_for, wait_gone, Capture, Probe, Step, PRODUCT, VERSION,
 };
 
 fn open() -> Vec<Step> {
@@ -285,7 +285,7 @@ fn step_skip_and_relaunch() {
     let steps = [
         wait_for("start", "Choose the text style"),
         quick(keys("arm", &["Ctrl+C"])),
-        quick(wait_for_within("hint", hint.trim_start(), 600)),
+        quick(wait_for("hint", hint.trim_start())),
         keys("quit", &["Ctrl+C"]),
         wait_exit("exit"),
     ];

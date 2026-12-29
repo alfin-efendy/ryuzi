@@ -25,6 +25,7 @@ use common::shell::{
 };
 
 const TRUST_HEADING: &str = "Accessing workspace:";
+const TRUST_FOOTER: &str = " Enter to confirm · Esc to cancel";
 const SIZE: (usize, usize) = (120, 40);
 const UNSUPPORTED: &str = "ryuzi: unsupported invocation";
 const HINT: &str = " Press Ctrl-C again to exit";
@@ -393,7 +394,11 @@ fn assert_interrupted(
     assert_eq!(capture.exit_code(), 1, "{context}");
     let after = capture.screen("after-exit");
     assert_restored(after, context);
-    assert_screen(after, rows, context);
+    let mut rows = rows.to_vec();
+    for (_, text) in rows.iter_mut().filter(|(_, text)| text == HINT) {
+        *text = capture.last_hint(after, HINT, TRUST_FOOTER).to_owned();
+    }
+    assert_screen(after, &rows, context);
     assert_eq!(after["cursor"]["row"].integer(), cursor_row, "{context}");
     assert_eq!(after["cursor"]["col"].integer(), 0, "{context}");
 }

@@ -946,6 +946,9 @@ fn click_differences(screen: &Json, recorded: &[String], home: &str) -> Vec<Stri
     differences
 }
 
+/// How long the notice of a copy that names /config shows.
+const COPY_NOTICE_MS: i64 = 4000;
+
 /// The wait for the screen an input leaves: a row that changed to text the screen before did not
 /// show (not required, so that a failure lists the screens), the text a changed row no longer
 /// shows, or else a pause longer than a click's close, or shorter when the recording sent the next
@@ -1155,10 +1158,25 @@ fn assert_clicks(name: &str) {
     let (capture, inputs, writes, requests, home) = clicks_run(&fixture, name);
     let mut failures = Vec::new();
     let mut recorded_writes = Vec::new();
+    // When the last copy was asked for, and the rows recorded with its notice.
+    let mut copied: Option<(i64, String)> = None;
     for input in &inputs {
         let label = &input.label;
         let screen = capture.screen(label);
-        let mut differences = click_differences(screen, &input.rows, &home);
+        let mut expected = input.rows.clone();
+        if let Some((at, notice)) = &copied {
+            // The recording's next inputs came while the notice showed, for 4 s. A busy machine
+            // can take longer to them.
+            let over = capture.snapshot_time(label) - at >= COPY_NOTICE_MS;
+            if over && expected[35] == *notice && row(screen, 35).trim().is_empty() {
+                expected[35] = String::new();
+            }
+        }
+        if !input.writes.is_empty() {
+            let at = capture.input_times(&format!("{label} input"))[0];
+            copied = Some((at, input.rows[35].clone()));
+        }
+        let mut differences = click_differences(screen, &expected, &home);
         recorded_writes.extend(input.writes.iter().cloned());
         let actual = inverse_runs(screen);
         if actual != input.inverse {

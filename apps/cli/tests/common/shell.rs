@@ -14,6 +14,12 @@
 //! harness (`toolMs`) and running it (`wallMs`), the console `size`, the first record of the
 //! harness's `chunks.jsonl` (`firstOutput`, or `null`) and the lines of its `timing.jsonl`
 //! (`steps`). The name has no `RYUZI_` prefix, since the gate's runner removes those variables.
+//!
+//! The harness takes no screen while the shell is still busy with input it read, and counts no
+//! limit of a wait meanwhile: the test build says so in `INPUT_PROGRESS_LOG`. With
+//! `INPUT_TAKEN_LATE_MS` in the test process's environment every launch's shell takes each input
+//! that many milliseconds late, as on a busy machine: a test whose waits are right passes with it
+//! (`cargo test --config "env.INPUT_TAKEN_LATE_MS='1500'"`), unless it measures the shell's time.
 
 use std::env;
 use std::fs;
@@ -87,6 +93,17 @@ pub struct Control<'a> {
 /// start too, which takes longer than 20 s on a loaded machine: the limit only ends a hang.
 pub fn wait_for(label: &str, text: &str) -> Step {
     wait_for_within(label, text, 60_000)
+}
+
+/// Waits until the underlined words of the last row that starts with `row` are exactly `words`.
+pub fn wait_for_underlined(label: &str, row: &str, words: &[String]) -> Step {
+    let words: Vec<String> = words.iter().map(|word| quote(word)).collect();
+    Step(format!(
+        r#"{{"label": {}, "waitForUnderlined": {{"row": {}, "words": [{}]}}, "timeoutMs": 20000, "required": true}}"#,
+        quote(label),
+        quote(row),
+        words.join(", ")
+    ))
 }
 
 /// Waits for a cell drawn in inverse video, such as the draft cursor when no text changed.
@@ -444,7 +461,11 @@ pub fn exit_after_first_ctrl_c(first: &str) -> ExitSteps {
 /// and their waits end at once.
 fn exit_waits(pair: Step, first: Option<&str>) -> ExitSteps {
     let first = first.map_or(String::new(), |label| {
-        format!(r#", "firstPress": {}"#, quote(label))
+        let second = quote(&pair.label());
+        format!(
+            r#", "firstPress": {}, "secondPress": {second}"#,
+            quote(label)
+        )
     });
     std::array::from_fn(|at| match (at / 2 + 1, at % 2) {
         (1, 0) => pair.clone(),
@@ -464,6 +485,97 @@ fn exit_waits(pair: Step, first: Option<&str>) -> ExitSteps {
     })
 }
 
+/// `step`, a wait, that writes `input` again each second until it is met: `"keys": …` or
+/// `"raw": …`, for keys that mean something only when the shell takes them up in time. The wait is
+/// for what the last `presses` keys before it ask together. It fails when the shell took them in
+/// time and did not do it: only a late shell gets them again.
+pub fn again(step: Step, input: &str, presses: usize) -> Step {
+    let body = step.0.trim_end().strip_suffix('}').expect("a JSON object");
+    let within = match presses {
+        1 => EXIT_WINDOW_MS / 2,
+        _ => EXIT_WINDOW_MS,
+    };
+    Step(format!(
+        r#"{body}, "again": {{{input}, "gapMs": 300, "presses": {presses}, "withinMs": {within}}}}}"#
+    ))
+}
+
+/// `steps` whose required waits for a hint such as 'Press Ctrl-C again to exit', or for what two
+/// Ctrl+C ask, write the keys of the step before them [`again`]. The hint shows for 800 ms from
+/// when its key was read, and not at all when a busy shell takes that key up later; two presses
+/// it reads further apart than that ask nothing.
+fn with_hint_keys(steps: Vec<Step>) -> Vec<Step> {
+    let written: Vec<Json> = steps.iter().map(Step::json).collect();
+    let input = |at: usize| {
+        let step = &written[at];
+        let before = &written[at.checked_sub(1)?];
+        let asked = step.get("waitFor").is_some() && exit_presses(before) == 2;
+        let hint = waits_for_hint(step);
+        if !(asked || hint) || step.get("required").is_none() || step.get("again").is_some() {
+            return None;
+        }
+        ["keys", "raw"].into_iter().find_map(|kind| {
+            let input = before.get(kind)?.to_text();
+            Some((format!(r#""{kind}": {input}"#), if hint { 1 } else { 2 }))
+        })
+    };
+    let inputs: Vec<Option<(String, usize)>> = (0..steps.len()).map(input).collect();
+    steps
+        .into_iter()
+        .zip(inputs)
+        .map(|(step, input)| match input {
+            Some((input, presses)) => again(step, &input, presses),
+            None => step,
+        })
+        .collect()
+}
+
+/// Whether `step` waits for the hint a first press shows, such as 'Press Ctrl-C again to exit'.
+fn waits_for_hint(step: &Json) -> bool {
+    let hints = ["Ctrl-C again to ", "Ctrl-D again to ", "esc again to "];
+    match step.get("waitFor") {
+        Some(Json::String(text)) => hints.iter().any(|hint| text.contains(hint)),
+        _ => false,
+    }
+}
+
+/// How often `step` writes Ctrl+C, when it writes nothing else.
+fn exit_presses(step: &Json) -> usize {
+    match step.get("keys").map(Json::strings) {
+        Some(keys) if keys.iter().all(|key| key == "Ctrl+C") => keys.len(),
+        _ => 0,
+    }
+}
+
+/// `steps` with the wait of [`exit_waits`] in place of a required wait for the exit that follows
+/// two presses of Ctrl+C, in one step or in two: on a loaded machine the wait between them can
+/// take longer than the exit window, and the pair is then written again.
+fn with_exit_waits(steps: &[Step]) -> Vec<Step> {
+    let written: Vec<Json> = steps.iter().map(Step::json).collect();
+    let at = written
+        .iter()
+        .rposition(|step| step.get("waitExit").is_some() && step.get("required").is_some());
+    let waited = |label: &str| written.iter().any(|step| step["label"].str() == label);
+    let Some(at) = at.filter(|at| *at > 0 && !waited(EXIT_FIRST)) else {
+        return steps.to_vec();
+    };
+    // The first of two single presses can have the wait for its hint after it.
+    let before = (0..at - 1).rev().find(|at| !waits_for_hint(&written[*at]));
+    let first = match (exit_presses(&written[at - 1]), before) {
+        (2, _) => at - 1,
+        (1, Some(before)) if exit_presses(&written[before]) == 1 => before,
+        _ => return steps.to_vec(),
+    };
+    let label = written[first]["label"].str();
+    let mut waits = exit_waits(steps[at - 1].clone(), Some(label)).to_vec();
+    // The wait the test wrote is the last one, under its own label and with its own limit.
+    waits.pop();
+    let mut all = steps[..at - 1].to_vec();
+    all.extend(waits);
+    all.extend_from_slice(&steps[at..]);
+    all
+}
+
 /// Why a launch fails whose program did or did not exit (`exited`) by the first wait after a
 /// Ctrl+C pair the harness wrote at `times` (milliseconds from start): a pair written within the
 /// exit window that did not end the program, whatever the pair written after it did. `None` when
@@ -479,8 +591,10 @@ pub fn exit_pair_failure(exited: bool, times: &[i64]) -> Option<String> {
 }
 
 /// Why a launch whose steps end with [`ExitSteps`] fails, read from the harness's records and
-/// inputs: one of its pairs, whichever, is an [`exit_pair_failure`].
-pub fn exit_failure(records: &[Json], inputs: &[Json]) -> Option<String> {
+/// inputs: one of its pairs, whichever, is an [`exit_pair_failure`]. A pair that reached the
+/// shell further apart than the window, by the times of its Ctrl+C `reads`, is none: the console
+/// of a loaded machine can hold a press back.
+pub fn exit_failure(records: &[Json], inputs: &[Json], reads: &[i64]) -> Option<String> {
     let first = (records.iter()).position(|record| record["label"].str() == EXIT_FIRST)?;
     let waits = (first..records.len()).step_by(2).take(EXIT_PAIRS);
     waits
@@ -490,10 +604,68 @@ pub fn exit_failure(records: &[Json], inputs: &[Json]) -> Option<String> {
                 true => first_pair_times(records, inputs, &records[first]),
                 false => step_input_times(inputs, &records[at - 1]),
             };
-            Some(exit_pair_failure(exited, &times))
+            let next = (records.get(at + 1))
+                .and_then(|record| step_input_times(inputs, record).first().copied())
+                .unwrap_or(i64::MAX);
+            let arrived: Vec<i64> = (reads.iter().copied())
+                .filter(|read| (times[0] - READ_SLACK_MS..next - READ_SLACK_MS).contains(read))
+                .collect();
+            let late =
+                arrived.len() > 1 && arrived[arrived.len() - 1] - arrived[0] > EXIT_WINDOW_MS;
+            Some(exit_pair_failure(exited, &times).filter(|_| !late))
         })
         .find_map(|failure| failure)
 }
+
+/// Whether the hint of a first Ctrl+C was over when the shell took the second up, of the presses
+/// that (arrived, were taken up) at `presses`. One that arrived within the window ends the program
+/// however late a busy shell takes it up, and the last frame can then lack the hint.
+pub fn hint_ran_out(presses: &[(i64, i64)]) -> bool {
+    matches!(presses, [.., (first, _), (_, last)] if last - first > EXIT_WINDOW_MS - READ_SLACK_MS)
+}
+
+/// Why a launch fails whose shell reported `handled` (crates/ryuzi-engine/src/adapters/output/
+/// process.rs, `report_input_read`): one of its inputs waited for longer than [`BUSY_MS`] until
+/// the shell had handled it, or most of them for longer than [`SLOW_MS`], while the machine had
+/// processors to spare. The harness waits for a busy shell, so that no step fails by it: a shell
+/// that is slow by its own work must.
+pub fn busy_failure(handled: &str) -> Option<String> {
+    let inputs = handled.lines().filter_map(|line| {
+        let mut fields = line.split(' ').skip(1);
+        let done = fields.next()? == "done";
+        let mut number = fields.skip(1).map(|field| field.parse::<u64>().ok());
+        let (took, idle) = (number.next()??, number.next()??);
+        done.then_some((took, idle >= IDLE_PERCENT))
+    });
+    let inputs: Vec<(u64, bool)> = inputs.collect();
+    let longer = |limit: u64| (inputs.iter()).filter(move |(took, own)| *own && *took > limit);
+    if let Some((took, _)) = longer(BUSY_MS).next() {
+        return Some(format!(
+            "the shell was busy for {took} ms with what it read, more than {BUSY_MS} ms, while \
+             the machine had processors to spare"
+        ));
+    }
+    let slow = longer(SLOW_MS).count();
+    (slow >= SLOW_INPUTS && 2 * slow > inputs.len()).then(|| {
+        format!(
+            "the shell was busy for more than {SLOW_MS} ms with {slow} of the {} inputs it read, \
+             while the machine had processors to spare",
+            inputs.len()
+        )
+    })
+}
+
+/// How long a shell in the debug build may take over one input: a prompt of 240 KB takes it 2 s.
+const BUSY_MS: u64 = 5_000;
+/// How long it may take over most of its inputs: a key takes it less than 0.1 s.
+const SLOW_MS: u64 = 1_000;
+/// From how many inputs on a launch tells that.
+const SLOW_INPUTS: usize = 3;
+/// From how many percent of idle time on a machine had a processor for the shell.
+const IDLE_PERCENT: u64 = 30;
+
+/// The shell's clock and the harness's count from the same start, which each reads for itself.
+const READ_SLACK_MS: i64 = 50;
 
 /// The harness times of the two presses of the pair before `wait`, the first wait for the exit.
 fn first_pair_times(records: &[Json], inputs: &[Json], wait: &Json) -> Vec<i64> {
@@ -501,7 +673,7 @@ fn first_pair_times(records: &[Json], inputs: &[Json], wait: &Json) -> Vec<i64> 
     match wait["action"].get("firstPress") {
         Some(label) => vec![
             times(label.str())[0],
-            *times(EXIT_SECOND).last().expect("the second press"),
+            *(times(wait["action"]["secondPress"].str()).last()).expect("the second press"),
         ],
         None => times(EXIT_PAIR),
     }
@@ -1107,11 +1279,19 @@ impl Probe {
         if steps.iter().any(|step| step.0.contains("\"Ctrl+C\"")) {
             environment.push(("INTERRUPT_READ_LOG", path(&interrupts)));
         }
+        let progress = path(&harness.join("input.log"));
+        environment.push(("INPUT_PROGRESS_LOG", progress.clone()));
+        const LATE: &str = "INPUT_TAKEN_LATE_MS";
+        let own = extra.iter().any(|(name, _)| *name == LATE);
+        if let Some(late) = env::var(LATE).ok().filter(|_| !own) {
+            environment.push((LATE, late));
+        }
         let env: Vec<String> = environment
             .iter()
             .map(|(name, value)| format!("{}: {}", quote(name), quote(value)))
             .collect();
         let args: Vec<String> = args.iter().map(|arg| quote(arg)).collect();
+        let steps = with_hint_keys(with_exit_waits(steps));
         let steps: Vec<&str> = steps.iter().map(|step| step.0.as_str()).collect();
         let inherit = control.as_ref().and_then(|control| control.inherit);
         let names = inherit.map_or_else(String::new, |(name, _)| format!(", {}", quote(name)));
@@ -1119,8 +1299,9 @@ impl Probe {
             r#"{{"executable": {executable}, "args": [{args}], "cwd": {cwd},
 "inheritEnv": ["SystemRoot", "windir", "SystemDrive", "ComSpec", "PATHEXT", "OS"{names}],
 "env": {{{env}}}, "size": {{"columns": {columns}, "rows": {rows}}}, "scrollback": 5000,
-"replies": "none", "settle": {{"quietMs": {QUIET_MS}, "unansweredMs": {UNANSWERED_MS}}}, "fastAfterExit": true,
+"replies": "none", "settle": {{"quietMs": {QUIET_MS}, "unansweredMs": {UNANSWERED_MS}, "inputLog": {progress}}}, "fastAfterExit": true,
 "steps": [{steps}]}}"#,
+            progress = quote(&progress),
             executable = quote(executable),
             args = args.join(", "),
             cwd = quote(&path(cwd)),
@@ -1182,6 +1363,12 @@ impl Probe {
             interrupts: fs::read_to_string(&interrupts).unwrap_or_default(),
         };
         // Before the steps: an exit pair that failed also fails the required wait after it.
+        if env::var_os(LATE).is_none() && !own {
+            let handled = fs::read_to_string(&progress).unwrap_or_default();
+            if let Some(failure) = busy_failure(&handled) {
+                panic!("{failure}; {}", capture.last_writes());
+            }
+        }
         capture.assert_exit_pair();
         let failures = capture.result["stepFailures"].array();
         assert!(
@@ -1304,7 +1491,11 @@ impl Capture {
     /// After [`exit_by_ctrl_c_twice`] or [`exit_after_first_ctrl_c`]: each pair ended the program,
     /// or the harness wrote its two presses further apart than the exit window.
     fn assert_exit_pair(&self) {
-        if let Some(failure) = exit_failure(&self.records, &self.inputs) {
+        let reads: Vec<i64> = self
+            .interrupt_times()
+            .map(|(arrived, ..)| arrived)
+            .collect();
+        if let Some(failure) = exit_failure(&self.records, &self.inputs, &reads) {
             panic!("{failure}; {}", self.last_writes());
         }
     }
@@ -1314,19 +1505,44 @@ impl Capture {
         first_pair_times(&self.records, &self.inputs, self.record(EXIT_FIRST))
     }
 
+    /// When each Ctrl+C arrived at the shell's console and when the shell took it up, in harness
+    /// times, and for how long it was held back there.
+    fn interrupt_times(&self) -> impl Iterator<Item = (i64, i64, i64)> + '_ {
+        let start = self.result["startedAtUnixMs"].integer();
+        self.interrupts.lines().filter_map(move |line| {
+            let mut fields = line.split(' ').map(str::parse::<i64>);
+            let mut next = || fields.next()?.ok();
+            Some((next()? - start, next()? - start, next()?))
+        })
+    }
+
+    /// What a Ctrl+C pair left in the hint's row of the last frame, which `screen` shows: `hint`, or
+    /// `footer` again where a row is that and the hint's time was over ([`hint_ran_out`]).
+    pub fn last_hint<'a>(&self, screen: &Json, hint: &'a str, footer: &'a str) -> &'a str {
+        let presses: Vec<(i64, i64)> = (self.interrupt_times())
+            .map(|(arrived, taken, _)| (arrived, taken))
+            .collect();
+        let shown = (0..screen["rows"].array().len()).any(|index| row(screen, index) == footer);
+        match shown && hint_ran_out(&presses) {
+            true => footer,
+            false => hint,
+        }
+    }
+
+    /// When the shell took the last Ctrl+C up, in harness times.
+    pub fn last_interrupt(&self) -> i64 {
+        let last = self.interrupt_times().last();
+        last.expect("a Ctrl+C the shell read").1
+    }
+
     /// The Ctrl+C presses the shell read, in harness times: when each arrived at its console, how
     /// long it was held back there and when the shell took it up. A press the harness wrote that
     /// is not among them never reached the shell, or the shell is still busy with something else.
     fn interrupt_reads(&self) -> String {
-        let start = self.result["startedAtUnixMs"].integer();
-        let reads: Vec<String> = (self.interrupts.lines())
-            .filter_map(|line| {
-                let mut fields = line.split(' ').map(str::parse::<i64>);
-                let mut next = || fields.next()?.ok();
-                let (arrived, taken, held) = (next()? - start, next()? - start, next()?);
-                Some(format!(
-                    "at {arrived} ms (held back {held} ms, taken up at {taken} ms)"
-                ))
+        let reads: Vec<String> = self
+            .interrupt_times()
+            .map(|(arrived, taken, held)| {
+                format!("at {arrived} ms (held back {held} ms, taken up at {taken} ms)")
             })
             .collect();
         match reads.as_slice() {

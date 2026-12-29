@@ -756,6 +756,14 @@ fn interrupted_call(case: &Json, event: u32) -> (Vec<Json>, Vec<Json>, Vec<Json>
     raise(&running.child, event);
     let (stdout, stderr, code, mock) = running.finish();
     assert_eq!((stderr.as_str(), code), ("", Some(0)), "{stdout}");
+    // The server, a process of its own, logs in its own time what it was sent before the exit.
+    let until = Instant::now() + Duration::from_secs(20);
+    while event == CTRL_C_EVENT
+        && !peer_log().contains("notifications/cancelled")
+        && Instant::now() < until
+    {
+        thread::sleep(Duration::from_millis(10));
+    }
     (records(&stdout), mock, records(&peer_log()))
 }
 

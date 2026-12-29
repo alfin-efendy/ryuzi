@@ -152,18 +152,12 @@ impl Case {
             .map(str::to_owned)
             .to_vec();
         args.extend(["--addr".to_owned(), format!("127.0.0.1:{port}")]);
-        let delayed = recorded["delayed"] == true;
         let mut queue = |file: String, head: String, reply: &Value| {
             let status = reply["status"].as_u64();
-            let mut head = match status {
+            let head = match status {
                 Some(status) => format!("{head}@status {status}\n"),
                 None => head,
             };
-            // Only a replay that asks for them waits out its replies' delays: the other
-            // recordings' replies are timed by their gates.
-            if let Some(ms) = reply["delayMs"].as_u64().filter(|_| delayed) {
-                head.push_str(&format!("@delay {ms}\n"));
-            }
             let script = match reply.get("tool") {
                 Some(tool) => tool_use_script(
                     &format!("msg_{file}"),
@@ -1279,12 +1273,14 @@ fn a_reopened_session_keeps_its_workflow_rows() {
     assert!(rows.iter().any(|row| row == ended), "{rows:?}");
 }
 
-/// Types `typed` into the empty composer, waits for `shown` and erases it again, the screen
-/// that shows it being the recorded screen `label`.
-fn query(label: &str, typed: &str, shown: &str) -> [Step; 3] {
+/// Types `typed` into the empty composer, waits for all of it and for `shown`, and erases it
+/// again, the screen that shows both being the recorded screen `label`. The list of a part of
+/// `typed` can hold `shown` too.
+fn query(label: &str, typed: &str, shown: &str) -> [Step; 4] {
     let erase = vec!["Backspace"; typed.chars().count()];
     [
         text(&format!("type-{label}"), typed),
+        wait_for(&format!("typed-{label}"), &format!("\u{276f}\u{a0}{typed}")),
         wait_for(label, shown),
         keys(&format!("erase-{label}"), &erase),
     ]
@@ -1316,7 +1312,13 @@ fn the_menu_lists_each_workflow_and_asks_the_model_nothing() {
     for (label, typed, shown, _) in queries {
         steps.extend(query(label, typed, shown));
     }
-    steps.extend([text("type-args", "/flow58 "), sleep("args", 500)]);
+    let listed = "holds it, one line each";
+    steps.extend([
+        text("type-flow", "/flow58"),
+        wait_for("flow-listed", listed),
+        text("type-args", " "),
+        wait_gone("args", listed),
+    ]);
     let capture = case.launch(steps, |_| {});
     for (label, _, _, from) in queries {
         // The skill's row is followed by built-in commands, of which Ryuzi has its own.
@@ -1656,13 +1658,13 @@ fn the_bundled_deep_research_runs_from_its_command() {
         queue.into_iter().partition(|reply| reply["to"] == "main");
     recorded["queue"] = main.into();
     recorded["agentQueue"] = agents.into();
-    // The searches answer late, so that the run is still going while its screens are read.
-    recorded["delayed"] = true.into();
     // As `Case::menu`: a long name keeps the descriptions in the recorded column.
     recorded["files"] = serde_json::json!([
         {"path": "{ws}/.claude/commands/zzzzzzzzzzzzzzzzzzzzzzzz.md", "text": "Z\n"}
     ]);
-    let case = Case::of(recorded, &[], None);
+    // The three searches answer once the screen of the running workflow is read.
+    let searches = [2, 3, 4];
+    let case = Case::of(recorded, &searches.map(|search| (search, AGENT)), None);
     let mut steps = query("menu", "/deep", "adversarially verify claims").to_vec();
     steps.extend(query(
         "name",
@@ -1672,25 +1674,29 @@ fn the_bundled_deep_research_runs_from_its_command() {
     steps.extend(submit("empty", "/deep-research"));
     steps.extend([
         wait_for("empty-reply", "DEEP-EMPTY"),
-        sleep("empty-running", 1500),
+        wait_for("empty-running", " · done "),
     ]);
     steps.extend(submit("asked", "/deep-research  why is the sky blue "));
     steps.extend([
-        wait_for("dialog", "ctrl+g to edit script in $EDITOR"),
-        sleep("asked-running", 500),
+        wait_for("asked-running", "ctrl+g to edit script in $EDITOR"),
         press("accept", "Enter"),
         wait_for("launched", "DEEP-LAUNCHED"),
-        wait_for("yes", "Waiting for 1 dynamic workflow"),
+        wait_for("waiting", "Waiting for 1 dynamic workflow"),
+        wait_for("yes", "1/4 · "),
         wait_for("notified", "DEEP-NOTIFIED"),
-        sleep("done", 1500),
+        wait_gone("done", "Working…"),
     ]);
     steps.extend(submit("panel-command", "/workflows"));
     steps.extend([
         wait_for("panel", "Scope · 1 agent"),
         press("escape", "Escape"),
-        sleep("panel-esc", 1000),
+        wait_gone("panel-esc", "▔▔▔"),
     ]);
-    let capture = case.launch(steps, |_| {});
+    let capture = case.launch(steps, |label| {
+        if label == "yes" {
+            searches.iter().for_each(|search| case.open_gate(*search));
+        }
+    });
 
     for label in ["menu", "name"] {
         case.assert_entry(&capture, label, "  \u{276f} /deep-research ", 2);

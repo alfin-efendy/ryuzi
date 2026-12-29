@@ -18,6 +18,13 @@ fn main() -> ExitCode {
         .and_then(|at| args.get(at + 1))
         .cloned()
         .unwrap_or_default();
+    // As on a busy machine.
+    if let Some(late) = env::var("CLIPBOARD_STAND_IN_LATE_MS")
+        .ok()
+        .and_then(|late| late.parse().ok())
+    {
+        std::thread::sleep(std::time::Duration::from_millis(late));
+    }
     let setting = env::var("CLIPBOARD_STAND_IN").unwrap_or_default();
     let (code, answer) = answer(&setting, &command);
     // A clipboard write sends its text on stdin.

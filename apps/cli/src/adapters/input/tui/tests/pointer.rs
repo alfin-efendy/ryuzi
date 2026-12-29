@@ -210,6 +210,105 @@ fn a_new_entry_lays_out_no_reply_again() {
     assert_eq!(view::REPLY_LAYOUTS.get() - laid, 4);
 }
 
+/// A prompt can be hundreds of kilobytes long: it is laid out once, not with each entry after it.
+#[test]
+fn a_new_entry_lays_out_no_prompt_again() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot);
+    let prompt = |shell: &mut Shell<'_>, line: &str| {
+        shell.transcript.push(Entry::Submitted {
+            line: line.into(),
+            result: Vec::new(),
+        });
+    };
+    shell.screen();
+    let laid = view::ECHO_LAYOUTS.get();
+    prompt(&mut shell, "the first prompt");
+    shell.screen();
+    assert_eq!(view::ECHO_LAYOUTS.get() - laid, 1);
+    prompt(&mut shell, "the second prompt");
+    let screen = shell.screen();
+    assert_eq!(view::ECHO_LAYOUTS.get() - laid, 2);
+    for text in ["❯ the first prompt", "❯ the second prompt"] {
+        assert!(screen.iter().any(|row| row.trim_end() == text), "{text}");
+    }
+    // Another width has other rows, also of the prompt before both.
+    let narrow = shell.frame(None, 14, 40).1;
+    let mut buf = Buffer::empty(Rect::new(0, 0, 14, 40));
+    (&narrow).render(buf.area, &mut buf);
+    assert_eq!(view::ECHO_LAYOUTS.get() - laid, 5);
+}
+
+/// What is kept of a prompt is what it would be laid out to now, whatever changed since: the
+/// width, the theme, the pointer's glyph, the verbose and the detailed transcript, an entry
+/// opened by a click.
+#[test]
+fn a_kept_prompt_looks_as_one_laid_out_anew() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot);
+    let line = format!(
+        "{}\n\n  indented e\u{301} \u{754c}\u{754c}",
+        "word ".repeat(70)
+    );
+    let result = vec!["one".to_owned(), "two".to_owned()];
+    shell.transcript.extend([
+        Entry::Submitted {
+            line,
+            result: Vec::new(),
+        },
+        Entry::SlashPrompt {
+            line: format!("/review {}", "word ".repeat(40)),
+            result: result.clone(),
+        },
+        Entry::Submitted {
+            line: "/compact".into(),
+            result,
+        },
+    ]);
+    type Change = fn(&mut view::Frame);
+    let changes: [Change; 5] = [
+        |_| {},
+        |frame| frame.verbose = true,
+        |frame| frame.detailed = true,
+        |frame| frame.opened = vec![1, 3],
+        |frame| frame.colours = theme::Colours::default(),
+    ];
+    let same = || {
+        for width in [120, 60, 120] {
+            for (at, change) in changes.iter().enumerate() {
+                let draw = |kept: bool| {
+                    let mut frame = shell.frame(None, width, 60).1;
+                    change(&mut frame);
+                    if !kept {
+                        frame.layout = None;
+                    }
+                    let mut buf = Buffer::empty(Rect::new(0, 0, width as u16, 60));
+                    (&frame).render(buf.area, &mut buf);
+                    buf
+                };
+                assert_eq!(draw(true), draw(false), "{width} cells, change {at}");
+            }
+        }
+    };
+    same();
+    glyphs::with_fallback(same);
+    same();
+}
+
+/// A prompt that has left the transcript, as by /clear, is laid out again when it comes back.
+#[test]
+fn a_kept_prompt_goes_with_its_entry() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot);
+    shell.screen();
+    let entries = std::mem::take(&mut shell.transcript);
+    shell.screen();
+    shell.transcript = entries;
+    let laid = view::ECHO_LAYOUTS.get();
+    shell.screen();
+    assert_eq!(view::ECHO_LAYOUTS.get() - laid, 1);
+}
+
 #[test]
 fn hover_lifts_the_dimming_of_a_truncated_write_result() {
     let mut boot = Boot::default();
