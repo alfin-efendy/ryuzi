@@ -103,6 +103,7 @@ impl Conversation {
 
     /// Starts the automatic `compaction` that goes before `waiting`, whose line is `line`.
     fn compact_before(&mut self, compaction: PromptCompaction, line: String, waiting: Waiting) {
+        self.end_leave();
         let path = self.journal.as_ref().and_then(transcript_path);
         self.start_operation(line, "Compacting conversation…".into(), move |stop| {
             let (summary, _) = compaction
@@ -253,9 +254,7 @@ impl Conversation {
     pub(super) fn unrecorded(&mut self, failure: &PromptFailure, transcript: &mut Vec<Entry>) {
         let mut running = self.running.take();
         // Its command does nothing, so what works in the background gains nothing by it.
-        tools::judged(&self.judgement)
-            .policy
-            .grant_command(Vec::new());
+        self.end_leave();
         let passed = running.as_mut().and_then(|running| running.passed.take());
         self.job_reports.untold(passed);
         let scheduled = running.as_ref().is_some_and(|running| running.scheduled);

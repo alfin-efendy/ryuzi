@@ -10,7 +10,8 @@
  "conditions": [
   "The offline harness: a fresh run root per run that is HOME and USERPROFILE and holds .claude (the profile; CLAUDE_CONFIG_DIR is not set but in config-dir, where it names <run>/profile), app data, the temporary folder and the workspace <run>/ws, which the profile trusts; loopback mock Provider, a dead proxy, telemetry off. No connection but to 127.0.0.1, no process left, every step met.",
   "Files: <run>/.bashrc holds an alias and a made-up PS1, <run>/notes/other.txt holds OTHER, <run>/ws/note.txt holds NOTE. The user settings hold theme auto and disableAutoMode disable, and a case's `permissions`.",
-  "The mock answers the conversation, the setup agent (by its instructions) and an agent of another type (by its prompt) each from a queue of its own; `requests` lists them in the order they came."
+  "The mock answers the conversation, the setup agent (by its instructions) and an agent of another type (by its prompt) each from a queue of its own; `requests` lists them in the order they came.",
+  "live-* cases: no key is pressed between a write and the snapshot after it. The driver writes the file at once and as a whole, after the step before it. `writes` holds each write in order: the file (user: <run>/.claude/settings.json; project and local: settings.json and settings.local.json of <run>/ws/.claude) and its text, null where the file is deleted. leave-* cases: the setup agent reads the shell profile, then waits 14 s for its next reply and reads <run>/notes/other.txt; in the meantime the driver submits what the note names."
  ],
  "provider": {
   "tool": "sl_mock.py",
@@ -34,7 +35,7 @@
   "places": "~/.claude is ~/.ryuzi and ~/.claude/settings.json is ~/.ryuzi/settings.json (ADR 0004, ADR 0005)."
  },
  "coverage": {
-  "recorded": "The request with and without an argument, safe mode, the grants in the conversation, in the setup agent and in another agent, their end (next prompt, notification, Escape, a refused request, a queued prompt, /clear), the rules and modes that outrank them, the settings changed, the line drawn, print mode in its three output formats. The last run of each case is given; default and text ran more than once with the same requests.",
+  "recorded": "The request with and without an argument, safe mode, the grants in the conversation, in the setup agent and in another agent, their end (next prompt, notification, Escape, a refused request, a queued prompt, /clear), the rules and modes that outrank them, the settings changed, the line drawn, print mode in its three output formats. The last run of each case is given; default and text ran more than once with the same requests. What a shell that stands idle does when another program changes the statusLine of its settings files (live-*), and which submissions that ask the Model nothing end the grants (leave-*), one run each.",
   "sourceOnly": {
    "chunk-apeq4vjx.js `statusline`": "The rules it grants (Agent, Read(~/**), Edit(~/.claude/settings.json)), and that the Model cannot start the command (disableModelInvocation). Nothing recorded shows the effect of the first and the third: an Agent call never asks, and the edit always does.",
    "chunk-apeq4vjx.js `alwaysAllowRules.command`": "The rules are kept beside the Session's and replaced when a Turn starts."
@@ -4596,6 +4597,965 @@
      "is_error": false,
      "num_turns": 0,
      "result": "/statusline isn't available in this environment."
+    }
+   ]
+  },
+  "live-set": {
+   "note": "The user settings gain a line: it shows.",
+   "settingsBegun": {
+    "theme": "auto",
+    "disableAutoMode": "disable"
+   },
+   "writes": [
+    {
+     "file": "user",
+     "text": "{\n  \"theme\": \"auto\",\n  \"disableAutoMode\": \"disable\",\n  \"statusLine\": {\n    \"type\": \"command\",\n    \"command\": \"printf LINE_A\"\n  }\n}"
+    }
+   ],
+   "steps": [
+    {
+     "label": "after",
+     "rows": {
+      "35": "{ruleFullWidth}",
+      "36": "❯ ",
+      "37": "{ruleFullWidth}",
+      "38": "  LINE_A",
+      "39": "  ⏸ manual mode on · ← for agents"
+     }
+    }
+   ]
+  },
+  "live-set-local": {
+   "note": "The same in the workspace's local settings file, which did not exist.",
+   "settingsBegun": {
+    "theme": "auto",
+    "disableAutoMode": "disable"
+   },
+   "writes": [
+    {
+     "file": "local",
+     "text": "{\"statusLine\": {\"type\": \"command\", \"command\": \"printf LINE_A\"}}"
+    }
+   ],
+   "steps": [
+    {
+     "label": "after",
+     "rows": {
+      "35": "{ruleFullWidth}",
+      "36": "❯ ",
+      "37": "{ruleFullWidth}",
+      "38": "  LINE_A",
+      "39": "  ⏸ manual mode on · ← for agents"
+     }
+    }
+   ]
+  },
+  "live-set-project": {
+   "note": "The same in the workspace's project settings file, which did not exist.",
+   "settingsBegun": {
+    "theme": "auto",
+    "disableAutoMode": "disable"
+   },
+   "writes": [
+    {
+     "file": "project",
+     "text": "{\"statusLine\": {\"type\": \"command\", \"command\": \"printf LINE_A\"}}"
+    }
+   ],
+   "steps": [
+    {
+     "label": "after",
+     "rows": {
+      "35": "{ruleFullWidth}",
+      "36": "❯ ",
+      "37": "{ruleFullWidth}",
+      "38": "  LINE_A",
+      "39": "  ⏸ manual mode on · ← for agents"
+     }
+    }
+   ]
+  },
+  "live-replaced": {
+   "note": "Another command takes the line's place.",
+   "settingsBegun": {
+    "theme": "auto",
+    "disableAutoMode": "disable",
+    "statusLine": {
+     "type": "command",
+     "command": "printf LINE_A"
+    }
+   },
+   "writes": [
+    {
+     "file": "user",
+     "text": "{\n  \"theme\": \"auto\",\n  \"disableAutoMode\": \"disable\",\n  \"statusLine\": {\n    \"type\": \"command\",\n    \"command\": \"printf LINE_B\"\n  }\n}"
+    }
+   ],
+   "steps": [
+    {
+     "label": "before",
+     "rows": {
+      "35": "{ruleFullWidth}",
+      "36": "❯ ",
+      "37": "{ruleFullWidth}",
+      "38": "  LINE_A",
+      "39": "  ⏸ manual mode on · ← for agents"
+     }
+    },
+    {
+     "label": "after",
+     "rows": {
+      "35": "{ruleFullWidth}",
+      "36": "❯ ",
+      "37": "{ruleFullWidth}",
+      "38": "  LINE_B",
+      "39": "  ⏸ manual mode on · ← for agents"
+     }
+    }
+   ]
+  },
+  "live-replaced-slowly": {
+   "note": "The new command takes 5 s: what the old one showed stays until it has ended.",
+   "settingsBegun": {
+    "theme": "auto",
+    "disableAutoMode": "disable",
+    "statusLine": {
+     "type": "command",
+     "command": "printf LINE_A"
+    }
+   },
+   "writes": [
+    {
+     "file": "user",
+     "text": "{\n  \"theme\": \"auto\",\n  \"disableAutoMode\": \"disable\",\n  \"statusLine\": {\n    \"type\": \"command\",\n    \"command\": \"sleep 5; printf LINE_B\"\n  }\n}"
+    }
+   ],
+   "steps": [
+    {
+     "label": "before",
+     "rows": {
+      "35": "{ruleFullWidth}",
+      "36": "❯ ",
+      "37": "{ruleFullWidth}",
+      "38": "  LINE_A",
+      "39": "  ⏸ manual mode on · ← for agents"
+     }
+    },
+    {
+     "label": "meanwhile",
+     "rows": {
+      "35": "{ruleFullWidth}",
+      "36": "❯ ",
+      "37": "{ruleFullWidth}",
+      "38": "  LINE_A",
+      "39": "  ⏸ manual mode on · ← for agents"
+     }
+    },
+    {
+     "label": "after",
+     "rows": {
+      "35": "{ruleFullWidth}",
+      "36": "❯ ",
+      "37": "{ruleFullWidth}",
+      "38": "  LINE_B",
+      "39": "  ⏸ manual mode on"
+     }
+    }
+   ]
+  },
+  "live-broken": {
+   "note": "The file is cut off in the middle: the line goes and a row names the file. Written whole again, its line shows.",
+   "settingsBegun": {
+    "theme": "auto",
+    "disableAutoMode": "disable",
+    "statusLine": {
+     "type": "command",
+     "command": "printf LINE_A"
+    }
+   },
+   "writes": [
+    {
+     "file": "user",
+     "text": "{\n  \"theme\": \"auto\",\n  \"disableAutoMode\": \"disable\",\n  \"statusLine\": {\n    \"type\": \"command\",\n    \"c"
+    },
+    {
+     "file": "user",
+     "text": "{\n  \"theme\": \"auto\",\n  \"disableAutoMode\": \"disable\",\n  \"statusLine\": {\n    \"type\": \"command\",\n    \"command\": \"printf LINE_B\"\n  }\n}"
+    }
+   ],
+   "steps": [
+    {
+     "label": "before",
+     "rows": {
+      "35": "{ruleFullWidth}",
+      "36": "❯ ",
+      "37": "{ruleFullWidth}",
+      "38": "  LINE_A",
+      "39": "  ⏸ manual mode on · ← for agents"
+     }
+    },
+    {
+     "label": "broken",
+     "rows": {
+      "35": "{ruleFullWidth}",
+      "36": "❯ ",
+      "37": "{ruleFullWidth}",
+      "38": "  ⚠ ~\\.claude\\settings.json has an error and didn't load · run claude doctor",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    },
+    {
+     "label": "after",
+     "rows": {
+      "35": "{ruleFullWidth}",
+      "36": "❯ ",
+      "37": "{ruleFullWidth}",
+      "38": "  LINE_B",
+      "39": "  ⏸ manual mode on"
+     }
+    }
+   ]
+  },
+  "live-emptied": {
+   "note": "The file is empty: the line goes. Written whole again, its line shows.",
+   "settingsBegun": {
+    "theme": "auto",
+    "disableAutoMode": "disable",
+    "statusLine": {
+     "type": "command",
+     "command": "printf LINE_A"
+    }
+   },
+   "writes": [
+    {
+     "file": "user",
+     "text": ""
+    },
+    {
+     "file": "user",
+     "text": "{\n  \"theme\": \"auto\",\n  \"disableAutoMode\": \"disable\",\n  \"statusLine\": {\n    \"type\": \"command\",\n    \"command\": \"printf LINE_B\"\n  }\n}"
+    }
+   ],
+   "steps": [
+    {
+     "label": "before",
+     "rows": {
+      "35": "{ruleFullWidth}",
+      "36": "❯ ",
+      "37": "{ruleFullWidth}",
+      "38": "  LINE_A",
+      "39": "  ⏸ manual mode on · ← for agents"
+     }
+    },
+    {
+     "label": "broken",
+     "rows": {
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    },
+    {
+     "label": "after",
+     "rows": {
+      "35": "{ruleFullWidth}",
+      "36": "❯ ",
+      "37": "{ruleFullWidth}",
+      "38": "  LINE_B",
+      "39": "  ⏸ manual mode on"
+     }
+    }
+   ]
+  },
+  "live-removed": {
+   "note": "The settings lose the line: it goes.",
+   "settingsBegun": {
+    "theme": "auto",
+    "disableAutoMode": "disable",
+    "statusLine": {
+     "type": "command",
+     "command": "printf LINE_A"
+    }
+   },
+   "writes": [
+    {
+     "file": "user",
+     "text": "{\n  \"theme\": \"auto\",\n  \"disableAutoMode\": \"disable\"\n}"
+    }
+   ],
+   "steps": [
+    {
+     "label": "before",
+     "rows": {
+      "35": "{ruleFullWidth}",
+      "36": "❯ ",
+      "37": "{ruleFullWidth}",
+      "38": "  LINE_A",
+      "39": "  ⏸ manual mode on · ← for agents"
+     }
+    },
+    {
+     "label": "after",
+     "rows": {
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    }
+   ]
+  },
+  "live-deleted": {
+   "note": "The user settings file is deleted: the line goes.",
+   "settingsBegun": {
+    "theme": "auto",
+    "disableAutoMode": "disable",
+    "statusLine": {
+     "type": "command",
+     "command": "printf LINE_A"
+    }
+   },
+   "writes": [
+    {
+     "file": "user",
+     "text": null
+    }
+   ],
+   "steps": [
+    {
+     "label": "before",
+     "rows": {
+      "35": "{ruleFullWidth}",
+      "36": "❯ ",
+      "37": "{ruleFullWidth}",
+      "38": "  LINE_A",
+      "39": "  ⏸ manual mode on · ← for agents"
+     }
+    },
+    {
+     "label": "after",
+     "rows": {
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    }
+   ]
+  },
+  "live-hooks-off": {
+   "note": "disableAllHooks beside the line: it goes. A line without it shows again.",
+   "settingsBegun": {
+    "theme": "auto",
+    "disableAutoMode": "disable",
+    "statusLine": {
+     "type": "command",
+     "command": "printf LINE_A"
+    }
+   },
+   "writes": [
+    {
+     "file": "user",
+     "text": "{\n  \"theme\": \"auto\",\n  \"disableAutoMode\": \"disable\",\n  \"statusLine\": {\n    \"type\": \"command\",\n    \"command\": \"printf LINE_A\"\n  },\n  \"disableAllHooks\": true\n}"
+    },
+    {
+     "file": "user",
+     "text": "{\n  \"theme\": \"auto\",\n  \"disableAutoMode\": \"disable\",\n  \"statusLine\": {\n    \"type\": \"command\",\n    \"command\": \"printf LINE_B\"\n  }\n}"
+    }
+   ],
+   "steps": [
+    {
+     "label": "before",
+     "rows": {
+      "35": "{ruleFullWidth}",
+      "36": "❯ ",
+      "37": "{ruleFullWidth}",
+      "38": "  LINE_A",
+      "39": "  ⏸ manual mode on · ← for agents"
+     }
+    },
+    {
+     "label": "off",
+     "rows": {
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    },
+    {
+     "label": "after",
+     "rows": {
+      "35": "{ruleFullWidth}",
+      "36": "❯ ",
+      "37": "{ruleFullWidth}",
+      "38": "  LINE_B",
+      "39": "  ⏸ manual mode on"
+     }
+    }
+   ]
+  },
+  "live-hooks-off-local": {
+   "note": "disableAllHooks in the local settings file: the line of the user settings goes.",
+   "settingsBegun": {
+    "theme": "auto",
+    "disableAutoMode": "disable",
+    "statusLine": {
+     "type": "command",
+     "command": "printf LINE_A"
+    }
+   },
+   "writes": [
+    {
+     "file": "local",
+     "text": "{\"disableAllHooks\": true}"
+    }
+   ],
+   "steps": [
+    {
+     "label": "before",
+     "rows": {
+      "35": "{ruleFullWidth}",
+      "36": "❯ ",
+      "37": "{ruleFullWidth}",
+      "38": "  LINE_A",
+      "39": "  ⏸ manual mode on · ← for agents"
+     }
+    },
+    {
+     "label": "off",
+     "rows": {
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    }
+   ]
+  },
+  "live-old-running": {
+   "note": "The old command is still running when another takes its place: it is ended, so it never writes its last word.",
+   "settingsBegun": {
+    "theme": "auto",
+    "disableAutoMode": "disable",
+    "statusLine": {
+     "type": "command",
+     "command": "echo begun >> old.txt; sleep 9; echo ended >> old.txt; printf LINE_A"
+    }
+   },
+   "writes": [
+    {
+     "file": "user",
+     "text": "{\n  \"theme\": \"auto\",\n  \"disableAutoMode\": \"disable\",\n  \"statusLine\": {\n    \"type\": \"command\",\n    \"command\": \"printf LINE_B\"\n  }\n}"
+    }
+   ],
+   "steps": [
+    {
+     "label": "before",
+     "rows": {
+      "35": "{ruleFullWidth}",
+      "36": "❯ ",
+      "37": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · ← for agents"
+     }
+    },
+    {
+     "label": "after",
+     "rows": {
+      "35": "{ruleFullWidth}",
+      "36": "❯ ",
+      "37": "{ruleFullWidth}",
+      "38": "  LINE_B",
+      "39": "  ⏸ manual mode on · ← for agents"
+     }
+    },
+    {
+     "label": "later",
+     "rows": {
+      "35": "{ruleFullWidth}",
+      "36": "❯ ",
+      "37": "{ruleFullWidth}",
+      "38": "  LINE_B",
+      "39": "  ⏸ manual mode on"
+     }
+    }
+   ],
+   "oldCommandWrote": [
+    "begun"
+   ]
+  },
+  "leave-nothing": {
+   "note": "Nothing is submitted: the agent's second read runs unasked.",
+   "readAsks": false,
+   "steps": [
+    {
+     "label": "late",
+     "input": [],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Set up status line\" finished · {seconds}",
+      "17": "● MAIN_TWO",
+      "19": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · /tasks to see subagents"
+     }
+    }
+   ]
+  },
+  "leave-shell": {
+   "note": "A command in shell mode whose output is not sent (respondToBashCommands false): the read asks.",
+   "readAsks": true,
+   "steps": [
+    {
+     "label": "between",
+     "input": [
+      {
+       "text": "!echo SHELL_OUT"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "! echo SHELL_OUT",
+      "16": "  ⎿  SHELL_OUT",
+      "33": "{ruleFullWidth}",
+      "34": "❯ ",
+      "35": "{ruleFullWidth}",
+      "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+      "38": "  ● main",
+      "39": "  ◯ statusline-setup  Set up status line                                                              {progress}"
+     }
+    },
+    {
+     "label": "late",
+     "input": [],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "! echo SHELL_OUT",
+      "16": "  ⎿  SHELL_OUT",
+      "26": "{ruleFullWidth}",
+      "27": " Read file · from the statusline-setup agent",
+      "29": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "30": " Read(<run>\\notes\\other.txt)",
+      "31": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "33": " Do you want to proceed?",
+      "34": " ❯ 1. Yes",
+      "35": "   2. Yes, allow reading from <run>/notes during this",
+      "36": "      session",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents"
+     }
+    }
+   ]
+  },
+  "leave-color": {
+   "note": "/color red, which writes a row: the read asks.",
+   "readAsks": true,
+   "steps": [
+    {
+     "label": "between",
+     "input": [
+      {
+       "text": "/color red"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "❯ /color red",
+      "16": "  ⎿  Session color set to: red",
+      "33": "{ruleFullWidth}",
+      "34": "❯ ",
+      "35": "{ruleFullWidth}",
+      "36": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+      "38": "  ● main",
+      "39": "  ◯ statusline-setup  Set up status line                                                              {progress}"
+     }
+    },
+    {
+     "label": "late",
+     "input": [],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "❯ /color red",
+      "16": "  ⎿  Session color set to: red",
+      "26": "{ruleFullWidth}",
+      "27": " Read file · from the statusline-setup agent",
+      "29": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "30": " Read(<run>\\notes\\other.txt)",
+      "31": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "33": " Do you want to proceed?",
+      "34": " ❯ 1. Yes",
+      "35": "   2. Yes, allow reading from <run>/notes during this",
+      "36": "      session",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents"
+     }
+    }
+   ]
+  },
+  "leave-compact": {
+   "note": "/compact: the read asks.",
+   "readAsks": true,
+   "steps": [
+    {
+     "label": "between",
+     "input": [
+      {
+       "text": "/compact"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "❯ /compact",
+      "16": "  ⎿  Compacted (ctrl+o to see full summary)",
+      "18": "● Task \"Set up status line\" still running in background",
+      "19": "  ⎿  Skills restored (statusline)",
+      "33": "{ruleFullWidth}",
+      "34": "❯ ",
+      "35": "{ruleFullWidth}",
+      "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+      "38": "  ● main",
+      "39": "  ◯ statusline-setup  Set up status line                                                              {progress}"
+     }
+    },
+    {
+     "label": "late",
+     "input": [],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "❯ /compact",
+      "16": "  ⎿  Compacted (ctrl+o to see full summary)",
+      "18": "● Task \"Set up status line\" still running in background",
+      "19": "  ⎿  Skills restored (statusline)",
+      "26": "{ruleFullWidth}",
+      "27": " Read file · from the statusline-setup agent",
+      "29": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "30": " Read(<run>\\notes\\other.txt)",
+      "31": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "33": " Do you want to proceed?",
+      "34": " ❯ 1. Yes",
+      "35": "   2. Yes, allow reading from <run>/notes during this",
+      "36": "      session",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents"
+     }
+    }
+   ]
+  },
+  "leave-clear": {
+   "note": "/clear: the read asks.",
+   "readAsks": true,
+   "steps": [
+    {
+     "label": "between",
+     "input": [
+      {
+       "text": "/clear"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /clear",
+      "33": "{ruleFullWidth}",
+      "34": "❯ ",
+      "35": "{ruleFullWidth}",
+      "36": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+      "38": "  ● main",
+      "39": "  ◯ statusline-setup  Set up status line                                                              {progress}"
+     }
+    },
+    {
+     "label": "late",
+     "input": [],
+     "rows": {
+      "6": "❯ /clear",
+      "26": "{ruleFullWidth}",
+      "27": " Read file · from the statusline-setup agent",
+      "29": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "30": " Read(<run>\\notes\\other.txt)",
+      "31": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "33": " Do you want to proceed?",
+      "34": " ❯ 1. Yes",
+      "35": "   2. Yes, allow reading from <run>/notes during this",
+      "36": "      session",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents"
+     }
+    }
+   ]
+  },
+  "leave-unknown": {
+   "note": "A name that is no command, which writes a row: the read asks.",
+   "readAsks": true,
+   "steps": [
+    {
+     "label": "between",
+     "input": [
+      {
+       "text": "/nosuchcommand"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "∷ Unknown command: /nosuchcommand",
+      "33": "{ruleFullWidth}",
+      "34": "❯ ",
+      "35": "{ruleFullWidth}",
+      "36": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+      "38": "  ● main",
+      "39": "  ◯ statusline-setup  Set up status line                                                              {progress}"
+     }
+    },
+    {
+     "label": "late",
+     "input": [],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "∷ Unknown command: /nosuchcommand",
+      "26": "{ruleFullWidth}",
+      "27": " Read file · from the statusline-setup agent",
+      "29": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "30": " Read(<run>\\notes\\other.txt)",
+      "31": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "33": " Do you want to proceed?",
+      "34": " ❯ 1. Yes",
+      "35": "   2. Yes, allow reading from <run>/notes during this",
+      "36": "      session",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents"
+     }
+    }
+   ]
+  },
+  "leave-cost": {
+   "note": "/usage opened and closed, which writes no row: the read runs unasked.",
+   "readAsks": false,
+   "steps": [
+    {
+     "label": "between",
+     "input": [
+      {
+       "text": "/usage"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "5": "  Session",
+      "6": "  Estimated cost:         $0.0004",
+      "7": "  Total duration (API):   0s",
+      "8": "  Total duration (wall):  9s",
+      "9": "  Total code changes:     0 lines added, 0 lines removed",
+      "10": "  Usage by model:",
+      "11": "  claude-haiku-5-5:       12 input, 5 output, 0 cache read, 0 cache write ($0.0000)",
+      "12": "  claude-opus-5-5:        24 input, 10 output, 0 cache read, 0 cache write ($0.0003)",
+      "13": "  claude-sonnet-5-5:      12 input, 5 output, 0 cache read, 0 cache write ($0.0001)",
+      "14": "  Prompt cache (main):    2 requests · 0% of input tokens from cache · no misses · no prompt caching reported by the",
+      "15": "                          API",
+      "17": "  ←/→ to switch · Esc to close"
+     }
+    },
+    {
+     "label": "late",
+     "input": [],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Set up status line\" finished · {seconds}",
+      "17": "● MAIN_TWO",
+      "19": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · /tasks to see subagents"
+     }
+    }
+   ]
+  },
+  "leave-theme": {
+   "note": "/theme opened and closed, which writes no row: the read runs unasked.",
+   "readAsks": false,
+   "steps": [
+    {
+     "label": "between",
+     "input": [
+      {
+       "text": "/theme"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "18": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+      "19": "  Theme",
+      "20": "  Choose the text style that looks best with your terminal",
+      "22": "  ❯ ✔ Auto (match terminal)",
+      "23": "      Dark mode",
+      "24": "      Light mode",
+      "25": "      Dark mode (colorblind-friendly)",
+      "26": "      Light mode (colorblind-friendly)",
+      "27": "      Dark mode (ANSI colors only)",
+      "28": "      Light mode (ANSI colors only)",
+      "29": "      New custom theme…",
+      "31": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "32": "   1  function greet() {",
+      "33": "   2 -  console.log(\"Hello, World!\");",
+      "34": "   2 +  console.log(\"Hello, Claude!\");",
+      "35": "   3  }",
+      "36": "  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "37": "   Syntax theme: Monokai Extended (ctrl+t to disable)",
+      "39": "  ↑/↓ to navigate · Enter to select · Esc to cancel"
+     }
+    },
+    {
+     "label": "late",
+     "input": [],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Set up status line\" finished · {seconds}",
+      "17": "● MAIN_TWO",
+      "19": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · /tasks to see subagents"
+     }
+    }
+   ]
+  },
+  "leave-help": {
+   "note": "/help opened and closed, which writes no row: the read runs unasked.",
+   "readAsks": false,
+   "steps": [
+    {
+     "label": "between",
+     "input": [
+      {
+       "text": "/help"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "24": "▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔",
+      "25": "  Help  General   Commands   Custom commands",
+      "27": "  Claude understands your codebase, makes edits with your permission, and runs commands — right from your terminal.",
+      "29": "  Shortcuts",
+      "30": "  ! for shell mode        esc esc to clear input             ctrl+shift+_ to undo",
+      "31": "  / for commands          shift+tab to cycle modes           alt+v to paste images",
+      "32": "  @ for file paths        ctrl+o to see full transcript      alt+p to switch model",
+      "33": "  /btw for side question  ctrl+t to toggle tasks             ctrl+s to stash prompt",
+      "34": "                          backslash (\\) then enter for       ctrl+g to edit in $EDITOR",
+      "35": "                          newline                            /keybindings to customize",
+      "37": "  For more help: https://code.claude.com/docs/en/overview",
+      "39": "  ←/→ to switch · Esc to close"
+     }
+    },
+    {
+     "label": "late",
+     "input": [],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Set up status line\" finished · {seconds}",
+      "17": "● MAIN_TWO",
+      "19": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · /tasks to see subagents"
+     }
     }
    ]
   }

@@ -871,7 +871,10 @@ impl Shell<'_> {
                     self.conversation
                         .login(&provider, line, &mut self.transcript)
                 }
-                Effect::Transcript(entry) => self.transcript.push(entry),
+                Effect::Transcript(entry) => {
+                    self.conversation.end_leave();
+                    self.transcript.push(entry)
+                }
                 Effect::Focus(line) => self.toggle_focus(line),
                 // Without a prompt it does not wait for a running Turn or for queued messages,
                 // which stay behind (fixtures/background/slash-background-120x40.json, `busy`
@@ -2054,6 +2057,9 @@ impl Shell<'_> {
             self.workspace = launched.original;
             self.trusted = profile::workspace_trusted(&self.workspace);
             self.conversation.launch_from(&self.workspace);
+            if let Some(files) = &self.status_files {
+                files.follow(self.trusted.then(|| self.workspace.clone()));
+            }
         }
     }
 
@@ -2885,7 +2891,6 @@ impl Shell<'_> {
             self.departure_due(),
             self.status.as_ref().and_then(terminal::Status::deadline),
             self.status_line.as_ref().and_then(StatusLine::deadline),
-            (self.status_files.as_ref()).and_then(status_line::Files::deadline),
             self.reader.as_ref().and_then(|reader| reader.deadline),
             self.subagent_line.as_ref().and_then(SubagentLine::deadline),
             self.spelling.deadline(Instant::now()),
@@ -3001,11 +3006,13 @@ impl Shell<'_> {
         // screen. Switching renderers later keeps the current transcript position.
         drawing.printed = 0;
         let mut first = picked;
+        // Before the settings are read, so that no change falls in between.
+        let files = status_line::Files::watch(self.workspace.clone(), console.waker());
+        self.status_files = Some(files);
         let terminal_settings = settings::terminal_settings(&self.workspace);
         // Shell::run starts only after the Workspace trust dialog has been accepted.
         self.composer.keybindings =
             profile::data_dir().map(|dir| Profile::open(dir.join("keybindings.json")));
-        self.status_files = Some(status_line::Files::of(&self.workspace));
         self.status_line = terminal_settings.status_line.map(StatusLine::new);
         let kept = (self.skills.as_ref())
             .and_then(|s| super::workflow_warning::take_names(s.catalog.kept_from_workflows()));
@@ -4000,8 +4007,7 @@ impl Shell<'_> {
             self.first_composer = false;
             self.composer.post_effort(self.conversation.effort_notice());
         }
-        if (self.status_files.as_mut()).is_some_and(|files| files.changed(Instant::now())) {
-            let config = settings::terminal_settings(&self.workspace).status_line;
+        if let Some(config) = (self.status_files.as_ref()).and_then(status_line::Files::changed) {
             self.status_line = StatusLine::renewed(self.status_line.take(), config);
         }
         if let Some(mut line) = self.status_line.take() {

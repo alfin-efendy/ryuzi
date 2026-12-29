@@ -233,7 +233,8 @@ impl Composer {
                 let draft = self.draft.unfolded();
                 let args = match draft.trim().split_once(char::is_whitespace) {
                     Some((_, whole)) if !args.is_empty() => whole.trim(),
-                    _ => args,
+                    // A pasted text of blanks alone is no argument.
+                    _ => "",
                 };
                 Effect::SubmitCommand(Invocation {
                     command: command.clone(),

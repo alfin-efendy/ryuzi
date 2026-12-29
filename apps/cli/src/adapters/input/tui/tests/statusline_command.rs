@@ -128,6 +128,36 @@ fn the_command_asks_for_the_setup_agent() {
     }
 }
 
+/// Picked from the menu, and with a text pasted after it: the agent gets the text itself, not what
+/// stands for it in the draft, and [`statusline::DEFAULT`] where there are blanks alone.
+#[test]
+fn the_menu_and_a_pasted_text_give_the_command_its_argument() {
+    let long = "Show the folder.\nShow the branch.\nShow the time.\nShow no colour.";
+    for (typed, pasted, task) in [
+        ("/statuslin", "", statusline::DEFAULT),
+        ("/statusline ", long, long),
+        ("/statusline ", "  \n \n\n \n  ", statusline::DEFAULT),
+        ("/statusline    ", "", statusline::DEFAULT),
+    ] {
+        let mut boot = Boot::default();
+        let provider = anthropic().turns(vec![text("MAIN_ONE")]);
+        let (mut shell, record) = begin(&mut boot, provider, Policy::default());
+        type_text(&mut shell, typed);
+        if !pasted.is_empty() {
+            shell.input(Input::Paste(pasted.into()), Instant::now(), WIDTH, HEIGHT);
+            let draft = shell.screen().join("\n");
+            assert!(draft.contains("/statusline [Pasted text #1"), "{draft}");
+        }
+        shell.key(Key::Enter);
+        shell.wait(|shell| !shell.conversation.busy() && record.provider.requests().len() == 1);
+        let requests = record.provider.requests();
+        let Some(Message::ExpandedPrompt { body, .. }) = requests[0].messages.last() else {
+            panic!("{:?}", requests[0].messages)
+        };
+        assert_eq!(*body, statusline::prompt(task), "{typed:?} {pasted:?}");
+    }
+}
+
 /// The place of the step `setup`, taken as the question of the edit opened.
 fn answer(case: &Value) -> usize {
     let steps = case["steps"].as_array().unwrap();
@@ -198,6 +228,127 @@ fn the_next_prompt_reads_nothing_unasked() {
         shell.key(Key::Esc);
         shell.wait(|shell| !shell.conversation.busy());
     }
+}
+
+/// leave-*: what the person submits after the Turn ends its leave as a prompt does, though it asks
+/// the Model nothing, once it writes a row; a dialog opened and closed does not.
+#[test]
+fn a_submission_without_a_turn_ends_the_leave_and_a_dialog_does_not() {
+    let scratch = Scratch::new("statusline-leave");
+    let ways = [
+        "color", "rename", "shell", "clear", "compact", "unknown", "theme",
+    ];
+    for way in ways {
+        let summary = "<summary>What was said.</summary>";
+        let turns = vec![vec![read_call("r1", RC)], text("MAIN_ONE"), text(summary)];
+        let mut boot = Boot::default();
+        let (mut shell, record) = begin(&mut boot, anthropic().turns(turns), Policy::default());
+        shell.enter("/statusline");
+        assert!(!settled(&mut shell), "{way}");
+        assert!(!result(&record, "r1").1, "{way}");
+        let leave = || record.judgement.lock().unwrap().policy != Policy::default();
+        assert!(leave(), "{way}");
+        match way {
+            "color" => drop(shell.enter("/color red")),
+            "rename" => drop(shell.enter("/rename Other")),
+            "shell" => {
+                let transcript = &mut shell.transcript;
+                let now = Instant::now();
+                (shell.conversation).run_shell("echo out".into(), false, now, transcript);
+            }
+            "clear" => shell.conversation.clear(cleared_journal(&scratch)),
+            "compact" => drop(shell.enter("/compact")),
+            "unknown" => drop(shell.enter("/nosuchcommand")),
+            _ => drop(shell.enter("/theme")),
+        }
+        if way == "theme" {
+            assert!(asks(&shell));
+            shell.key(Key::Esc);
+        }
+        shell.wait(|shell| !shell.conversation.busy() && !asks(shell));
+        // Only /color was recorded of the commands that set something and write a row.
+        let recorded = if way == "rename" { "color" } else { way };
+        let asks = &case(&format!("leave-{recorded}"))["readAsks"];
+        assert_eq!(leave(), *asks == false, "{way}");
+    }
+}
+
+/// A row that a command writes while the Turn runs ends nothing, and no other command of the shell
+/// that asks the Model something has a leave.
+#[test]
+fn the_leave_is_the_running_turns_own() {
+    let turns = vec![vec![read_call("r1", RC)], vec![], text("MAIN_ONE")];
+    let mut provider = anthropic().turns(turns);
+    let release = provider.hold_prompt("r1");
+    let mut boot = Boot::default();
+    let (mut shell, record) = begin(&mut boot, provider, Policy::default());
+    shell.enter("/statusline");
+    shell.wait(|_| record.provider.requests().len() == 2);
+    shell.enter("/nosuchcommand");
+    release.send(vec![read_call("r2", NOTE)]).unwrap();
+    assert!(!settled(&mut shell));
+    assert!(!result(&record, "r1").1 && !result(&record, "r2").1);
+
+    for line in ["/loop 5m Say one.", "/batch Say one."] {
+        let mut boot = Boot::default();
+        let provider = anthropic().turns(vec![vec![read_call("r1", RC)]]);
+        let (mut shell, record) = begin(&mut boot, provider, Policy::default());
+        shell.enter(line);
+        shell.wait(|shell| asks(shell) || !record.provider.requests().is_empty());
+        assert_eq!(record.judgement.lock().unwrap().policy, Policy::default());
+    }
+}
+
+/// A command that the journal cannot record is not sent, and leaves nothing behind.
+#[test]
+fn a_command_that_is_not_sent_gives_no_leave() {
+    let mut boot = Boot::default();
+    let (mut shell, record) = begin(&mut boot, anthropic(), Policy::default());
+    let journal = Recorder::new(Box::<FullOnce>::default());
+    shell.transcript = (shell.conversation).open_journal(journal, &Reopened::default());
+    shell.enter("/statusline");
+    assert!(!settled(&mut shell));
+    assert!(record.provider.requests().is_empty());
+    assert_eq!(record.judgement.lock().unwrap().policy, Policy::default());
+}
+
+/// A conversation that fills its window is compacted before the next prompt's Turn, and the leave
+/// has ended as that starts.
+#[test]
+fn the_compaction_before_a_prompt_ends_the_leave() {
+    let scratch = Scratch::new("statusline-compacting");
+    let project = scratch.0.join(".ryuzi");
+    std::fs::create_dir_all(&project).unwrap();
+    let settings = r#"{"autoCompactWindow":100000}"#;
+    std::fs::write(project.join("settings.json"), settings).unwrap();
+    let summary = "<summary>Short.</summary>";
+    let mut provider = anthropic().replying(&["1", "2", "3", summary, "Done."]);
+    // The command's own message fits, and the prompt after it does not.
+    provider.input_tokens = 99_600;
+    let mut boot = Boot::default();
+    let places = Places {
+        working: vec![scratch.0.clone()],
+        home: None,
+    };
+    let (mut shell, record) = tool_shell_with(
+        &mut boot,
+        provider.shared(),
+        Policy::default(),
+        None,
+        places,
+        Vec::new(),
+        true,
+    );
+    let leave = || record.judgement.lock().unwrap().policy != Policy::default();
+    for prompt in ["First.", "Second.", "/statusline"] {
+        shell.enter(prompt);
+        assert!(!settled(&mut shell));
+    }
+    assert!(leave());
+    shell.enter(&"This prompt crosses the window. ".repeat(60));
+    assert!(shell.conversation.operation_pending() && !leave());
+    shell.wait(|shell| !shell.conversation.busy());
+    assert_eq!(record.provider.requests().len(), 5);
 }
 
 /// esc and fails: a Turn that is stopped or refused leaves nothing to the prompt after it.

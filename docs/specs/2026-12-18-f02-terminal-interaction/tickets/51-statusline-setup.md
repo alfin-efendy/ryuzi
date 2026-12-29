@@ -56,7 +56,8 @@ Out of scope: implementing the agent type and per-agent rows.
 None. f12-background-and-delegated-work/03 delivered `statusline-setup`.
 
 What the recording decided (`statusline-setup-120x40.json`):
-- The grants last until the next Turn of any kind starts, not only to the end of the command's own Turn.
+- The grants last until the next Turn of any kind starts, not only to the end of the command's own Turn. A submission that writes a row and asks the Model nothing ends them too (leave-*); a dialog opened and closed does not.
+- A shell that stands idle takes up a line that another program writes to its settings files (live-*).
 - The change of the settings file is asked about in every mode but `dontAsk`, which refuses it. Ryuzi therefore grants `Read(~/**)` alone: an `Edit` rule would let the change through unasked, and an `Agent` rule decides nothing.
 
 AC3 is met but for safe mode, which Ryuzi does not have: f09-settings-and-policy/05 builds it.

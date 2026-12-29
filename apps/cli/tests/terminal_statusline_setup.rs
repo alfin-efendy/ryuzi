@@ -7,7 +7,9 @@ mod common;
 
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
-use common::shell::{checkpoint, exit_by_ctrl_c_twice, keys, text, wait_for, Capture, Probe, Step};
+use common::shell::{
+    checkpoint, exit_by_ctrl_c_twice, keys, text, wait_for, wait_gone, Capture, Probe, Step,
+};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::PathBuf;
@@ -358,4 +360,43 @@ fn a_reopened_session_starts_without_the_leave() {
     let read = results(bodies.iter());
     let last = read.last().unwrap();
     assert!(!last.0 && last.1.contains("OTHER"), "{read:?}");
+}
+
+/// live: with no key pressed the shell takes up what another program writes to a settings file. A
+/// line shows, another takes its place, a file that is not whole JSON or that turns the hooks off
+/// leaves none, and a whole one shows its line again.
+#[test]
+#[ignore = "pseudo-console lane"]
+fn an_idle_shell_takes_up_a_line_that_another_program_sets() {
+    let home = Home::new(json!({}));
+    let line = |command: &str| json!({"statusLine": {"type": "command", "command": command}, "disableAllHooks": false});
+    let whole = |command: &str| serde_json::to_string_pretty(&line(command)).unwrap();
+    let steps = vec![
+        checkpoint(wait_for("composer", MODEL)),
+        checkpoint(wait_for("set", "LINE_A")),
+        checkpoint(wait_for("replaced", "LINE_B")),
+        checkpoint(wait_gone("broken", "LINE_B")),
+        checkpoint(wait_for("whole", "LINE_C")),
+        wait_gone("off", "LINE_C"),
+    ];
+    let project = home.ws.join(".ryuzi");
+    fs::create_dir(&project).unwrap();
+    home.launch_with(&[], steps, |label, _| match label {
+        "composer" => home.probe.write_settings(&whole("printf LINE_A")),
+        "set" => fs::write(project.join("settings.json"), whole("printf LINE_B")).unwrap(),
+        "replaced" => {
+            home.probe.write_settings("{}");
+            let whole = whole("printf LINE_C");
+            fs::write(project.join("settings.json"), &whole[..whole.len() / 2]).unwrap();
+        }
+        "broken" => {
+            fs::write(project.join("settings.json"), whole("printf LINE_C")).unwrap();
+        }
+        "whole" => fs::write(
+            project.join("settings.local.json"),
+            r#"{"disableAllHooks": true}"#,
+        )
+        .unwrap(),
+        _ => {}
+    });
 }
