@@ -87,7 +87,6 @@ fn drawn(shell: &mut Shell, width: usize, height: usize) -> Vec<String> {
         screen: Screen::Fullscreen(Box::new(Terminal::new(backend).unwrap())),
         message: None,
         shown: None,
-        printed: 0,
     };
     let size = (width, height);
     shell
@@ -115,7 +114,6 @@ fn classic_drawn(shell: &mut Shell, width: usize, height: usize) -> Vec<String> 
         screen: Screen::Classic(0),
         message: None,
         shown: None,
-        printed: 0,
     };
     let size = (width, height);
     shell

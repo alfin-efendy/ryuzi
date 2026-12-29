@@ -9,7 +9,7 @@ use crate::domain::account_limit;
 impl Conversation {
     /// Takes up the accounts a limit moved the Session to, and adds the line of each move to
     /// `transcript`: whether there was one.
-    pub(super) fn follow_account_moves(&mut self, transcript: &mut Vec<Entry>) -> bool {
+    pub(super) fn follow_account_moves(&mut self, transcript: &mut Entries) -> bool {
         let moves = self.chat.follow_moves();
         let moved = !moves.is_empty();
         for (provider, line) in moves {

@@ -6,7 +6,7 @@ use super::keys::Key;
 use super::markdown;
 use super::option_clicks::Options;
 use super::selection::Copying;
-use super::view::{self, Entry};
+use super::view::{self, Entries, Entry};
 use super::wrap;
 use crate::application::tools::{self, plan::Approval, Answer, Report, SharedJudgement};
 use crate::domain::permission::{Mode, Places};
@@ -392,7 +392,7 @@ impl Dialog {
         option: usize,
         size: (usize, usize),
         judgement: &SharedJudgement,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
     ) -> bool {
         self.focus = option;
         self.past = 0;
@@ -407,7 +407,7 @@ impl Dialog {
         key: Key,
         (width, height): (usize, usize),
         judgement: &SharedJudgement,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
     ) -> bool {
         if !self.has_plan() {
             match key.folded_digit() {
@@ -527,7 +527,7 @@ impl Dialog {
         mode: Mode,
         feedback: Option<String>,
         judgement: &SharedJudgement,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
     ) {
         // Apply through the exact same path as Shift+Tab so later calls in the
         // running Turn see the new mode before the reply goes back.
@@ -543,7 +543,7 @@ impl Dialog {
         let _ = self.reply.send(Answer::PlanApproved { mode, feedback });
     }
 
-    fn reject(&self, answer: Answer, transcript: &mut Vec<Entry>) {
+    fn reject(&self, answer: Answer, transcript: &mut Entries) {
         let text = self
             .approval
             .plan
@@ -557,7 +557,7 @@ impl Dialog {
 pub(super) fn replay(
     review: &crate::domain::journal::PlanReview,
     places: Option<&Places>,
-    transcript: &mut Vec<Entry>,
+    transcript: &mut Entries,
 ) {
     let path = review
         .path
@@ -574,7 +574,7 @@ pub(super) fn replay(
     }
 }
 
-fn approved(plan: Option<&str>, shown_path: Option<&str>, transcript: &mut Vec<Entry>) {
+fn approved(plan: Option<&str>, shown_path: Option<&str>, transcript: &mut Entries) {
     if let Some(plan) = plan {
         transcript.push(Entry::ApprovedPlan {
             text: plan.to_owned(),
@@ -585,19 +585,22 @@ fn approved(plan: Option<&str>, shown_path: Option<&str>, transcript: &mut Vec<E
     }
 }
 
-fn rejected(text: &str, transcript: &mut Vec<Entry>) {
-    let preceding =
-        if let Some(Entry::Rows(rows) | Entry::SuccessfulCall(rows)) = transcript.last_mut() {
-            let rows = std::mem::take(rows);
-            transcript.pop();
-            rows
-        } else {
-            Vec::new()
-        };
-    transcript.push(Entry::RejectedPlan {
+fn rejected(text: &str, transcript: &mut Entries) {
+    let rejected = |preceding| Entry::RejectedPlan {
         preceding,
         text: text.to_owned(),
-    });
+    };
+    // It joins the rows above it, which the classic renderer may have printed.
+    match transcript.last_mut() {
+        Some(entry @ (Entry::Rows(_) | Entry::SuccessfulCall(_))) => {
+            let (Entry::Rows(rows) | Entry::SuccessfulCall(rows)) = &mut *entry else {
+                unreachable!("matched above")
+            };
+            let rows = std::mem::take(rows);
+            *entry = rejected(rows);
+        }
+        _ => transcript.push(rejected(Vec::new())),
+    }
 }
 
 pub(super) fn approved_rows(plan: &str, shown_path: Option<&str>, width: usize) -> view::Laid {
@@ -705,7 +708,7 @@ pub(super) fn entry_rows(entering: Entering) -> Entry {
     }
 }
 
-pub(super) fn error(report: &Report, content: &str, transcript: &mut Vec<Entry>) {
+pub(super) fn error(report: &Report, content: &str, transcript: &mut Entries) {
     let text = content
         .strip_prefix("<tool_use_error>")
         .and_then(|s| s.strip_suffix("</tool_use_error>"))
@@ -758,7 +761,7 @@ mod tests {
                 path: None,
                 decision,
             };
-            let mut entries = Vec::new();
+            let mut entries = Entries::default();
             replay(&review, None, &mut entries);
             for width in [80, 46] {
                 let live = match review.decision {
@@ -778,7 +781,7 @@ mod tests {
             tall.push_str(&format!("{i}. Step {i} of the tall plan.\n"));
         }
         let (mut dialog, rx, judgement) = sample_dialog(Some(&tall));
-        let mut transcript = Vec::new();
+        let mut transcript = Entries::default();
         let rows = dialog.rows(120, 40);
         assert_eq!(rows.len(), 38);
         assert!(rows[28].ends_with('↓'));
@@ -817,7 +820,7 @@ mod tests {
     #[test]
     fn empty_plan_renders_exit_plan_mode_and_switches_to_default() {
         let (mut dialog, rx, judgement) = sample_dialog(None);
-        let mut transcript = Vec::new();
+        let mut transcript = Entries::default();
         let rows = dialog.rows(120, 40);
         assert_eq!(rows.len(), 9);
         assert_eq!(rows[3], "   Exit plan mode?");
@@ -881,13 +884,23 @@ mod tests {
         for (name, plan) in recorded_plans() {
             let (mut dialog, _rx, judgement) = sample_dialog(plan["plan"].as_str());
             for page in plan["pageDown"].as_array().into_iter().flatten() {
-                assert!(!dialog.key(Key::PageDown, (120, 40), &judgement, &mut Vec::new()));
+                assert!(!dialog.key(
+                    Key::PageDown,
+                    (120, 40),
+                    &judgement,
+                    &mut Entries::default()
+                ));
                 let drawn = trimmed_rows(dialog.rows(120, 40));
                 assert_eq!(drawn, as_drawn(page), "{name}: {drawn:#?}");
                 paged += 1;
             }
             for _ in 0..3 {
-                dialog.key(Key::PageDown, (120, 40), &judgement, &mut Vec::new());
+                dialog.key(
+                    Key::PageDown,
+                    (120, 40),
+                    &judgement,
+                    &mut Entries::default(),
+                );
             }
             let rows = dialog.rows(120, 40);
             let last = "   After the table.";

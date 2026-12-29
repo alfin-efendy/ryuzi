@@ -190,7 +190,7 @@ impl AtWork<'_> {
         let mut waiting = false;
         for call in self.calls.call.iter().chain(&self.calls.pending) {
             if call.rests() {
-                let mut entries = Vec::new();
+                let mut entries = Entries::default();
                 call.record_run(&mut entries);
                 for left in &call.after {
                     leave(left.clone(), &mut entries);

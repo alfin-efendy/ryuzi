@@ -6,7 +6,7 @@ use super::keybindings::{self, Binding, Chords, Context, Resolved};
 use super::keys::{Key, Name};
 use super::markdown;
 use super::option_clicks::Options;
-use super::view::Entry;
+use super::view::{Entries, Entry};
 use super::wrap;
 use super::yes_no::{Press, Prompt, WINDOW};
 use crate::application::tools::{
@@ -787,7 +787,7 @@ impl Dialog {
     /// A click on the page's option at `option`, counted as the focus counts them (R65): Other's
     /// input takes the focus, and any other is chosen as Enter on it chooses it. Whether the
     /// dialog ends.
-    pub fn click(&mut self, option: usize, width: usize, transcript: &mut Vec<Entry>) -> bool {
+    pub fn click(&mut self, option: usize, width: usize, transcript: &mut Entries) -> bool {
         if self.on_review() {
             self.review_focus = option;
         } else {
@@ -812,7 +812,7 @@ impl Dialog {
     }
 
     /// [`Self::press`] for a key read now that nothing of its write follows.
-    pub fn key(&mut self, key: Key, size: (usize, usize), transcript: &mut Vec<Entry>) -> bool {
+    pub fn key(&mut self, key: Key, size: (usize, usize), transcript: &mut Entries) -> bool {
         let press = Press {
             read: Instant::now(),
             late: Duration::ZERO,
@@ -826,7 +826,7 @@ impl Dialog {
         key: Key,
         press: Press,
         (width, height): (usize, usize),
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
     ) -> bool {
         if self.reader.get() && self.drawn {
             return self.reader_key(key, press, transcript);
@@ -1029,7 +1029,7 @@ impl Dialog {
     /// Enter chooses the focused one and n opens the notes field. Enter in the notes field closes
     /// it and chooses the focused option when the focus moved, else answers again with the chosen
     /// one, else answers with the notes alone.
-    fn preview_key(&mut self, key: Key, transcript: &mut Vec<Entry>) -> bool {
+    fn preview_key(&mut self, key: Key, transcript: &mut Entries) -> bool {
         let count = self.items[self.page].options.len();
         let tabs = self.has_submit_tab();
         let state = &mut self.states[self.page];
@@ -1195,7 +1195,7 @@ impl Dialog {
     /// which takes any character, asks for text on an empty Enter and returns to the list on
     /// Escape; Escape on the list declines. The review takes any characters and answers y or n
     /// (chunk-yvcsrpsf.js, `L$e` and `U4i`; screen-reader-questions-and-groups-120x40.json).
-    fn reader_key(&mut self, key: Key, press: Press, transcript: &mut Vec<Entry>) -> bool {
+    fn reader_key(&mut self, key: Key, press: Press, transcript: &mut Entries) -> bool {
         let reading = &mut self.reading;
         if self.page == self.items.len() {
             let answer = match key {
@@ -1267,7 +1267,7 @@ impl Dialog {
 
     /// YHs (chunk-yvcsrpsf.js) keeps the first occurrence of each number, then
     /// appends Other's text. Escape in Other restores the uncommitted list.
-    fn reader_multi(&mut self, count: usize, transcript: &mut Vec<Entry>) -> bool {
+    fn reader_multi(&mut self, count: usize, transcript: &mut Entries) -> bool {
         let reading = &mut self.reading;
         let text = std::mem::take(&mut reading.text);
         let numbers = reading.other.as_deref().unwrap_or(&text).trim();
@@ -1303,14 +1303,14 @@ impl Dialog {
         self.advance(transcript)
     }
 
-    fn choose(&mut self, option: usize, transcript: &mut Vec<Entry>) -> bool {
+    fn choose(&mut self, option: usize, transcript: &mut Entries) -> bool {
         self.states[self.page].single = Some(option);
         self.advance(transcript)
     }
 
     /// Takes the page's answer: the dialog ends when it has no Submit tab, else the next page
     /// opens.
-    fn advance(&mut self, transcript: &mut Vec<Entry>) -> bool {
+    fn advance(&mut self, transcript: &mut Entries) -> bool {
         if !self.has_submit_tab() {
             return self.finish(self.selection(), transcript);
         }
@@ -1318,7 +1318,7 @@ impl Dialog {
         false
     }
 
-    fn finish(&mut self, answer: Answer, transcript: &mut Vec<Entry>) -> bool {
+    fn finish(&mut self, answer: Answer, transcript: &mut Entries) -> bool {
         let images = match &answer {
             Answer::Selected(_) | Answer::Annotated(..) => self.sent_images(),
             _ => Vec::new(),
@@ -1715,7 +1715,7 @@ pub(super) fn declined(items: &[Item]) -> Entry {
     }
 }
 
-pub(super) fn error(report: &Report, content: &str, transcript: &mut Vec<Entry>) {
+pub(super) fn error(report: &Report, content: &str, transcript: &mut Entries) {
     let reason = match report {
         // chunk-kg3gryd5.js, `yE`: a refusal that is no input validation error shows its text,
         // as an HTML preview that is no fragment does (question-preview-format-120x40.json).
@@ -1805,7 +1805,7 @@ mod tests {
     #[test]
     fn the_screen_reader_mode_gathers_digits_until_enter() {
         let (mut dialog, rx) = read_dialog(vec![sample_items().remove(0)]);
-        let mut transcript = Vec::new();
+        let mut transcript = Entries::default();
         // Keys before the first frame take no answer.
         assert!(!dialog.key(Key::Char('1'), (120, 40), &mut transcript));
         assert_eq!(answer_line(&dialog), (SELECT.to_owned(), 69));
@@ -1868,7 +1868,7 @@ mod tests {
     fn the_screen_reader_mode_reads_other_as_free_text() {
         let (mut dialog, rx) = read_dialog(vec![sample_items().remove(0)]);
         dialog.drawn = true;
-        let mut transcript = Vec::new();
+        let mut transcript = Entries::default();
         let mut key = |dialog: &mut Dialog, key| dialog.key(key, (120, 40), &mut transcript);
         let input = "Enter text for option 3 (Other), or Escape for the list:";
         key(&mut dialog, Key::Char('3'));
@@ -1912,7 +1912,7 @@ mod tests {
     fn the_screen_reader_mode_reviews_with_y_or_n() {
         let items = vec![sample_items().remove(0), sample_items().remove(2)];
         let (mut dialog, rx) = read_dialog(items.clone());
-        let mut transcript = Vec::new();
+        let mut transcript = Entries::default();
         dialog.drawn = true;
         dialog.key(Key::Char('2'), (120, 40), &mut transcript);
         assert!(!dialog.key(Key::Enter, (120, 40), &mut transcript));
@@ -2013,7 +2013,7 @@ mod tests {
         };
         let items = vec![sample_items().remove(0), sample_items().remove(2)];
         let (mut dialog, rx) = read_dialog(items);
-        let mut transcript = Vec::new();
+        let mut transcript = Entries::default();
         for _ in 0..2 {
             dialog.drawn = true;
             dialog.key(Key::Char('1'), (120, 40), &mut transcript);
@@ -2059,7 +2059,7 @@ mod tests {
     fn reader_delete_erases_a_digit_and_other_text() {
         let (mut dialog, rx) = read_dialog(vec![sample_items().remove(0)]);
         dialog.drawn = true;
-        let mut transcript = Vec::new();
+        let mut transcript = Entries::default();
         for key in [Key::Char('1'), Key::Delete] {
             dialog.key(key, (120, 40), &mut transcript);
         }
@@ -2084,7 +2084,7 @@ mod tests {
     fn reader_other_accepts_pasted_digits_as_text() {
         let (mut dialog, rx) = read_dialog(vec![sample_items().remove(0)]);
         dialog.drawn = true;
-        let mut transcript = Vec::new();
+        let mut transcript = Entries::default();
         dialog.key(Key::Char('3'), (120, 40), &mut transcript);
         dialog.key(Key::Enter, (120, 40), &mut transcript);
         dialog.paste("21");
@@ -2100,7 +2100,7 @@ mod tests {
     fn reader_buffers_choices_with_previews_and_sends_no_hidden_annotation() {
         let (mut dialog, rx) = preview_dialog("## Red".into());
         dialog.reader.set(true);
-        let mut transcript = Vec::new();
+        let mut transcript = Entries::default();
         assert!(!dialog.key(Key::Char('1'), (120, 40), &mut transcript));
         assert_eq!(dialog.reader_lines().0.pop(), Some(format!("{SELECT} 1")));
         assert!(dialog.key(Key::Enter, (120, 40), &mut transcript));
@@ -2114,7 +2114,7 @@ mod tests {
     fn reader_multi_select_buffers_numbers_and_restores_them_on_escape_from_other() {
         let (mut dialog, rx) = read_dialog(vec![sample_items().remove(1)]);
         dialog.drawn = true;
-        let mut transcript = Vec::new();
+        let mut transcript = Entries::default();
         let mut press = |dialog: &mut Dialog, key| dialog.key(key, (120, 40), &mut transcript);
         for c in "2,1 2,4".chars() {
             assert!(!press(&mut dialog, Key::Char(c)));
@@ -2154,7 +2154,7 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let mut dialog = Dialog::new(&[sample_items().remove(0)], tx);
         dialog.drawn = true;
-        assert!(dialog.key(Key::Char('1'), (120, 40), &mut Vec::new()));
+        assert!(dialog.key(Key::Char('1'), (120, 40), &mut Entries::default()));
         assert_eq!(
             rx.recv().unwrap(),
             Answer::Selected(vec![("Which color?".into(), vec!["Red".into()])])
@@ -2169,14 +2169,14 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let mut dialog = Dialog::new(&[sample_items().remove(0)], tx);
         dialog.drawn = true;
-        assert!(dialog.key(Key::Char('２'), (120, 40), &mut Vec::new()));
+        assert!(dialog.key(Key::Char('２'), (120, 40), &mut Entries::default()));
         let blue = Answer::Selected(vec![("Which color?".into(), vec!["Blue".into()])]);
         assert_eq!(rx.try_recv(), Ok(blue.clone()));
 
         // Several choices: a digit toggles, Other takes it as text, and the review takes it.
         let (tx, rx) = mpsc::channel();
         let mut dialog = Dialog::new(&[sample_items().remove(1)], tx);
-        let mut transcript = Vec::new();
+        let mut transcript = Entries::default();
         let mut key = |dialog: &mut Dialog, key| {
             dialog.drawn = true;
             dialog.key(key, (120, 40), &mut transcript)
@@ -2201,10 +2201,10 @@ mod tests {
             dialog.drawn = true;
             for &c in keys {
                 let next = if c == '\r' { Key::Enter } else { Key::Char(c) };
-                assert!(!dialog.key(next, (120, 40), &mut Vec::new()));
+                assert!(!dialog.key(next, (120, 40), &mut Entries::default()));
             }
             assert!(
-                dialog.key(Key::Enter, (120, 40), &mut Vec::new()),
+                dialog.key(Key::Enter, (120, 40), &mut Entries::default()),
                 "{keys:?}"
             );
             let answer = vec![("Which color?".into(), vec![answer.into()])];
@@ -2217,7 +2217,7 @@ mod tests {
         let items = vec![sample_items().remove(1)];
         let (tx, rx) = mpsc::channel();
         let mut dialog = Dialog::new(&items, tx);
-        let mut transcript = Vec::new();
+        let mut transcript = Entries::default();
         // Before the first frame is drawn, keys do not act on the dialog.
         assert!(!dialog.key(Key::Enter, (120, 40), &mut transcript));
         let rows = dialog.rows(120, None);
@@ -2269,7 +2269,7 @@ mod tests {
     fn fallback_enter_selects_and_submits_a_multi_select_answer() {
         let (tx, rx) = mpsc::channel();
         let mut dialog = Dialog::new(&[sample_items().remove(1)], tx);
-        let mut transcript = Vec::new();
+        let mut transcript = Entries::default();
         super::super::glyphs::with_fallback(|| {
             dialog.drawn = true;
             assert!(!dialog.key(Key::Enter, (120, 40), &mut transcript));
@@ -2296,7 +2296,7 @@ mod tests {
         let items = sample_items();
         let (tx, _rx) = mpsc::channel();
         let mut dialog = Dialog::new(&items, tx);
-        let mut transcript = Vec::new();
+        let mut transcript = Entries::default();
         dialog.drawn = true;
         super::super::glyphs::with_fallback(|| {
             let rows = dialog.rows(120, None);
@@ -2335,7 +2335,7 @@ mod tests {
         let items = sample_items();
         let (tx, rx) = mpsc::channel();
         let mut dialog = Dialog::new(&items, tx);
-        let mut transcript = Vec::new();
+        let mut transcript = Entries::default();
         dialog.drawn = true;
         // Pick Red on Q1 -> moves to Q2 and clears drawn.
         assert!(!dialog.key(Key::Enter, (120, 40), &mut transcript));
@@ -2373,7 +2373,7 @@ mod tests {
             let mut dialog = Dialog::new(&[item], tx);
             dialog.drawn = true;
             let before = dialog.rows(120, None);
-            assert!(!dialog.key(Key::Up, (120, 40), &mut Vec::new()));
+            assert!(!dialog.key(Key::Up, (120, 40), &mut Entries::default()));
             assert_eq!(dialog.rows(120, None), before);
         }
     }
@@ -2384,7 +2384,7 @@ mod tests {
         let items = sample_items();
         let (tx, rx) = mpsc::channel();
         let mut dialog = Dialog::new(&items, tx);
-        let mut transcript = Vec::new();
+        let mut transcript = Entries::default();
         let shows = |dialog: &Dialog, row: &str| dialog.rows(120, None).iter().any(|r| r == row);
         let mut press = |dialog: &mut Dialog, key: Key| {
             dialog.drawn = true;
@@ -2441,7 +2441,7 @@ mod tests {
         let items = sample_items();
         let (tx, rx) = mpsc::channel();
         let mut dialog = Dialog::new(&items, tx);
-        let mut transcript = Vec::new();
+        let mut transcript = Entries::default();
         dialog.drawn = true;
         for _ in 0..3 {
             assert!(!dialog.key(Key::Right, (120, 40), &mut transcript));
@@ -2459,7 +2459,7 @@ mod tests {
         let single = vec![sample_items().remove(0)];
         let (tx, rx) = mpsc::channel();
         let mut dialog = Dialog::new(&single, tx);
-        let mut transcript = Vec::new();
+        let mut transcript = Entries::default();
         dialog.drawn = true;
         dialog.paste("");
         assert!(dialog.rows(120, None).iter().any(|r| r == "❯ 1. Red"));
@@ -2484,7 +2484,7 @@ mod tests {
         let items = sample_items();
         let (tx, rx) = mpsc::channel();
         let mut dialog = Dialog::new(&items, tx);
-        let mut transcript = Vec::new();
+        let mut transcript = Entries::default();
         dialog.drawn = true;
         assert!(!dialog.key(Key::Enter, (120, 40), &mut transcript));
         dialog.drawn = true;
@@ -2519,7 +2519,7 @@ mod tests {
         let items = vec![sample_items().remove(1)];
         let (tx, rx) = mpsc::channel();
         let mut dialog = Dialog::new(&items, tx);
-        let mut transcript = Vec::new();
+        let mut transcript = Entries::default();
         dialog.drawn = true;
         // Move to Other (row 4).
         for _ in 0..3 {
@@ -2581,7 +2581,7 @@ mod tests {
         let single = vec![sample_items().remove(0)];
         let (tx, rx) = mpsc::channel();
         let mut dialog = Dialog::new(&single, tx);
-        let mut transcript = Vec::new();
+        let mut transcript = Entries::default();
         dialog.drawn = true;
 
         // Control-only paste does not focus Other.
@@ -2633,7 +2633,7 @@ mod tests {
             (Key::CtrlP, "❯ 2. Blue"),
             (Key::CtrlP, "❯ 1. Red"),
         ] {
-            assert!(!dialog.key(key, (120, 40), &mut Vec::new()));
+            assert!(!dialog.key(key, (120, 40), &mut Entries::default()));
             assert!(
                 dialog.rows(120, None).iter().any(|r| r.starts_with(focus)),
                 "{focus}"
@@ -2644,11 +2644,11 @@ mod tests {
     #[test]
     fn preview_submission_trims_only_the_ends_of_the_note() {
         let (mut dialog, rx) = preview_dialog("## Red".into());
-        assert!(!dialog.key(Key::Down, (120, 40), &mut Vec::new()));
+        assert!(!dialog.key(Key::Down, (120, 40), &mut Entries::default()));
         for c in "n  use  blue  ".chars() {
-            assert!(!dialog.key(Key::Char(c), (120, 40), &mut Vec::new()));
+            assert!(!dialog.key(Key::Char(c), (120, 40), &mut Entries::default()));
         }
-        assert!(dialog.key(Key::Enter, (120, 40), &mut Vec::new()));
+        assert!(dialog.key(Key::Enter, (120, 40), &mut Entries::default()));
         let Answer::Annotated(_, notes) = rx.recv().unwrap() else {
             panic!("missing notes")
         };
@@ -2662,7 +2662,7 @@ mod tests {
             .rows(120, None)
             .iter()
             .any(|r| r.contains("No preview available")));
-        assert!(dialog.key(Key::Enter, (120, 40), &mut Vec::new()));
+        assert!(dialog.key(Key::Enter, (120, 40), &mut Entries::default()));
         assert_eq!(
             rx.recv().unwrap(),
             Answer::Selected(vec![("Which color?".into(), vec!["Red".into()])])
@@ -2677,13 +2677,13 @@ mod tests {
             .rows(120, None)
             .iter()
             .any(|r| r.contains("can't show the full preview")));
-        assert!(dialog.key(Key::Enter, (120, 40), &mut Vec::new()));
+        assert!(dialog.key(Key::Enter, (120, 40), &mut Entries::default()));
         assert_eq!(
             rx.recv().unwrap(),
             Answer::Selected(vec![("Which color?".into(), vec!["Red".into()])])
         );
         let (mut dialog, rx) = preview_dialog(limit.clone());
-        assert!(dialog.key(Key::Enter, (120, 40), &mut Vec::new()));
+        assert!(dialog.key(Key::Enter, (120, 40), &mut Entries::default()));
         let Answer::Annotated(_, notes) = rx.recv().unwrap() else {
             panic!("preview at the limit was withheld")
         };
@@ -2726,7 +2726,7 @@ mod tests {
                 .collect();
             let (tx, rx) = mpsc::channel();
             let mut dialog = Dialog::new(&items, tx);
-            let mut transcript = Vec::new();
+            let mut transcript = Entries::default();
             let steps = case["observed"]["launches"][0]["steps"].as_array().unwrap();
             let mut finished = false;
             for step in &steps[1..] {
@@ -2927,7 +2927,7 @@ mod tests {
         let mut dialog = Dialog::new(&attachment_items(questions), tx);
         dialog.set_bindings(table);
         dialog.drawn = true;
-        let mut transcript = Vec::new();
+        let mut transcript = Entries::default();
         let (mut reads, mut pastes, mut finished, mut declined) = (0, 0, false, false);
         // The recording's keys came 600 ms or more apart; a pause is its own.
         let mut at = Instant::now();
@@ -3063,7 +3063,7 @@ mod tests {
         let mut dialog = Dialog::new(&sample_items(), tx);
         dialog.drawn = true;
         dialog.paste("alpha beta gamma delta");
-        let mut transcript = Vec::new();
+        let mut transcript = Entries::default();
         for (sequence, column) in [
             ("\x1b[1;5D", 22),
             ("\x1b[1;3D", 16),
@@ -3084,7 +3084,7 @@ mod tests {
         let (tx, _rx) = mpsc::channel();
         let mut dialog = Dialog::new(&sample_items(), tx);
         dialog.drawn = true;
-        let mut transcript = Vec::new();
+        let mut transcript = Entries::default();
         dialog.paste("Green");
         for key in [Key::Up, Key::Down, Key::Backspace, Key::Char('é')] {
             dialog.key(key, (120, 40), &mut transcript);
@@ -3101,7 +3101,7 @@ mod tests {
 
     /// Presses `key` on `dialog` as the shell routes it through `table`.
     fn press_routed(dialog: &mut Dialog, table: &[Binding], key: Key, at: Instant) -> bool {
-        let mut transcript = Vec::new();
+        let mut transcript = Entries::default();
         let done = match dialog.input_action(table, key, at) {
             None => dialog.key(key, (120, 40), &mut transcript),
             Some(Route::Key(key)) => dialog.key(key, (120, 40), &mut transcript),
@@ -3273,7 +3273,7 @@ mod tests {
         let (tx, _rx) = mpsc::channel();
         let mut dialog = Dialog::new(&attachment_items(&fixture["questions"]["color"]), tx);
         dialog.drawn = true;
-        let mut transcript = Vec::new();
+        let mut transcript = Entries::default();
         for key in [Key::Down, Key::Down] {
             dialog.key(key, (120, 40), &mut transcript);
         }

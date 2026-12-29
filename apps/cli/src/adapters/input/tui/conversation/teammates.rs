@@ -211,7 +211,7 @@ impl Conversation {
 
     /// With no Turn running, what waits for the lead from its team draws its rows and starts one
     /// Turn that carries it all. Reports whether it drew a row.
-    pub(super) fn notify_team(&mut self, now: Instant, transcript: &mut Vec<Entry>) -> bool {
+    pub(super) fn notify_team(&mut self, now: Instant, transcript: &mut Entries) -> bool {
         let Some(prompt) = self.agents.mates.team.take_mail() else {
             return false;
         };

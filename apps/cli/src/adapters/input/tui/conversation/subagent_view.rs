@@ -215,8 +215,8 @@ impl Said {
     }
 }
 
-/// Ends `entries` with the row of an interrupted Turn, unless the rows of a call it cut say so.
-pub(super) fn interrupted(entries: &mut Vec<Entry>) {
+/// The row of an interrupted Turn that ends `entries`, unless the rows of a call it cut say so.
+pub(super) fn interrupted(entries: &[Entry]) -> Option<Entry> {
     let last = match entries.last() {
         Some(Entry::Rows(rows)) => rows.last(),
         Some(Entry::Group(members)) => (members.last())
@@ -225,9 +225,8 @@ pub(super) fn interrupted(entries: &mut Vec<Entry>) {
         Some(Entry::Row(row)) => Some(row),
         _ => None,
     };
-    if !last.is_some_and(|row| row.ends_with(INTERRUPTION)) {
-        entries.push(Entry::Row(format!("∷ {INTERRUPTION}")));
-    }
+    let said = last.is_some_and(|row| row.ends_with(INTERRUPTION));
+    (!said).then(|| Entry::Row(format!("∷ {INTERRUPTION}")))
 }
 
 /// How many text blocks of the reply `blocks` the view shows, each with a label.
@@ -395,7 +394,7 @@ impl Conversation {
         // Between its calls and under them no thinking goes on (fixtures/terminal/
         // thinking-with-calls-120x40.json, view-worded).
         calls.thinking = None;
-        (entries, calls)
+        (entries.into(), calls)
     }
 
     /// The ID of the agent whose view is open.
@@ -463,7 +462,7 @@ impl Conversation {
         // stopped at work, which no recording has, ends the same way.
         let stopped = self.agents.stopped_at(id).is_some();
         if stopped {
-            interrupted(&mut entries);
+            entries.extend(interrupted(&entries));
         }
         let viewed = Viewed {
             id: id.clone(),

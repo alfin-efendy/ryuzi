@@ -19,7 +19,7 @@ struct Receiver {
     /// The inbox of the Session whose messages it is told the end of.
     sender: Inbox,
     workspace: Scratch,
-    transcript: Vec<Entry>,
+    transcript: Entries,
 }
 
 impl Receiver {
@@ -41,7 +41,7 @@ impl Receiver {
             inbox,
             sender,
             workspace,
-            transcript: Vec::new(),
+            transcript: Entries::default(),
         }
     }
 

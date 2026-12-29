@@ -919,7 +919,7 @@ fn failed_combined_write_reports_once_and_still_applies() {
         shell.key(key);
     }
     assert!(shell.screen()[2].contains("two with high effort"));
-    let [Entry::Submitted { result, .. }] = shell.transcript.as_slice() else {
+    let [Entry::Submitted { result, .. }] = &shell.transcript[..] else {
         panic!()
     };
     assert_eq!(result.len(), 1);

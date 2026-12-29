@@ -286,7 +286,7 @@ impl Conversation {
     pub(in super::super) fn take_over_wake_up(
         &mut self,
         history: &[Message],
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
     ) {
         let kept = self.job.as_deref().and_then(daemon::kept_wake_up);
         let (Some(kept), Some((actions, _))) = (kept, &self.actions) else {

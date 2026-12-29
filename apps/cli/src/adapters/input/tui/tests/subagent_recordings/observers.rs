@@ -1142,7 +1142,7 @@ fn a_reopened_session_shows_the_rows_of_its_reports() {
     let run = Watched::reviewed("reopened").again();
     let mut boot = Boot::default();
     let (mut shell, ..) = watched_shell(&mut boot, anthropic(), Some("lead"), on());
-    shell.transcript = preview(&records);
+    shell.transcript = preview(&records).into();
     let screen = shell.screen();
     let at = |row: &str| screen.iter().position(|shown| shown == row);
     let rows = run.launch["steps"][0]["rows"].as_object().unwrap();

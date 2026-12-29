@@ -5,7 +5,9 @@ use std::collections::{BTreeMap, HashSet};
 use super::super::combo_builder::Choices;
 use super::super::model_picker::{Decision, Model, Picker, NOT_LOADED};
 use super::super::{Composer, ModelSources};
-use super::{Conversation, Entry, Interrupt, ModelRef, Panel, PromptFrame, Switch, SwitchReason};
+use super::{
+    Conversation, Entries, Entry, Interrupt, ModelRef, Panel, PromptFrame, Switch, SwitchReason,
+};
 use crate::adapters::output::catalog::cache::{safe_id, Listing};
 use crate::adapters::output::opencode::{self, OpenCodeGo};
 use crate::adapters::output::{catalog, credentials::Protected};
@@ -617,7 +619,7 @@ impl Conversation {
         true
     }
 
-    pub(super) fn pick_model(&mut self, decision: Decision, transcript: &mut Vec<Entry>) {
+    pub(super) fn pick_model(&mut self, decision: Decision, transcript: &mut Entries) {
         match decision {
             Decision::Changed(action) => {
                 let by_key = self.picker.by_key;

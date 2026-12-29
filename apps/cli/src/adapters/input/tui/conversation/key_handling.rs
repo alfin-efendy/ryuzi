@@ -9,7 +9,7 @@ impl Conversation {
         key: Key,
         read: Instant,
         size: (usize, usize),
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
         queue: &mut super::super::shell::Queue,
         composer: &mut super::super::Composer,
     ) -> bool {
@@ -37,7 +37,7 @@ impl Conversation {
                     self.panel = None;
                     if let Some(line) = typed {
                         // The classic renderer has drawn the line above the question.
-                        let drawn = &mut Vec::new();
+                        let drawn = &mut Entries::default();
                         let transcript = match asked {
                             Asked::Classic => drawn,
                             _ => transcript,
@@ -277,7 +277,7 @@ impl Conversation {
                                 .count();
                             let extra = current_banners.saturating_sub(kept_banners);
                             if extra > 0 {
-                                transcript.drain(..extra);
+                                transcript.splice(..extra, []);
                                 for point in &mut self.points {
                                     point.transcript = point.transcript.saturating_sub(extra);
                                 }

@@ -546,7 +546,9 @@ fn an_interrupt_leaves_the_question_of_a_sub_agent() {
         two.shows(1700, &["mkdir marker", AGENTS]);
         if stopped {
             // Nobody waits for the answer any more: the question closes.
-            two.shell.conversation.stop_agents_by_chord(&mut Vec::new());
+            two.shell
+                .conversation
+                .stop_agents_by_chord(&mut Entries::default());
             two.until(1700, |s| !s.conversation.modal());
         } else {
             two.key(4000, Key::Char('1'));
@@ -682,7 +684,7 @@ fn a_waiting_question_shows_as_long_as_its_sub_agent_works() {
                 &[],
                 "session",
                 folder,
-                &mut Vec::new(),
+                &mut Entries::default(),
             );
             assert!(told.is_none() && one.shell.conversation.modal());
             let (now, hangs) = (one.at(200), Instant::now() + HANGS);

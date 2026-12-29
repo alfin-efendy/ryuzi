@@ -21,7 +21,7 @@ impl Conversation {
     pub fn poll(
         &mut self,
         now: Instant,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
         queue: &mut super::super::shell::Queue,
         input_pending: bool,
     ) -> bool {

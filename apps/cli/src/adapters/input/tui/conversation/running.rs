@@ -494,7 +494,7 @@ impl Running {
         banner: Option<Entry>,
         summary: String,
         reply: Option<Message>,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
         points: &mut Vec<Point>,
     ) -> Option<usize> {
         for point in points.iter_mut() {
@@ -520,7 +520,7 @@ impl Running {
     /// drawn, unless it holds only whitespace.
     pub(super) fn end_block(
         &mut self,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
         model: Option<&str>,
         preferences: &Preferences,
     ) {
@@ -538,7 +538,7 @@ impl Running {
         &mut self,
         (why, notice): (Unfinished, String),
         now: Instant,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
         model: Option<&str>,
         preferences: &Preferences,
     ) {
@@ -568,7 +568,7 @@ impl Calls {
         event: Event,
         now: Instant,
         context: CallContext<'_>,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
         usage: &mut SessionUsage,
     ) {
         match event {
@@ -643,7 +643,7 @@ impl Calls {
         &mut self,
         summary: String,
         reply: Option<&Message>,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
         points: &mut [Point],
     ) -> Option<usize> {
         use super::super::rewind;
@@ -753,12 +753,7 @@ impl Calls {
 
     /// Takes the end of a block of a reply's text, stamped with `label`, and with it the end of the
     /// group before it. One that holds only whitespace draws nothing.
-    pub(super) fn reply(
-        &mut self,
-        text: String,
-        label: Option<String>,
-        transcript: &mut Vec<Entry>,
-    ) {
+    pub(super) fn reply(&mut self, text: String, label: Option<String>, transcript: &mut Entries) {
         self.collapse_call(transcript);
         self.thinking = None;
         if !is_blank(&text) {
@@ -774,7 +769,7 @@ impl Calls {
         text: String,
         took: Duration,
         now: Instant,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
     ) {
         if is_blank(&text) {
             return;
@@ -800,7 +795,7 @@ impl Calls {
 
     /// Calls run in sequence, even when their blocks arrived in one reply. A completed
     /// call collapses before the next one, while amended refusals stay in the group.
-    pub(super) fn show(&mut self, mut next: Call, transcript: &mut Vec<Entry>) {
+    pub(super) fn show(&mut self, mut next: Call, transcript: &mut Entries) {
         if let Some(previous) = self.call.take_if(|call| call.phase == Phase::Declined) {
             next.declined = previous.declined;
             for left in previous.after {
@@ -818,7 +813,7 @@ impl Calls {
         self.call = Some(next);
     }
 
-    pub(super) fn select(&mut self, id: &str, transcript: &mut Vec<Entry>) -> Option<&mut Call> {
+    pub(super) fn select(&mut self, id: &str, transcript: &mut Entries) -> Option<&mut Call> {
         if let Some(at) = self.pending.iter().position(|call| call.id == id) {
             let next = self.pending.remove(at);
             self.show(next, transcript);
@@ -843,7 +838,7 @@ impl Calls {
         report: &Report,
         (content, hook): (&str, bool),
         failed: bool,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
         usage: &mut SessionUsage,
     ) {
         if !self.answered_beside(id, report, content, failed, transcript) {
@@ -866,7 +861,7 @@ impl Calls {
         report: &Report,
         (content, hook): (&str, bool),
         failed: bool,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
         usage: &mut SessionUsage,
     ) {
         let Some(call) = self.select(id, transcript) else {
@@ -1309,7 +1304,7 @@ impl Calls {
     /// (fixtures/authorization/bash-prompt-amend-120x40.json, the Yes case). A call refused with
     /// the user's words and followed by no other call leaves its not-run rows then (not
     /// measured).
-    pub(super) fn collapse_call(&mut self, transcript: &mut Vec<Entry>) {
+    pub(super) fn collapse_call(&mut self, transcript: &mut Entries) {
         if let Some(call) = self.call.take_if(|call| call.phase == Phase::Declined) {
             refuse(&call.id, Entry::Rows(call.not_run()), None, transcript);
             for left in call.after {
@@ -1348,7 +1343,7 @@ impl Calls {
     }
 
     /// Takes the call `id` out, after the rows of the call before it.
-    fn take(&mut self, id: &str, transcript: &mut Vec<Entry>) -> Option<Call> {
+    fn take(&mut self, id: &str, transcript: &mut Entries) -> Option<Call> {
         if let Some(call) = self.call.take_if(|call| call.id == id) {
             return Some(call);
         }
@@ -1359,7 +1354,7 @@ impl Calls {
 
     /// The call `id` was not run, since the user refused or stopped one before it, or replaced the
     /// Turn.
-    pub(super) fn cancelled(&mut self, id: &str, transcript: &mut Vec<Entry>) {
+    pub(super) fn cancelled(&mut self, id: &str, transcript: &mut Entries) {
         let Some(call) = self.take(id, transcript) else {
             return;
         };
@@ -1374,12 +1369,12 @@ impl Calls {
 
     /// Takes the `files` a read attached. Their rows follow those of the last call of its reply
     /// (fixtures/terminal/reopened-call-kinds-120x100.json, loaded).
-    pub(super) fn attached(&mut self, files: Vec<String>, transcript: &mut Vec<Entry>) {
+    pub(super) fn attached(&mut self, files: Vec<String>, transcript: &mut Entries) {
         self.loaded.extend(files);
         self.leave_loaded(transcript);
     }
 
-    fn leave_loaded(&mut self, transcript: &mut Vec<Entry>) {
+    fn leave_loaded(&mut self, transcript: &mut Entries) {
         if !self.pending.is_empty() {
             return;
         }
@@ -1393,7 +1388,7 @@ impl Calls {
     }
 
     /// The calls that wait were not run ([`cancelled`](Self::cancelled)).
-    pub(super) fn cancel_pending(&mut self, transcript: &mut Vec<Entry>) {
+    pub(super) fn cancel_pending(&mut self, transcript: &mut Entries) {
         while let Some(next) = self.pending.first() {
             let id = next.id.clone();
             self.cancelled(&id, transcript);
@@ -1402,7 +1397,7 @@ impl Calls {
 
     /// The Turn ended, or its Session, with no result of the call `id`
     /// (fixtures/sessions/killed-action-continue-120x40.json).
-    pub(super) fn unrecorded(&mut self, id: &str, transcript: &mut Vec<Entry>) {
+    pub(super) fn unrecorded(&mut self, id: &str, transcript: &mut Entries) {
         let Some(mut call) = self.take(id, transcript) else {
             return;
         };
@@ -1415,7 +1410,7 @@ impl Calls {
     }
 
     /// The EnterPlanMode call the user refused leaves its row, which how the Turn went on decides.
-    pub(super) fn stayed_out_of_plan(&mut self, entering: Entering, transcript: &mut Vec<Entry>) {
+    pub(super) fn stayed_out_of_plan(&mut self, entering: Entering, transcript: &mut Entries) {
         let refused = |call: &mut Call| call.tool == tools::plan::ENTER.name;
         if self.call.take_if(refused).is_some() {
             transcript.push(entry_rows(entering));
@@ -1424,7 +1419,7 @@ impl Calls {
     }
 
     /// The call `id`, whose rows its own dialog leaves, takes no others.
-    pub(super) fn withdraw(&mut self, id: &str, transcript: &mut Vec<Entry>) {
+    pub(super) fn withdraw(&mut self, id: &str, transcript: &mut Entries) {
         self.take(id, transcript);
     }
 
@@ -1438,7 +1433,7 @@ impl Calls {
         report: &Report,
         content: &str,
         failed: bool,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
     ) -> bool {
         let beside = |call: &Call| call.id == id && grouped::is_task(&call.tool);
         let Some(at) = self.pending.iter().position(beside) else {
@@ -2549,7 +2544,7 @@ impl Call {
     /// Consecutive calls that ran share a row both live and on reopening, counted by what they do
     /// (fixtures/authorization/grep-glob-default-mode-120x40.json, inside;
     /// fixtures/terminal/grouped-bash-120x40.json).
-    pub(super) fn record_run(&self, transcript: &mut Vec<Entry>) {
+    pub(super) fn record_run(&self, transcript: &mut Entries) {
         if let ("Skill", Some(name), false) = (self.tool.as_str(), &self.skill, self.failed) {
             transcript.push(Entry::SuccessfulCall(vec![
                 format!("● Skill({name})"),
@@ -2735,7 +2730,7 @@ pub(super) fn call_error(content: &str) -> Option<Entry> {
 }
 
 /// Adds what a call left beside another to the transcript: a member joins the group ending it.
-pub(super) fn leave(entry: Entry, transcript: &mut Vec<Entry>) {
+pub(super) fn leave(entry: Entry, transcript: &mut Entries) {
     match entry {
         Entry::Group(members) => members.into_iter().for_each(|m| join(m, transcript)),
         entry => transcript.push(entry),
@@ -2745,7 +2740,7 @@ pub(super) fn leave(entry: Entry, transcript: &mut Vec<Entry>) {
 /// Adds the rows the call `id`, which did not run, leaves, on the row of the thinking before it
 /// where only thinking is there, with the call's row for the detailed transcript, `opened`, where
 /// that shows one (fixtures/terminal/thinking-with-calls-120x40.json, main-asks).
-pub(super) fn refuse(id: &str, entry: Entry, opened: Option<String>, transcript: &mut Vec<Entry>) {
+pub(super) fn refuse(id: &str, entry: Entry, opened: Option<String>, transcript: &mut Entries) {
     match (transcript.last_mut(), entry) {
         (Some(Entry::Group(members)), Entry::Rows(rows)) if grouped::thoughts(members) => {
             members.push(Folded::not_run(id, rows, opened));
@@ -2755,7 +2750,7 @@ pub(super) fn refuse(id: &str, entry: Entry, opened: Option<String>, transcript:
 }
 
 /// Adds `member` to the group ending the transcript, or starts one with it.
-pub(super) fn join(member: Folded, transcript: &mut Vec<Entry>) {
+pub(super) fn join(member: Folded, transcript: &mut Entries) {
     match transcript.last_mut() {
         // A group that draws nothing may be behind the rows the classic renderer has printed: a
         // member that is counted starts a group of its own.
@@ -2811,7 +2806,7 @@ pub(super) fn message_rows(tool: &str, ran: Option<bool>, content: &str) -> Opti
 }
 
 // fixtures/context/tool-search-120x40.json: discovery itself draws no row.
-pub(super) fn search_error(content: &str, transcript: &mut Vec<Entry>) {
+pub(super) fn search_error(content: &str, transcript: &mut Entries) {
     if let Some(issue) = content
         .strip_prefix("<tool_use_error>")
         .and_then(|s| s.strip_suffix("</tool_use_error>"))
@@ -2892,7 +2887,7 @@ mod tests {
         let mut ran = Call::streaming("Bash".into(), Instant::now(), &McpTools::default());
         ran.describe(&call, None);
         ran.keep_result("out");
-        let mut transcript = Vec::new();
+        let mut transcript = Entries::default();
         ran.record_run(&mut transcript);
         let rows: Vec<String> = (transcript.iter())
             .flat_map(|entry| entry.transcript_rows(120, true, true))

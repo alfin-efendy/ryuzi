@@ -2126,6 +2126,12 @@ fn assert_missing_tool(name: &str) -> (Json, Capture) {
         steps.push(wait_after(label, &before, &after, None));
         before = after;
     }
+    // Ctrl+C in the detailed transcript only leaves it.
+    let last = recorded.last().unwrap()["label"].str();
+    if last.starts_with("detailed") {
+        steps.push(keys("leave", &["Escape"]));
+        steps.push(wait_gone("left", "Showing detailed transcript"));
+    }
     steps.extend(exit_by_ctrl_c_twice());
     let extra = [
         ("ANTHROPIC_BASE_URL", mock.base_url()),

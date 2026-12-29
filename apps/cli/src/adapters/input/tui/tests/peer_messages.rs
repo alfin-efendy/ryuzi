@@ -27,7 +27,8 @@ fn a_received_message_is_dim_and_markdown_in_the_detailed_transcript() {
         name: "beta".into(),
         summary: None,
         body: "Some **bold** text\n\nMore".into(),
-    }];
+    }]
+    .into();
     let row = |shell: &Shell, text: &str| {
         let at = shell.screen().iter().position(|row| row == text);
         let at = at.unwrap_or_else(|| panic!("no {text:?} on {:#?}", shell.screen()));
@@ -119,7 +120,8 @@ fn a_peers_turn_settles_a_waiting_row_with_no_run_left() {
         row: "✻ Waiting for 1 dynamic workflow to finish".into(),
         worked: "✻ Worked for 7s".into(),
         settled: false,
-    }];
+    }]
+    .into();
     let frame = serde_json::json!({"type": "user", "message": {"content":
         "<cross-session-message from-mode=\"prompting\">\nHi\n</cross-session-message>"}});
     daemon::send(&sessions, inbox.path(), &frame).unwrap();

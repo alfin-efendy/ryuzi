@@ -298,7 +298,7 @@ fn assert_styles(context: &str, recorded: &[Row], drawn: &[Row], apart: &Apart) 
 fn showing(boot: &mut Boot, level: Level, transcript: Vec<Entry>) -> Shell<'_> {
     let mut shell = shell(boot, talk(chat(&[])).0);
     shell.conversation = shell.conversation.with_theme(Theme::at(level));
-    shell.transcript = transcript;
+    shell.transcript = transcript.into();
     shell
 }
 
@@ -410,7 +410,6 @@ fn the_classic_renderer_prints_a_command_at_its_end() {
         screen: Screen::Classic(0),
         message: None,
         shown: None,
-        printed: 0,
     };
     let mut draw = |shell: &mut Shell| {
         let mut drawn = (Vec::new(), Vec::new());
@@ -779,7 +778,8 @@ fn a_row_left_blank_above_a_prompt_takes_no_colour() {
         shell.transcript = vec![
             bang("one", "above\n\x1b[44mblue words\x1b[0m\n"),
             bang("two", "below\n"),
-        ];
+        ]
+        .into();
         shell.enter("Go.");
         if detailed {
             shell.key(Key::CtrlO);

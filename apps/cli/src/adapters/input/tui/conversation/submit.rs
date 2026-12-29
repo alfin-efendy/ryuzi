@@ -17,7 +17,7 @@ impl Conversation {
     /// at once (wave 9 report, finding 1c). A prompt the journal cannot record is not sent. What
     /// its mentions attach goes just before it, and each attachment's row under its echo
     /// (fixtures/discovery/mention-submit-120x40.json).
-    pub fn submit(&mut self, draft: Draft, now: Instant, transcript: &mut Vec<Entry>) {
+    pub fn submit(&mut self, draft: Draft, now: Instant, transcript: &mut Entries) {
         self.submit_message(
             Submission {
                 request: Message::User(draft.request()),
@@ -44,7 +44,7 @@ impl Conversation {
         metadata: String,
         body: String,
         now: Instant,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
     ) {
         let line = invocation.line.clone();
         let message = Message::ExpandedPrompt {
@@ -69,7 +69,7 @@ impl Conversation {
         submission: Submission,
         invocation: Option<Invocation>,
         now: Instant,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
     ) {
         for text in accounts::billing_warnings(&self.chat.billing_kinds(), self.chat.is_combo()) {
             if !self.warned_billing.contains(&text) {
@@ -123,7 +123,7 @@ impl Conversation {
         invocation: Option<Invocation>,
         mentioned: Mentioned,
         now: Instant,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
     ) {
         let line = submission.draft.echo();
         // A command's message is its expansion, a typed prompt's is the prompt.
@@ -258,7 +258,7 @@ impl Conversation {
     /// The running Turn's prompt could not be recorded, so it was not sent: the Session drops
     /// it, and the row under it says why, as a notice after a Cron job's row does; a background
     /// command's notification leaves only its row ([`Conversation::notify`]).
-    pub(super) fn unrecorded(&mut self, failure: &PromptFailure, transcript: &mut Vec<Entry>) {
+    pub(super) fn unrecorded(&mut self, failure: &PromptFailure, transcript: &mut Entries) {
         let mut running = self.running.take();
         // Its command does nothing, so what works in the background gains nothing by it.
         self.end_leave();
@@ -286,23 +286,24 @@ impl Conversation {
         if draft.is_none() {
             return;
         }
-        let prompt = transcript
-            .iter_mut()
-            .rev()
-            .find(|entry| matches!(entry, Entry::Submitted { .. } | Entry::SlashPrompt { .. }));
-        if let Some(entry) = prompt {
-            match failure {
-                PromptFailure::Blocked(reason) => {
-                    self.blocked_draft = draft;
-                    *entry = Entry::Notice(reason.clone());
+        let Some(at) = last_prompt(transcript) else {
+            return;
+        };
+        match failure {
+            PromptFailure::Blocked(reason) => {
+                self.blocked_draft = draft;
+                let reason = Entry::Notice(reason.clone());
+                if transcript.printed() > at {
+                    // The classic renderer cannot put it in the place of the printed prompt.
+                    transcript.remove(at);
+                    transcript.push(reason);
+                } else {
+                    transcript[at] = reason;
                 }
-                PromptFailure::Journal(why) => {
-                    if let Entry::Submitted { result, .. } | Entry::SlashPrompt { result, .. } =
-                        entry
-                    {
-                        result.push(format!("The Session could not be recorded: {why}"));
-                    }
-                }
+            }
+            PromptFailure::Journal(why) => {
+                let why = format!("The Session could not be recorded: {why}");
+                under_prompt(transcript, why);
             }
         }
     }
@@ -315,7 +316,7 @@ impl Conversation {
     /// journal records the notification as the prompt, which a reopened transcript shows as that
     /// row. Without a Model, or with a journal that cannot record it, only the row is drawn.
     /// Reports whether it drew a row.
-    pub(super) fn notify(&mut self, now: Instant, transcript: &mut Vec<Entry>) -> bool {
+    pub(super) fn notify(&mut self, now: Instant, transcript: &mut Entries) -> bool {
         if !matches!(
             self.panel,
             None | Some(Panel::Background(_) | Panel::BackgroundExit(_) | Panel::WorktreeExit(_))
@@ -378,11 +379,7 @@ impl Conversation {
     /// told together: a row for each notice, and the notices in a Turn of their own or with the
     /// next request (fixtures/background/slash-background-state-120x40.json, `work-stops`).
     /// Reports whether there was any.
-    pub(in super::super) fn tell_ended(
-        &mut self,
-        now: Instant,
-        transcript: &mut Vec<Entry>,
-    ) -> bool {
+    pub(in super::super) fn tell_ended(&mut self, now: Instant, transcript: &mut Entries) -> bool {
         let ended = self.carried.as_mut().map(|carried| &mut carried.ended);
         let Some(ended) = ended.filter(|ended| !ended.is_empty()) else {
             return false;
@@ -490,7 +487,7 @@ impl Conversation {
     pub(in super::super) fn fire_scheduled(
         &mut self,
         now: Instant,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
     ) -> bool {
         if self.busy() {
             return false;
@@ -547,7 +544,7 @@ impl Conversation {
         &mut self,
         scheduled: Scheduled,
         now: Instant,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
     ) {
         let Scheduled {
             prompt,
@@ -750,7 +747,7 @@ impl Conversation {
     fn stop_turn(
         &mut self,
         stop: Stop,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
     ) -> Option<(Running, Vec<Message>)> {
         if self.running.is_some() {
             self.stop_departure();
@@ -777,7 +774,7 @@ impl Conversation {
         saved: &mut Vec<Message>,
         message: Message,
         record: fn(&mut Recorder, &Message) -> Result<(), String>,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
     ) -> bool {
         if let Err(why) = self.try_record(|journal| record(journal, &message)) {
             journal::discard_unanswered(saved);
@@ -796,7 +793,7 @@ impl Conversation {
         saved: &mut Vec<Message>,
         mut tail: Vec<Content>,
         waiting: bool,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
     ) -> bool {
         // Without a waiting prompt each result has its own record, that of the stopped call
         // first, followed by any amendment and a separate marker.
@@ -847,7 +844,7 @@ impl Conversation {
         mut running: Running,
         mut saved: Vec<Message>,
         marker: bool,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
     ) -> bool {
         // close_results guarantees that every committed result has already
         // queued its Answered event. Never wait for another worker event.
@@ -1013,7 +1010,7 @@ impl Conversation {
         queue: &mut super::super::shell::Queue,
         interrupted: bool,
         now: Instant,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
     ) {
         let Some((running, saved)) = self.stop_turn(Stop::Replace { interrupted }, transcript)
         else {
@@ -1038,7 +1035,7 @@ impl Conversation {
         &mut self,
         queue: &mut super::super::shell::Queue,
         now: Instant,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
     ) {
         use super::super::Effect;
 
@@ -1062,7 +1059,7 @@ impl Conversation {
         queue: &mut super::super::shell::Queue,
         interrupted: bool,
         now: Instant,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
     ) {
         let prompts = super::super::shell::waiting_prompts(queue);
         self.submit_message(
@@ -1091,7 +1088,7 @@ impl Conversation {
         queue: &mut super::super::shell::Queue,
         count: usize,
         interrupted: bool,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
     ) {
         if let Some(Panel::Transfer { waiting, .. }) = &mut self.panel {
             *waiting = Some((count, interrupted));
@@ -1142,7 +1139,7 @@ impl Conversation {
     /// esc-during-retry-wait-120x40.json, esc-during-401-retry-120x40.json and
     /// esc-during-first-and-second-401-wait-120x40.json; ADR 0009). `None` once reply content has
     /// arrived, for a Turn a background command's end started, or with no Turn running.
-    pub fn withdraw(&mut self, transcript: &mut Vec<Entry>) -> Option<(Draft, Option<Invocation>)> {
+    pub fn withdraw(&mut self, transcript: &mut Entries) -> Option<(Draft, Option<Invocation>)> {
         if let Some(op) = self.operation.take() {
             self.stop_departure();
             op.interrupt.set();
@@ -1201,10 +1198,7 @@ impl Conversation {
         } else {
             self.drop_failed_point();
         }
-        if let Some(at) = transcript
-            .iter()
-            .rposition(|entry| matches!(entry, Entry::Submitted { .. } | Entry::SlashPrompt { .. }))
-        {
+        if let Some(at) = last_prompt(transcript) {
             transcript.remove(at);
         }
         let invocation = running.invocation;
@@ -1216,7 +1210,7 @@ impl Conversation {
     pub(in super::super) fn poll_stop(
         &mut self,
         now: Instant,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
         queue: &mut super::super::shell::Queue,
         composer: &mut super::super::Composer,
     ) -> Option<bool> {

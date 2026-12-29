@@ -175,7 +175,7 @@ impl Conversation {
         (width, height): (usize, usize),
         read: Option<Instant>,
         composer: &mut super::super::Composer,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
     ) -> Clicked {
         let prompt = matches!(
             self.panel,

@@ -333,7 +333,7 @@ impl Conversation {
     /// Takes what the inbox brought: each message goes to the Model, waits or is dropped; held
     /// messages a change of setting or mode now decides are settled; and a review opens when
     /// one waits for it. Reports whether the screen changed.
-    pub(super) fn receive_peers(&mut self, now: Instant, transcript: &mut Vec<Entry>) -> bool {
+    pub(super) fn receive_peers(&mut self, now: Instant, transcript: &mut Entries) -> bool {
         if self.peers.is_none() {
             return false;
         }
@@ -352,7 +352,7 @@ impl Conversation {
         changed
     }
 
-    fn admit_messages(&mut self, class: Class, transcript: &mut Vec<Entry>) -> bool {
+    fn admit_messages(&mut self, class: Class, transcript: &mut Entries) -> bool {
         let Some(desk) = &self.peers else {
             return false;
         };
@@ -404,7 +404,7 @@ impl Conversation {
 
     /// Shows what became of the messages this Session sent and keeps it for the Model
     /// (chunk-5xd2qzrg.js `d2i`).
-    fn admit_receipts(&mut self, transcript: &mut Vec<Entry>) -> bool {
+    fn admit_receipts(&mut self, transcript: &mut Entries) -> bool {
         let Some(desk) = &mut self.peers else {
             return false;
         };
@@ -418,7 +418,7 @@ impl Conversation {
         changed
     }
 
-    fn admit_notices(&mut self, class: Class, transcript: &mut Vec<Entry>) -> bool {
+    fn admit_notices(&mut self, class: Class, transcript: &mut Entries) -> bool {
         let Some(desk) = &self.peers else {
             return false;
         };
@@ -460,7 +460,7 @@ impl Conversation {
     /// Releases the held messages the setting or the mode now delivers, drops those now refused
     /// and announces again those now held for another reason. Those over the guard's rate, or
     /// beyond what its queue takes, follow once there is room (chunk-cktbc012.js `x` and `B`).
-    fn judge_held(&mut self, class: Class, transcript: &mut Vec<Entry>) -> bool {
+    fn judge_held(&mut self, class: Class, transcript: &mut Entries) -> bool {
         if self.peers.as_ref().is_none_or(|desk| desk.held.is_empty()) {
             return false;
         }
@@ -582,7 +582,7 @@ impl Conversation {
 
     /// Takes the answer to the open review: `deliver` gives the Model the message, else it is
     /// dropped. A setting that decides by now comes before an approval (chunk-cktbc012.js `JZt`).
-    pub(super) fn reviewed(&mut self, id: u64, deliver: bool, transcript: &mut Vec<Entry>) {
+    pub(super) fn reviewed(&mut self, id: u64, deliver: bool, transcript: &mut Entries) {
         if deliver {
             self.judge_held(self.class(), transcript);
         }
@@ -618,7 +618,7 @@ impl Conversation {
 
     /// With nothing running, starts a Turn with the messages that wait, or else with the
     /// notices (chunk-ee1znnv6.js `DQi`: a notice comes after the messages).
-    pub(super) fn submit_peers(&mut self, now: Instant, transcript: &mut Vec<Entry>) -> bool {
+    pub(super) fn submit_peers(&mut self, now: Instant, transcript: &mut Entries) -> bool {
         if self.busy()
             || !matches!(
                 self.panel,

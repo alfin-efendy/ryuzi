@@ -3,6 +3,7 @@
 //! Ryuzi's identity (ADR 0001) and project directory (ADR 0005). Rows that depend on an Active
 //! Model are left blank until M2 and M4 (ADR 0018).
 
+mod entries;
 mod laid;
 mod results;
 mod shell_change;
@@ -38,6 +39,7 @@ use crate::application::tools::team::Part;
 use crate::domain::cross_session;
 use crate::domain::working_diff::Edited;
 use crate::domain::workspace::{SettingsError, TrustRoot};
+pub(super) use entries::Entries;
 pub(super) use laid::Laid;
 pub(super) use results::shell_preview;
 pub use shell_change::ShellChange;
@@ -1700,6 +1702,43 @@ pub(super) fn joined_errors(entry: &Entry) -> &[String] {
         Entry::FileChange { rows, .. } => results::joined_errors(rows),
         _ => &[],
     }
+}
+
+/// The parts of `entry` that a later one can join while the entry is the last: each row of a call,
+/// under which the errors of missing tools go, the rejection of a plan under the change that wrote
+/// it, and what came of a prompt. Of a change, whose own rows follow the screen, only the errors
+/// count, and of a group the call that did not run and ended it.
+fn joined_parts(entry: &Entry) -> usize {
+    match entry {
+        Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileError { rows, .. } => {
+            rows.len()
+        }
+        Entry::RejectedPlan { preceding, .. } => preceding.len() + 1,
+        Entry::Submitted { result, .. } | Entry::SlashPrompt { result, .. } => result.len(),
+        Entry::Group(members) => usize::from(grouped::closed(members)),
+        _ => joined_errors(entry).len(),
+    }
+}
+
+/// What joined `entry` after its first `joined` parts ([`joined_parts`]), as an entry of its own.
+pub(super) fn late(entry: &Entry, joined: usize) -> Option<Entry> {
+    if joined >= joined_parts(entry) {
+        return None;
+    }
+    Some(match entry {
+        Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileError { rows, .. } => {
+            Entry::Rows(rows[joined..].to_vec())
+        }
+        Entry::RejectedPlan { preceding, text } => Entry::RejectedPlan {
+            preceding: preceding[joined..].to_vec(),
+            text: text.clone(),
+        },
+        Entry::Submitted { result, .. } | Entry::SlashPrompt { result, .. } => {
+            Entry::ToolError(result[joined..].to_vec())
+        }
+        Entry::Group(members) => Entry::Group(members.last().cloned().into_iter().collect()),
+        _ => Entry::Rows(joined_errors(entry)[joined..].to_vec()),
+    })
 }
 
 /// The Session's header and visible transcript at the file export's fixed width.

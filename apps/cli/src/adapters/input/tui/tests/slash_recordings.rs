@@ -18,7 +18,6 @@ pub(super) fn launch<'a>(boot: &'a mut Boot, provider: &Arc<Recording>) -> Shell
         screen: Screen::Fullscreen(Box::new(Terminal::new(TestBackend::new(120, 40)).unwrap())),
         message: None,
         shown: None,
-        printed: 0,
     };
     shell.draw(&mut drawing).unwrap();
     shell

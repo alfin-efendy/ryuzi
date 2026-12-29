@@ -35,12 +35,7 @@ impl Conversation {
     /// ID>)`; the shell lists it under that name until its notification starts a Turn. The
     /// command's line and output join the conversation after the fork's request was taken, and
     /// go with the next request.
-    pub(in super::super) fn subtask(
-        &mut self,
-        line: String,
-        task: &str,
-        transcript: &mut Vec<Entry>,
-    ) {
+    pub(in super::super) fn subtask(&mut self, line: String, task: &str, transcript: &mut Entries) {
         let task = task.trim();
         let output = |text: &str| vec![text.to_owned()];
         if task.is_empty() {

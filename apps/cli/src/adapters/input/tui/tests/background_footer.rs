@@ -568,21 +568,21 @@ fn only_the_last_completion_row_counts_what_runs() {
 }
 
 /// The rows the classic renderer wrote, with what it can still redraw at their end.
-struct Printed {
+pub(super) struct Printed {
     drawing: Drawing,
     size: (usize, usize),
-    rows: Vec<String>,
+    pub(super) rows: Vec<String>,
 }
 
 impl Printed {
-    fn new(shell: &mut Shell) -> Self {
+    pub(super) fn new(shell: &mut Shell) -> Self {
         shell.composer.set_renderer(Renderer::Classic);
         shell.conversation.set_classic(true);
+        shell.transcript.print_to(0);
         let drawing = Drawing {
             screen: Screen::Classic(0),
             message: None,
             shown: None,
-            printed: 0,
         };
         Self {
             drawing,
@@ -592,7 +592,7 @@ impl Printed {
     }
 
     /// Draws `shell` and returns what its completion rows end with.
-    fn draw(&mut self, shell: &mut Shell) -> Vec<Option<&str>> {
+    pub(super) fn draw(&mut self, shell: &mut Shell) -> Vec<Option<&str>> {
         let (size, all) = (self.size, &mut self.rows);
         let write = |drawn: &mut usize, printed: &[String], rows: &[String]| {
             all.truncate(all.len() - *drawn);
@@ -607,7 +607,13 @@ impl Printed {
         tails(&self.rows)
     }
 
-    fn count(&self, row: &str) -> usize {
+    /// Draws `shell`, whose entries were changed in a way that no frame shows.
+    pub(super) fn redraw(&mut self, shell: &mut Shell) {
+        self.drawing.shown = None;
+        self.draw(shell);
+    }
+
+    pub(super) fn count(&self, row: &str) -> usize {
         let shown = self.rows.iter().filter(|shown| shown.contains(row));
         shown.count()
     }

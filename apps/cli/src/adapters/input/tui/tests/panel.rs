@@ -1446,11 +1446,11 @@ fn classic_compaction_keeps_the_reads_of_the_last_round() {
             vec![not_run(), after()],
         ),
     ] {
-        let mut entries = vec![
+        let mut entries = Entries::from(vec![
             Entry::prompt("First.".into(), Vec::new()),
             group(&["old"]),
             Entry::reply("One.".into()),
-        ];
+        ]);
         entries.extend(rows);
         let banner = Entry::Compacted {
             path: None,
@@ -1785,11 +1785,11 @@ fn restore_after_automatic(
     assert_eq!(std::fs::read_to_string(&new).unwrap(), "two\n", "{case}");
     let mut second = Boot::default();
     if let Some(renderer_after) = reopened {
-        let mut live = std::mem::take(&mut shell.transcript);
+        let mut live = shell.transcript.to_vec();
         drop(shell);
         shell = shell_on(&mut second, anthropic().turns(vec![text("After.")])).0;
         open_in(&mut shell, &path, renderer);
-        let mut again = shell.transcript.clone();
+        let mut again = shell.transcript.to_vec();
         if kind == Automatic::Scheduled {
             // Where the live Session says that a job runs, the reopened one shows its prompt.
             let same = |entry: &Entry| match entry {
@@ -6085,7 +6085,7 @@ fn withdrawn_prompt_branches_only_after_another_write() {
         let (mut shell, replay) = reopen_shell(&mut boot, &path, &scratch.0, vec![text("Done")]);
         assert!(replay.provider.requests().is_empty());
         assert!(shell.composer.draft().is_empty());
-        assert_eq!(shell.transcript[..original.len()], original);
+        assert_eq!(shell.transcript[..original.len()], original[..]);
         assert!(
             matches!(shell.transcript.last(), Some(Entry::Submitted { line, .. }) if line == "A")
         );

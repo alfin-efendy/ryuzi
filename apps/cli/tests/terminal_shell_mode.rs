@@ -17,8 +17,8 @@ use std::path::PathBuf;
 use common::json::Json;
 use common::mock::{text_script, MockProvider};
 use common::shell::{
-    assert_drawn_cursor, cell_styles, exit_by_ctrl_c_twice, keys, keys_apart, post, quick, row,
-    text, wait_for, wait_for_any, wait_gone, Capture, Probe, Step, PRODUCT, VERSION,
+    assert_drawn_cursor, cell_styles, exit_by_ctrl_c_twice, keys, keys_apart, post, quick, resize,
+    row, text, wait_for, wait_for_any, wait_gone, Capture, Probe, Step, PRODUCT, VERSION,
 };
 use ryuzi_engine::adapters::output::process;
 
@@ -814,6 +814,41 @@ fn esc_stops_a_command_and_gives_it_back_as_a_draft() {
         blocks[2],
         "<bash-stdout></bash-stdout><bash-stderr>  File \"&lt;string&gt;\", line 1\r\n    import time; time.sleep(20)What\r\n                               ^^^^\r\nSyntaxError: invalid syntax\r\n</bash-stderr>"
     );
+}
+
+/// The classic renderer prints a command only with its output, also one that is taller than the
+/// screen while it runs.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_classic_renderer_prints_the_output_of_a_command_taller_than_the_screen() {
+    let words = "word ".repeat(150);
+    let run = Launch::run(
+        &["SEEN_REPLY"],
+        false,
+        Some(r#"{"theme":"auto","tui":"default"}"#),
+        None,
+        |_| {
+            vec![
+                composer(),
+                resize("small", 60, 12),
+                text("bang", "!"),
+                text(
+                    "type-cmd",
+                    &format!("sleep 2; echo OUT-$((40+2)); : {words}LAST"),
+                ),
+                keys("submit", &["Enter"]),
+                wait_for("running", "Running…"),
+                wait_for("replied", "● SEEN_REPLY"),
+            ]
+        },
+    );
+    let rows = run.capture.transcript();
+    let count = |of: &str| rows.iter().filter(|row| row.contains(of)).count();
+    assert_eq!(count("! sleep 2; echo OUT-$((40+2));"), 1, "{rows:#?}");
+    assert_eq!(count("OUT-42"), 1, "{rows:#?}");
+    assert_eq!(count("Running…"), 0, "{rows:#?}");
+    assert_eq!(count("LAST"), 1, "{rows:#?}");
+    assert_eq!(count("● SEEN_REPLY"), 1, "{rows:#?}");
 }
 
 /// composer-shell-background-120x40.json: Ctrl+B moves the running command to the background,

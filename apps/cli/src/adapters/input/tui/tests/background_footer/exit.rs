@@ -191,7 +191,6 @@ fn closed_terminal_still_reports_the_read_error() {
         screen: Screen::Fullscreen(Box::new(Terminal::new(TestBackend::new(120, 40)).unwrap())),
         message: None,
         shown: None,
-        printed: 0,
     };
     let error = shell
         .read_effects(&mut terminal::scripted(""), &mut drawing, &mut false)
