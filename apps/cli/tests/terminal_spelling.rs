@@ -18,8 +18,8 @@ use std::path::Path;
 
 use common::json::Json;
 use common::shell::{
-    cell_styles, exit_by_ctrl_c_twice, keys, row, sleep, text, wait_for, Probe, Step, PRODUCT,
-    VERSION,
+    cell_styles, exit_by_ctrl_c_twice, keys, row, sleep, text, wait_for, wait_for_underlined,
+    Probe, Step, PRODUCT, VERSION,
 };
 
 const SIZE: (usize, usize) = (120, 40);
@@ -35,8 +35,26 @@ fn composer() -> Step {
     wait_for("composer", &format!("{PRODUCT} v{VERSION}"))
 }
 
-/// A step's input as the recording sent it, and the wait for the marks after it.
-fn step(recorded: &Json) -> [Step; 2] {
+/// The words marked in the recorded draft row of a step.
+fn marked(recorded: &Json) -> Vec<String> {
+    let rows = recorded_rows(recorded);
+    let at = draft_row(&rows);
+    let cells = recorded_cells(recorded, &rows, at);
+    let mut words = vec![String::new()];
+    for (c, style) in rows[at].chars().zip(&cells) {
+        if style.contains("underline") {
+            words.last_mut().unwrap().push(c);
+        } else if !words.last().unwrap().is_empty() {
+            words.push(String::new());
+        }
+    }
+    words.retain(|word| !word.is_empty());
+    words
+}
+
+/// A step's input as the recording sent it, the time for marks it must not show, and the wait for
+/// those it shows: the checker is a process of its own, which starts and answers in its own time.
+fn step(recorded: &Json) -> [Step; 3] {
     let label = recorded["step"].str();
     let input = &recorded["input"];
     let send = match input.get("text") {
@@ -46,7 +64,12 @@ fn step(recorded: &Json) -> [Step; 2] {
             keys(&format!("send-{label}"), &names)
         }
     };
-    [send, sleep(label, SETTLED_MS)]
+    let settled = sleep(&format!("settled-{label}"), SETTLED_MS);
+    [
+        send,
+        settled,
+        wait_for_underlined(label, "❯", &marked(recorded)),
+    ]
 }
 
 /// The index of the draft's first row: the last row that starts with the pointer.

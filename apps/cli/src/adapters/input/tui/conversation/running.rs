@@ -1736,16 +1736,15 @@ impl Call {
         }
     }
 
-    /// An Agent call's row: a fork's names its type
-    /// (fixtures/background/agent-shell-offer-120x40.json, fork-unset and worktree-clean). The
-    /// screen-reader mode names any type but the general one
-    /// (fixtures/terminal/screen-reader-tables-120x40.json, agent-unknown).
+    /// An Agent call's row: it names any type but the general one
+    /// (fixtures/terminal/screen-reader-tables-120x40.json, agent-unknown;
+    /// statusline-setup-120x40.json, default and other-type), a fork's too
+    /// (fixtures/background/agent-shell-offer-120x40.json, fork-unset and worktree-clean).
     fn agent_title(&self) -> String {
         let description = web_permission_text(self.description.as_deref().unwrap_or(""), false);
-        let named = self.agent_kind.as_deref().filter(|_| self.flat);
         let kind = match self.forks {
             true => "fork",
-            false => named.unwrap_or("Agent"),
+            false => self.agent_kind.as_deref().unwrap_or("Agent"),
         };
         format!("{kind}({description})")
     }

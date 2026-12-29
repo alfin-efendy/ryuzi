@@ -135,6 +135,7 @@ impl Conversation {
             Err(TryRecvError::Disconnected) => bash::UserCommand::Failed("Shell ended".into()),
         };
         let shell = self.user_shell.take().expect("a running shell");
+        self.end_leave();
         let input = bash::shell_input(&shell.command);
         let caveat = || Content::Text(bash::LOCAL_CAVEAT.into());
         let mut set = |rows: Vec<String>| {
@@ -271,6 +272,7 @@ impl Conversation {
             self.fallback.as_ref(),
             None,
             (message, mode, false),
+            (&self.judgement, Vec::new()),
             Vec::new(),
             hooks,
             now,

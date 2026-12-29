@@ -210,6 +210,10 @@ fn replay(recording: &Value, case: &Value, moves: bool) {
             && !shell.conversation.busy()
             && record.provider.requests().len() == all
     });
+    let titled = "● reviewer(Review it)";
+    assert!(case["steps"].to_string().contains(titled), "{name}");
+    let rows = shell.screen();
+    assert!(rows.iter().any(|row| row == titled), "{name}: {rows:#?}");
 
     let wrote = |id: &str, outcome: &str| {
         let path = path(case, &format!("{id}.txt"));

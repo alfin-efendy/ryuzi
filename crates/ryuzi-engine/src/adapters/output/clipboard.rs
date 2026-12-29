@@ -126,10 +126,18 @@ fn pasted(bytes: Vec<u8>) -> Option<Vec<u8>> {
     }
 }
 
+/// How long the command that reads the text may take. The test build gives the stand-in that
+/// `CLIPBOARD_STAND_IN` sets up a minute: a busy machine can take longer than the limit to start it.
+fn text_limit() -> std::time::Duration {
+    #[cfg(feature = "testing")]
+    if std::env::var_os("CLIPBOARD_STAND_IN").is_some() {
+        return std::time::Duration::from_secs(60);
+    }
+    std::time::Duration::from_secs(2)
+}
+
 fn read_text(system: System) -> Option<String> {
-    text_from(system, |program, args| {
-        run(program, args, std::time::Duration::from_secs(2))
-    })
+    text_from(system, |program, args| run(program, args, text_limit()))
 }
 
 /// The systems whose clipboard text a right click pastes (chunk-2qqmv79k.js `E`).

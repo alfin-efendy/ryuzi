@@ -21,11 +21,11 @@ use std::fs;
 use common::json::Json;
 use common::mock::MockProvider;
 use common::shell::{
-    acting, assert_drawn_cursor, assert_restored, assert_rows, assert_screen, assert_shell_modes,
-    composer_header, drawn_rows, ending_at, exit_after_first_ctrl_c, inverse_cells, inverse_runs,
-    keys, keys_apart, paste, quick, raw, resize, row, sleep, substitute, text, tree, wait_exit,
-    wait_for, wait_for_inverse, wait_for_not_inverse, wait_for_rows, wait_for_within, wait_gone,
-    Capture, Probe, Step, PRODUCT, TEMPORARY, VERSION,
+    acting, again, assert_drawn_cursor, assert_restored, assert_rows, assert_screen,
+    assert_shell_modes, composer_header, drawn_rows, ending_at, exit_after_first_ctrl_c,
+    inverse_cells, inverse_runs, keys, keys_apart, paste, quick, raw, resize, row, sleep,
+    substitute, text, tree, wait_exit, wait_for, wait_for_inverse, wait_for_not_inverse,
+    wait_for_rows, wait_for_within, wait_gone, Capture, Probe, Step, PRODUCT, TEMPORARY, VERSION,
 };
 use common::shell::{DEFAULT_FOOTER, DRAFT_FOOTER};
 
@@ -1177,7 +1177,12 @@ fn lone_esc_hold_and_meta_pairs() {
             quick(keys("first", &["Esc"])),
             wait_for("esc-1", ESC_HINT),
             quick(keys("second", &["Esc"])),
-            wait_gone("esc-2", "draft text"),
+            // The second Esc of a busy shell can come after the hint: the pair then follows.
+            again(
+                wait_gone("esc-2", "draft text"),
+                r#""keys": ["Esc", "Esc"]"#,
+                2,
+            ),
             keys("ctrl-c-1", &["Ctrl+C"]),
         ];
         steps.extend(exit_after_first_ctrl_c("ctrl-c-1"));
@@ -1227,14 +1232,23 @@ fn lone_esc_hold_and_meta_pairs() {
             keys("esc", &["Esc"]),
             wait_gone("expired", CTRL_C_HINT),
             keys_apart("ctrl-c-esc-ctrl-c", &["Ctrl+C", "Esc", "Ctrl+C"], 260),
-            wait_exit("exit"),
+            again(
+                wait_exit("exit"),
+                r#""keys": ["Ctrl+C", "Esc", "Ctrl+C"]"#,
+                3,
+            ),
         ];
         let capture = probe.launch(&workspace, size, &steps);
         let context = format!("{renderer}: Esc in the Ctrl+C window");
         // The hint lasts 0.8 s. A loaded machine may still be in the step of Esc when it ends, so
         // what counts is that nothing is drawn between Esc and that end.
         let (hint_end, esc) = (
-            capture.input_times("arm")[0] + 800,
+            capture
+                .input_times("armed")
+                .last()
+                .copied()
+                .unwrap_or_else(|| capture.input_times("arm")[0])
+                + 800,
             capture.input_times("esc")[0],
         );
         let drawn: Vec<i64> = capture

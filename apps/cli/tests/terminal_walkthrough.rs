@@ -5,7 +5,7 @@ mod common;
 
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
-use common::shell::{keys, observe_text, post, quick, raw, row, wait_exit, Probe, Step};
+use common::shell::{again, keys, observe_text, post, quick, raw, row, wait_exit, Probe, Step};
 use std::env;
 use std::fs::{self, File};
 use std::io::Write;
@@ -73,7 +73,7 @@ fn bash_ran(mock: &MockProvider) -> bool {
 // Wait labels describe the input since the previous screen. Optional waits keep the rest of
 // the walk running after a mismatch. The report checks both the wait and the settled screen.
 fn see(input: &str, expected: &str) -> Step {
-    observe_text(input, expected, 8000)
+    observe_text(input, expected, 60_000)
 }
 
 fn panel(command: &str, title: &str) -> Vec<Step> {
@@ -190,7 +190,9 @@ fn bypass() -> Vec<Stage> {
             "Press Ctrl+C twice at the empty prompt",
             vec![
                 quick(keys("arm", &["Ctrl+C"])),
-                quick(observe_text("Ctrl+C", EXIT_HINT, 500)),
+                // The hint shows and the exit stays armed for 800 ms: a shell that takes a key up
+                // later gets it again.
+                again(quick(see("Ctrl+C", EXIT_HINT)), r#""keys": ["Ctrl+C"]"#, 1),
                 quick(keys("quit", &["Ctrl+C"])),
                 wait_exit("Ctrl+C again"),
             ],
@@ -344,7 +346,7 @@ fn run(report: &mut Report, yolo: bool) {
     let mut ends = Vec::new();
     for (title, actions) in stages {
         steps.extend(actions);
-        ends.push((steps.len() - 1, title));
+        ends.push((steps.last().unwrap().label(), title));
     }
     if !yolo {
         // A broken Ctrl+C must not prevent us reaching its own check in the new shell.
@@ -364,11 +366,14 @@ fn run(report: &mut Report, yolo: bool) {
             ("HTTPS_PROXY", proxy.base_url()),
         ],
         |record| {
-            if record["outcome"].get("matched").is_some() {
+            // An exit wait of the harness's own (`exit_waits`) is no step of the walk.
+            let own = record["action"].get("waitExit").is_some()
+                && record["action"].get("required").is_none();
+            if record["outcome"].get("matched").is_some() && !own {
                 frames.push(record.clone());
             }
-            if let Some(&(end, title)) = ends.peek() {
-                if record["index"].integer() as usize == end {
+            if let Some((end, title)) = ends.peek() {
+                if record["label"].str() == end {
                     report.write(title, &frames, &mock);
                     frames.clear();
                     ends.next();

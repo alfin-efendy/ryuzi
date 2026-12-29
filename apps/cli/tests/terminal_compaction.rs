@@ -2340,17 +2340,17 @@ fn automatic_compaction_shell_case(case: &serde_json::Value) {
         wait_for("two", "Reply two."),
         common::shell::paste("third", &prompt),
         keys("send3", &["Enter"]),
-        common::shell::observe_text(
+        // The last reply: the exit is pressed once no Turn runs, whose Ctrl+C only stops it.
+        wait_for(
             "last",
             if compacted {
                 "Reply four."
             } else {
                 "SUMMARY_MARKER"
             },
-            5000,
         ),
     ];
-    steps.extend(exit_by_ctrl_c_twice());
+    steps.extend(common::shell::exit_when_idle());
     assert_eq!(
         probe.launch_with(&[], &ws, SIZE, &steps, &env).exit_code(),
         0

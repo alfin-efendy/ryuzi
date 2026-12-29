@@ -82,9 +82,11 @@ fn hard_line(line: &str, width: usize) -> Vec<String> {
         }
     }
     words.push(&line[start..]);
+    let last_row = |rows: &[String]| rows.last().map_or(0, |row| cells(row));
+    // The cells the last row takes.
+    let mut used = 0;
     for (index, word) in words.into_iter().enumerate() {
         let length = cells(word);
-        let mut used = rows.last().map_or(0, |row| cells(row));
         if index > 0 {
             if used >= width {
                 rows.push(String::new());
@@ -100,12 +102,19 @@ fn hard_line(line: &str, width: usize) -> Vec<String> {
                 rows.push(String::new());
             }
             break_word(&mut rows, word, width);
+            used = last_row(&rows);
             continue;
         }
         if used > 0 && length > 0 && used + length > width {
             rows.push(String::new());
+            used = 0;
         }
         push(&mut rows, word);
+        used += length;
+        // A skin tone modifier joins the space before it.
+        if word.starts_with(|c| ('\u{1f3fb}'..='\u{1f3ff}').contains(&c)) {
+            used = last_row(&rows);
+        }
     }
     rows
 }
@@ -187,8 +196,16 @@ pub fn left_out(text: &str, rows: &[String]) -> Vec<usize> {
         .collect()
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The bytes [`cells`] measured.
+    static MEASURED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The cells `text` takes, grapheme by grapheme.
 pub fn cells(text: &str) -> usize {
+    #[cfg(test)]
+    MEASURED.set(MEASURED.get() + text.len());
     text.graphemes(true).map(grapheme_cells).sum()
 }
 
@@ -233,6 +250,17 @@ mod tests {
     const SAFETY: &str = "Quick safety check: Is this a project you created or one you trust? \
         (Like your own code, a well-known open source project, or work from your team). If not, \
         take a moment to review what's in this folder first.";
+
+    /// A pasted prompt can be one line of hundreds of kilobytes.
+    #[test]
+    fn a_row_is_not_measured_again_for_each_word() {
+        let line = "a ".repeat(5000);
+        let measured = MEASURED.get();
+        let rows = hard(&line, 117);
+        assert_eq!(rows.len(), 86);
+        let measured = MEASURED.get() - measured;
+        assert!(measured <= 2 * line.len(), "{measured} bytes");
+    }
 
     #[test]
     fn a_space_breaks_before_a_skin_tone_but_not_before_a_spacing_mark() {

@@ -580,6 +580,7 @@ impl Conversation {
             self.fallback.as_ref(),
             None,
             (pending, mode, false),
+            (&self.judgement, Vec::new()),
             Vec::new(),
             hooks,
             now,
