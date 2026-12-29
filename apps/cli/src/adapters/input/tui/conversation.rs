@@ -53,7 +53,7 @@ use super::draft::Draft;
 use super::effort_panel;
 use super::grouped::{self, Folded};
 use super::hooks_panel;
-use super::keys::{Key, ONE_GO};
+use super::keys::Key;
 use super::mcp_panel;
 use super::option_clicks::{Clicked, Options, SETTLE};
 use super::permissions::{AddDir, Host, Permissions, View};
@@ -2967,7 +2967,7 @@ impl Conversation {
     /// A frame showed the open prompt long enough ago for an answer.
     #[cfg(test)]
     pub fn drawn(&mut self) {
-        self.drawn_at(1, Instant::now() - ONE_GO);
+        self.drawn_at(1, Instant::now() - super::keys::ONE_GO);
     }
 
     /// Record the publication that transferred input to this prompt at `now`.
