@@ -265,7 +265,7 @@ impl Conversation {
 
     /// Runs `action`, bound to a key, in the open /powerup panel when the panel runs it: closing
     /// the list leaves the notice its Esc leaves. False when no panel runs it.
-    pub fn powerup_action(&mut self, action: &str, transcript: &mut Vec<Entry>) -> bool {
+    pub fn powerup_action(&mut self, action: &str, transcript: &mut Entries) -> bool {
         let Some(Panel::Powerup(panel)) = &mut self.panel else {
             return false;
         };
@@ -375,7 +375,7 @@ impl Conversation {
     /// Takes `key` in the /workflows panel, and does what it asks on a run
     /// (fixtures/background/workflow-panel-actions-120x40.json) or on one of its agents
     /// (workflow-panel-agents-120x40.json).
-    pub(super) fn workflows_key(&mut self, key: Key, transcript: &mut Vec<Entry>) {
+    pub(super) fn workflows_key(&mut self, key: Key, transcript: &mut Entries) {
         let runs = self.workflows.seen();
         let Some(Panel::Workflows(panel)) = &mut self.panel else {
             return;
@@ -421,7 +421,7 @@ impl Conversation {
 
     /// Closes the /workflows panel, which leaves `said`: under its command, in a row of its own
     /// where a run's row opened it, or as a notice ([`Opened`]). The Model is not told of that row.
-    fn close_workflows(&mut self, said: Option<String>, transcript: &mut Vec<Entry>) {
+    fn close_workflows(&mut self, said: Option<String>, transcript: &mut Entries) {
         match (self.leave_workflows(), said) {
             (Opened::Typed, Some(said)) => {
                 self.context_notice("/workflows".into(), said, transcript);
@@ -445,7 +445,7 @@ impl Conversation {
     /// Resumes the paused run `id`: the panel closes, and a Turn asks the Model for the call that
     /// does. While a Turn runs that one waits for its end. The panel of /workflows typed with no
     /// Turn running shows the call; from any other, and during a Turn, only a notice says so.
-    fn resume_workflow(&mut self, id: &str, transcript: &mut Vec<Entry>) {
+    fn resume_workflow(&mut self, id: &str, transcript: &mut Entries) {
         let Some(resume) = self.workflows.resume(id) else {
             return;
         };
@@ -466,7 +466,7 @@ impl Conversation {
 
     /// Asks the Model to resume the runs the person resumed, once no Turn runs and no panel is
     /// open. Whether there were any.
-    pub(super) fn send_resumes(&mut self, now: Instant, transcript: &mut Vec<Entry>) -> bool {
+    pub(super) fn send_resumes(&mut self, now: Instant, transcript: &mut Entries) -> bool {
         if self.workflows.resuming.is_empty() || self.busy() || self.panel.is_some() {
             return false;
         }
@@ -478,7 +478,7 @@ impl Conversation {
     }
 
     /// Saves a run's script as a workflow of its own. The form stays open where that failed.
-    fn save_workflow(&mut self, saving: &Saving, transcript: &mut Vec<Entry>) {
+    fn save_workflow(&mut self, saving: &Saving, transcript: &mut Entries) {
         let root = self.places.as_ref().and_then(Places::root);
         match workflows::save(root.unwrap_or_else(|| ".".as_ref()), saving) {
             Ok(path) => {
@@ -741,7 +741,7 @@ impl Conversation {
 
     /// /add-dir with `path`, typed as `line`: the path form or the trust question, or the row
     /// that says why the folder cannot be added.
-    pub fn add_directory(&mut self, path: &str, line: String, transcript: &mut Vec<Entry>) {
+    pub fn add_directory(&mut self, path: &str, line: String, transcript: &mut Entries) {
         match AddDir::start(path, self.host()) {
             Ok(dialog) => self.panel = Some(Panel::AddDir { dialog, line }),
             Err(refusal) => transcript.push(Entry::Submitted {

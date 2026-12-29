@@ -27,7 +27,7 @@ const COMMAND: &str = "<command-name>/list-agents</command-name>\n            \
 impl Conversation {
     /// Runs /list-agents, typed as `line`: prints the listing under the line, records it, and
     /// keeps the command for the next request.
-    pub(in super::super) fn list_agents(&mut self, line: String, transcript: &mut Vec<Entry>) {
+    pub(in super::super) fn list_agents(&mut self, line: String, transcript: &mut Entries) {
         let text = match &self.actions {
             Some((shared, _)) => shared
                 .lock()

@@ -82,7 +82,7 @@ type Asked<'a> = (&'a ToolUse, Option<usize>);
 
 struct Replay<'a> {
     source: Source<'a>,
-    entries: Vec<Entry>,
+    entries: Entries,
     calls: Calls,
     asked: HashMap<&'a str, Asked<'a>>,
     /// The Session's plan, which it wrote.
@@ -107,7 +107,7 @@ struct Replay<'a> {
 /// resume-picker-and-continue-120x40.json). What the Session owed and wrote later, such as 'No
 /// response requested.', is not shown. With it come the calls that still run, for an agent at
 /// work. The prompts a restore can go back to are added to `points`.
-pub(super) fn transcript(source: Source<'_>, points: &mut Vec<Point>) -> (Vec<Entry>, Calls) {
+pub(super) fn transcript(source: Source<'_>, points: &mut Vec<Point>) -> (Entries, Calls) {
     let before = match source.of {
         Of::Agent {
             changes: Changes::ByInput { after },
@@ -117,7 +117,7 @@ pub(super) fn transcript(source: Source<'_>, points: &mut Vec<Point>) -> (Vec<En
     };
     let mut replay = Replay {
         source,
-        entries: before.cloned().into_iter().collect(),
+        entries: before.cloned().into_iter().collect::<Vec<_>>().into(),
         calls: Calls::default(),
         asked: HashMap::new(),
         plan: None,
@@ -151,7 +151,7 @@ pub(in super::super) fn previewed(records: &[Record], results: &KeptResults) -> 
             classic: false,
         },
     };
-    transcript(source, &mut Vec::new()).0
+    transcript(source, &mut Vec::new()).0.into()
 }
 
 /// The record of the last compaction in `records`, by command or automatic.
@@ -455,7 +455,8 @@ impl<'a> Replay<'a> {
                 self.entries.extend(teammates::received(prompt));
             } else {
                 self.calls.collapse_call(&mut self.entries);
-                subagent_view::interrupted(&mut self.entries);
+                self.entries
+                    .extend(subagent_view::interrupted(&self.entries));
             }
             return;
         }

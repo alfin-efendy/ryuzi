@@ -1,0 +1,1052 @@
+{
+ "case": "classic-launches-120x40",
+ "family": "F12",
+ "status": "characterized",
+ "evidenceId": "0d8f6c1e-5a43-4c0b-9f0e-3b7a2d61c94f",
+ "platform": "Windows",
+ "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+ "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "argv": [
+  "--model",
+  "claude-opus-5-5"
+ ],
+ "conditions": [
+  "One interactive launch per case, one run each, with a fresh home, profile and trusted workspace, a dummy key and a loopback mock Provider that keeps a queue for the main conversation and one for each sub-agent. No sign-in; only 127.0.0.1 was reached. User settings {\"theme\":\"auto\",\"disableAutoMode\":\"disable\"}, with \"tui\":\"default\" in the cases named classic; the cases named full run in the fullscreen renderer. The run was on the host, not in a command sandbox.",
+  "'Run it.' makes the Model launch two background sub-agents, Alpha task and Beta task, whose replies are held 120 s, then say BOTH-LAUNCHED. two: in two replies, one launch each. held: the same with the second reply and the last one held 4 s; a clock that counts keeps output from being quiet, so its steps too show the screen after the last reply. text: the second reply starts with the text SECOND-NEXT. one: both launches in one reply, the last reply held 4 s. Then 'Say after.' is answered with AFTER-DONE, and Ctrl+O opens (detailed) and closes (back) the detailed transcript.",
+  "classic-plan starts with --permission-mode plan: the Model writes the plan and calls ExitPlanMode, Escape rejects it, and 'Say after.' starts another Turn. classic-color: 'Run one.' is answered with FIRST-DONE, 'Run two.' is not answered, '/color red' is submitted while it waits, Escape follows, then Enter.",
+  "A step holds the screen once output was quiet. Rows 0 to 5 (the header) are left out; sameRows: nothing changed since the step before. The steps that wait and those that end the run are left out."
+ ],
+ "summary": "Launches of two replies stay two rows, each with its own '⎿ Backgrounded agent', in the classic and in the fullscreen renderer, after the Turn and in the detailed transcript; launches of one reply are one row that names both. What the Model says after them is drawn in every case. The rejection of a plan stands directly under the rows of the plan's change, which are drawn once. Escape before a reply takes the prompt's row off the screen and puts its text back in the composer.",
+ "normalizations": [
+  "{rule120} stands for a full rule of 120 '─'."
+ ],
+ "cases": [
+  {
+   "name": "classic-two",
+   "steps": [
+    {
+     "after": "launched",
+     "atMs": 8155,
+     "rows": {
+      "7": "● Agent(Alpha task)",
+      "8": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "10": "● Agent(Beta task)",
+      "11": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "13": "● BOTH-LAUNCHED",
+      "15": "✻ Waiting for 2 background agents to finish",
+      "17": "{rule120}",
+      "18": "❯",
+      "19": "{rule120}",
+      "20": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage                                   ◐ medium · /effort",
+      "22": "  ● main",
+      "23": "  ◯ general-purpose  Alpha task                                                                                     4s",
+      "24": "  ◯ general-purpose  Beta task                                                                                      3s"
+     }
+    },
+    {
+     "after": "after",
+     "atMs": 13152,
+     "rows": {
+      "7": "● Agent(Alpha task)",
+      "8": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "10": "● Agent(Beta task)",
+      "11": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "13": "● BOTH-LAUNCHED",
+      "15": "✻ Waiting for 2 background agents to finish",
+      "17": "❯ Say after.",
+      "19": "● AFTER-DONE",
+      "21": "✻ Waiting for 2 background agents to finish",
+      "23": "{rule120}",
+      "24": "❯",
+      "25": "{rule120}",
+      "26": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+      "28": "  ● main",
+      "29": "  ◯ general-purpose  Alpha task                                                                                     9s",
+      "30": "  ◯ general-purpose  Beta task                                                                                      8s"
+     }
+    },
+    {
+     "after": "key-detailed",
+     "atMs": 13736,
+     "keys": [
+      "Ctrl+O"
+     ],
+     "rows": {
+      "7": "● Agent(Alpha task)",
+      "8": "  ⎿  Backgrounded agent",
+      "9": "  ⎿  Prompt:",
+      "10": "       AGENT_ALPHA: work.",
+      "12": "● Agent(Beta task)",
+      "13": "  ⎿  Backgrounded agent",
+      "14": "  ⎿  Prompt:",
+      "15": "       AGENT_BETA: work.",
+      "17": "                                                                                               10:47 PM claude-opus-5-5",
+      "18": "● BOTH-LAUNCHED",
+      "20": "✻ Waiting for 2 background agents to finish",
+      "22": "❯ Say after.",
+      "24": "                                                                                               10:47 PM claude-opus-5-5",
+      "25": "● AFTER-DONE",
+      "27": "✻ Waiting for 2 background agents to finish",
+      "29": "{rule120}",
+      "30": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
+     }
+    },
+    {
+     "after": "detailed",
+     "atMs": 15681,
+     "sameRows": true
+    },
+    {
+     "after": "key-back",
+     "atMs": 16155,
+     "keys": [
+      "Ctrl+O"
+     ],
+     "rows": {
+      "7": "● Agent(Alpha task)",
+      "8": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "10": "● Agent(Beta task)",
+      "11": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "13": "● BOTH-LAUNCHED",
+      "15": "✻ Waiting for 2 background agents to finish",
+      "17": "❯ Say after.",
+      "19": "● AFTER-DONE",
+      "21": "✻ Waiting for 2 background agents to finish",
+      "23": "{rule120}",
+      "24": "❯",
+      "25": "{rule120}",
+      "26": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+      "28": "  ● main",
+      "29": "  ◯ general-purpose  Alpha task                                                                                    12s",
+      "30": "  ◯ general-purpose  Beta task                                                                                     11s"
+     }
+    },
+    {
+     "after": "back",
+     "atMs": 18106,
+     "rows": {
+      "7": "● Agent(Alpha task)",
+      "8": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "10": "● Agent(Beta task)",
+      "11": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "13": "● BOTH-LAUNCHED",
+      "15": "✻ Waiting for 2 background agents to finish",
+      "17": "❯ Say after.",
+      "19": "● AFTER-DONE",
+      "21": "✻ Waiting for 2 background agents to finish",
+      "23": "{rule120}",
+      "24": "❯",
+      "25": "{rule120}",
+      "26": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+      "28": "  ● main",
+      "29": "  ◯ general-purpose  Alpha task                                                                                    14s",
+      "30": "  ◯ general-purpose  Beta task                                                                                     13s"
+     }
+    }
+   ]
+  },
+  {
+   "name": "classic-held",
+   "steps": [
+    {
+     "after": "first",
+     "atMs": 13511,
+     "rows": {
+      "7": "● Agent(Alpha task)",
+      "8": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "10": "● Agent(Beta task)",
+      "11": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "13": "● BOTH-LAUNCHED",
+      "15": "✻ Waiting for 2 background agents to finish",
+      "17": "{rule120}",
+      "18": "❯",
+      "19": "{rule120}",
+      "20": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+      "22": "  ● main",
+      "23": "  ◯ general-purpose  Alpha task                                                                                     9s",
+      "24": "  ◯ general-purpose  Beta task                                                                                      5s"
+     }
+    },
+    {
+     "after": "second",
+     "atMs": 15960,
+     "rows": {
+      "7": "● Agent(Alpha task)",
+      "8": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "10": "● Agent(Beta task)",
+      "11": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "13": "● BOTH-LAUNCHED",
+      "15": "✻ Waiting for 2 background agents to finish",
+      "17": "{rule120}",
+      "18": "❯",
+      "19": "{rule120}",
+      "20": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+      "22": "  ● main",
+      "23": "  ◯ general-purpose  Alpha task                                                                                    12s",
+      "24": "  ◯ general-purpose  Beta task                                                                                      8s"
+     }
+    },
+    {
+     "after": "launched",
+     "atMs": 19318,
+     "rows": {
+      "7": "● Agent(Alpha task)",
+      "8": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "10": "● Agent(Beta task)",
+      "11": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "13": "● BOTH-LAUNCHED",
+      "15": "✻ Waiting for 2 background agents to finish",
+      "17": "{rule120}",
+      "18": "❯",
+      "19": "{rule120}",
+      "20": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+      "22": "  ● main",
+      "23": "  ◯ general-purpose  Alpha task                                                                                    15s",
+      "24": "  ◯ general-purpose  Beta task                                                                                     11s"
+     }
+    },
+    {
+     "after": "after",
+     "atMs": 24089,
+     "rows": {
+      "7": "● Agent(Alpha task)",
+      "8": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "10": "● Agent(Beta task)",
+      "11": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "13": "● BOTH-LAUNCHED",
+      "15": "✻ Waiting for 2 background agents to finish",
+      "17": "❯ Say after.",
+      "19": "● AFTER-DONE",
+      "21": "✻ Waiting for 2 background agents to finish",
+      "23": "{rule120}",
+      "24": "❯",
+      "25": "{rule120}",
+      "26": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+      "28": "  ● main",
+      "29": "  ◯ general-purpose  Alpha task                                                                                    20s",
+      "30": "  ◯ general-purpose  Beta task                                                                                     16s"
+     }
+    },
+    {
+     "after": "key-detailed",
+     "atMs": 24559,
+     "keys": [
+      "Ctrl+O"
+     ],
+     "rows": {
+      "7": "● Agent(Alpha task)",
+      "8": "  ⎿  Backgrounded agent",
+      "9": "  ⎿  Prompt:",
+      "10": "       AGENT_ALPHA: work.",
+      "12": "● Agent(Beta task)",
+      "13": "  ⎿  Backgrounded agent",
+      "14": "  ⎿  Prompt:",
+      "15": "       AGENT_BETA: work.",
+      "17": "                                                                                               10:48 PM claude-opus-5-5",
+      "18": "● BOTH-LAUNCHED",
+      "20": "✻ Waiting for 2 background agents to finish",
+      "22": "❯ Say after.",
+      "24": "                                                                                               10:48 PM claude-opus-5-5",
+      "25": "● AFTER-DONE",
+      "27": "✻ Waiting for 2 background agents to finish",
+      "29": "{rule120}",
+      "30": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
+     }
+    },
+    {
+     "after": "detailed",
+     "atMs": 26471,
+     "sameRows": true
+    },
+    {
+     "after": "key-back",
+     "atMs": 26976,
+     "keys": [
+      "Ctrl+O"
+     ],
+     "rows": {
+      "7": "● Agent(Alpha task)",
+      "8": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "10": "● Agent(Beta task)",
+      "11": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "13": "● BOTH-LAUNCHED",
+      "15": "✻ Waiting for 2 background agents to finish",
+      "17": "❯ Say after.",
+      "19": "● AFTER-DONE",
+      "21": "✻ Waiting for 2 background agents to finish",
+      "23": "{rule120}",
+      "24": "❯",
+      "25": "{rule120}",
+      "26": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+      "28": "  ● main",
+      "29": "  ◯ general-purpose  Alpha task                                                                                    23s",
+      "30": "  ◯ general-purpose  Beta task                                                                                     18s"
+     }
+    },
+    {
+     "after": "back",
+     "atMs": 28912,
+     "rows": {
+      "7": "● Agent(Alpha task)",
+      "8": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "10": "● Agent(Beta task)",
+      "11": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "13": "● BOTH-LAUNCHED",
+      "15": "✻ Waiting for 2 background agents to finish",
+      "17": "❯ Say after.",
+      "19": "● AFTER-DONE",
+      "21": "✻ Waiting for 2 background agents to finish",
+      "23": "{rule120}",
+      "24": "❯",
+      "25": "{rule120}",
+      "26": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+      "28": "  ● main",
+      "29": "  ◯ general-purpose  Alpha task                                                                                    25s",
+      "30": "  ◯ general-purpose  Beta task                                                                                     20s"
+     }
+    }
+   ]
+  },
+  {
+   "name": "classic-one",
+   "steps": [
+    {
+     "after": "first",
+     "atMs": 9938,
+     "rows": {
+      "7": "● 2 background agents launched (↓ to manage)",
+      "8": "   ├ Alpha task",
+      "9": "   └ Beta task",
+      "11": "● BOTH-LAUNCHED",
+      "13": "✻ Waiting for 2 background agents to finish",
+      "15": "{rule120}",
+      "16": "❯",
+      "17": "{rule120}",
+      "18": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage                                   ◐ medium · /effort",
+      "20": "  ● main",
+      "21": "  ◯ general-purpose  Alpha task                                                                                     6s",
+      "22": "  ◯ general-purpose  Beta task                                                                                      6s"
+     }
+    },
+    {
+     "after": "launched",
+     "atMs": 13937,
+     "rows": {
+      "7": "● 2 background agents launched (↓ to manage)",
+      "8": "   ├ Alpha task",
+      "9": "   └ Beta task",
+      "11": "● BOTH-LAUNCHED",
+      "13": "✻ Waiting for 2 background agents to finish",
+      "15": "{rule120}",
+      "16": "❯",
+      "17": "{rule120}",
+      "18": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+      "20": "  ● main",
+      "21": "  ◯ general-purpose  Alpha task                                                                                    10s",
+      "22": "  ◯ general-purpose  Beta task                                                                                     10s"
+     }
+    },
+    {
+     "after": "after",
+     "atMs": 17350,
+     "rows": {
+      "7": "● 2 background agents launched (↓ to manage)",
+      "8": "   ├ Alpha task",
+      "9": "   └ Beta task",
+      "11": "● BOTH-LAUNCHED",
+      "13": "✻ Waiting for 2 background agents to finish",
+      "15": "❯ Say after.",
+      "17": "● AFTER-DONE",
+      "19": "✻ Waiting for 2 background agents to finish",
+      "21": "{rule120}",
+      "22": "❯",
+      "23": "{rule120}",
+      "24": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+      "26": "  ● main",
+      "27": "  ◯ general-purpose  Alpha task                                                                                    13s",
+      "28": "  ◯ general-purpose  Beta task                                                                                     13s"
+     }
+    },
+    {
+     "after": "key-detailed",
+     "atMs": 17824,
+     "keys": [
+      "Ctrl+O"
+     ],
+     "rows": {
+      "7": "● Agent(Alpha task)",
+      "8": "  ⎿  Backgrounded agent",
+      "9": "  ⎿  Prompt:",
+      "10": "       AGENT_ALPHA: work.",
+      "12": "● Agent(Beta task)",
+      "13": "  ⎿  Backgrounded agent",
+      "14": "  ⎿  Prompt:",
+      "15": "       AGENT_BETA: work.",
+      "17": "                                                                                               10:48 PM claude-opus-5-5",
+      "18": "● BOTH-LAUNCHED",
+      "20": "✻ Waiting for 2 background agents to finish",
+      "22": "❯ Say after.",
+      "24": "                                                                                               10:48 PM claude-opus-5-5",
+      "25": "● AFTER-DONE",
+      "27": "✻ Waiting for 2 background agents to finish",
+      "29": "{rule120}",
+      "30": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
+     }
+    },
+    {
+     "after": "detailed",
+     "atMs": 19739,
+     "sameRows": true
+    },
+    {
+     "after": "key-back",
+     "atMs": 20224,
+     "keys": [
+      "Ctrl+O"
+     ],
+     "rows": {
+      "7": "● 2 background agents launched (↓ to manage)",
+      "8": "   ├ Alpha task",
+      "9": "   └ Beta task",
+      "11": "● BOTH-LAUNCHED",
+      "13": "✻ Waiting for 2 background agents to finish",
+      "15": "❯ Say after.",
+      "17": "● AFTER-DONE",
+      "19": "✻ Waiting for 2 background agents to finish",
+      "21": "{rule120}",
+      "22": "❯",
+      "23": "{rule120}",
+      "24": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+      "26": "  ● main",
+      "27": "  ◯ general-purpose  Alpha task                                                                                    16s",
+      "28": "  ◯ general-purpose  Beta task                                                                                     16s"
+     }
+    },
+    {
+     "after": "back",
+     "atMs": 22164,
+     "rows": {
+      "7": "● 2 background agents launched (↓ to manage)",
+      "8": "   ├ Alpha task",
+      "9": "   └ Beta task",
+      "11": "● BOTH-LAUNCHED",
+      "13": "✻ Waiting for 2 background agents to finish",
+      "15": "❯ Say after.",
+      "17": "● AFTER-DONE",
+      "19": "✻ Waiting for 2 background agents to finish",
+      "21": "{rule120}",
+      "22": "❯",
+      "23": "{rule120}",
+      "24": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+      "26": "  ● main",
+      "27": "  ◯ general-purpose  Alpha task                                                                                    18s",
+      "28": "  ◯ general-purpose  Beta task                                                                                     18s"
+     }
+    }
+   ]
+  },
+  {
+   "name": "classic-text",
+   "steps": [
+    {
+     "after": "launched",
+     "atMs": 7917,
+     "rows": {
+      "7": "● Agent(Alpha task)",
+      "8": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "10": "● SECOND-NEXT",
+      "12": "● Agent(Beta task)",
+      "13": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "15": "● BOTH-LAUNCHED",
+      "17": "✻ Waiting for 2 background agents to finish",
+      "19": "{rule120}",
+      "20": "❯",
+      "21": "{rule120}",
+      "22": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage                                   ◐ medium · /effort",
+      "24": "  ● main",
+      "25": "  ◯ general-purpose  Alpha task                                                                                     4s",
+      "26": "  ◯ general-purpose  Beta task                                                                                      3s"
+     }
+    },
+    {
+     "after": "after",
+     "atMs": 12914,
+     "rows": {
+      "7": "● Agent(Alpha task)",
+      "8": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "10": "● SECOND-NEXT",
+      "12": "● Agent(Beta task)",
+      "13": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "15": "● BOTH-LAUNCHED",
+      "17": "✻ Waiting for 2 background agents to finish",
+      "19": "❯ Say after.",
+      "21": "● AFTER-DONE",
+      "23": "✻ Waiting for 2 background agents to finish",
+      "25": "{rule120}",
+      "26": "❯",
+      "27": "{rule120}",
+      "28": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+      "30": "  ● main",
+      "31": "  ◯ general-purpose  Alpha task                                                                                     9s",
+      "32": "  ◯ general-purpose  Beta task                                                                                      8s"
+     }
+    },
+    {
+     "after": "key-detailed",
+     "atMs": 13513,
+     "keys": [
+      "Ctrl+O"
+     ],
+     "rows": {
+      "7": "● Agent(Alpha task)",
+      "8": "  ⎿  Backgrounded agent",
+      "9": "  ⎿  Prompt:",
+      "10": "       AGENT_ALPHA: work.",
+      "12": "                                                                                               10:49 PM claude-opus-5-5",
+      "13": "● SECOND-NEXT",
+      "15": "● Agent(Beta task)",
+      "16": "  ⎿  Backgrounded agent",
+      "17": "  ⎿  Prompt:",
+      "18": "       AGENT_BETA: work.",
+      "20": "                                                                                               10:49 PM claude-opus-5-5",
+      "21": "● BOTH-LAUNCHED",
+      "23": "✻ Waiting for 2 background agents to finish",
+      "25": "❯ Say after.",
+      "27": "                                                                                               10:49 PM claude-opus-5-5",
+      "28": "● AFTER-DONE",
+      "30": "✻ Waiting for 2 background agents to finish",
+      "32": "{rule120}",
+      "33": "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
+     }
+    },
+    {
+     "after": "detailed",
+     "atMs": 15428,
+     "sameRows": true
+    },
+    {
+     "after": "key-back",
+     "atMs": 15901,
+     "keys": [
+      "Ctrl+O"
+     ],
+     "rows": {
+      "7": "● Agent(Alpha task)",
+      "8": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "10": "● SECOND-NEXT",
+      "12": "● Agent(Beta task)",
+      "13": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "15": "● BOTH-LAUNCHED",
+      "17": "✻ Waiting for 2 background agents to finish",
+      "19": "❯ Say after.",
+      "21": "● AFTER-DONE",
+      "23": "✻ Waiting for 2 background agents to finish",
+      "25": "{rule120}",
+      "26": "❯",
+      "27": "{rule120}",
+      "28": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+      "30": "  ● main",
+      "31": "  ◯ general-purpose  Alpha task                                                                                    11s",
+      "32": "  ◯ general-purpose  Beta task                                                                                     11s"
+     }
+    },
+    {
+     "after": "back",
+     "atMs": 17851,
+     "rows": {
+      "7": "● Agent(Alpha task)",
+      "8": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "10": "● SECOND-NEXT",
+      "12": "● Agent(Beta task)",
+      "13": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "15": "● BOTH-LAUNCHED",
+      "17": "✻ Waiting for 2 background agents to finish",
+      "19": "❯ Say after.",
+      "21": "● AFTER-DONE",
+      "23": "✻ Waiting for 2 background agents to finish",
+      "25": "{rule120}",
+      "26": "❯",
+      "27": "{rule120}",
+      "28": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+      "30": "  ● main",
+      "31": "  ◯ general-purpose  Alpha task                                                                                    14s",
+      "32": "  ◯ general-purpose  Beta task                                                                                     13s"
+     }
+    }
+   ]
+  },
+  {
+   "name": "full-held",
+   "steps": [
+    {
+     "after": "first",
+     "atMs": 9672,
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Agent(Alpha task)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● Agent(Beta task)",
+      "12": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "30": "✽ Warping… (5s · ↓ 10 tokens)",
+      "31": "                                                                                                    ◐ medium · /effort",
+      "32": "{rule120}",
+      "33": "❯",
+      "34": "{rule120}",
+      "35": "  ⏸ manual mode on · esc to interrupt · ← for agents · ↓ to manage",
+      "37": "  ● main",
+      "38": "  ◯ general-purpose  Alpha task                                                                                     5s",
+      "39": "  ◯ general-purpose  Beta task                                                                                      1s"
+     }
+    },
+    {
+     "after": "second",
+     "atMs": 13671,
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Agent(Alpha task)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● Agent(Beta task)",
+      "12": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "14": "● BOTH-LAUNCHED",
+      "16": "✻ Waiting for 2 background agents to finish",
+      "32": "{rule120}",
+      "33": "❯",
+      "34": "{rule120}",
+      "35": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+      "37": "  ● main",
+      "38": "  ◯ general-purpose  Alpha task                                                                                     9s",
+      "39": "  ◯ general-purpose  Beta task                                                                                      5s"
+     }
+    },
+    {
+     "after": "launched",
+     "atMs": 17131,
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Agent(Alpha task)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● Agent(Beta task)",
+      "12": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "14": "● BOTH-LAUNCHED",
+      "16": "✻ Waiting for 2 background agents to finish",
+      "32": "{rule120}",
+      "33": "❯",
+      "34": "{rule120}",
+      "35": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+      "37": "  ● main",
+      "38": "  ◯ general-purpose  Alpha task                                                                                    12s",
+      "39": "  ◯ general-purpose  Beta task                                                                                      8s"
+     }
+    },
+    {
+     "after": "after",
+     "atMs": 21908,
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Agent(Alpha task)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● Agent(Beta task)",
+      "12": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "14": "● BOTH-LAUNCHED",
+      "16": "✻ Waiting for 2 background agents to finish",
+      "18": "❯ Say after.",
+      "20": "● AFTER-DONE",
+      "22": "✻ Waiting for 2 background agents to finish",
+      "32": "{rule120}",
+      "33": "❯",
+      "34": "{rule120}",
+      "35": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+      "37": "  ● main",
+      "38": "  ◯ general-purpose  Alpha task                                                                                    17s",
+      "39": "  ◯ general-purpose  Beta task                                                                                     13s"
+     }
+    },
+    {
+     "after": "key-detailed",
+     "atMs": 22380,
+     "keys": [
+      "Ctrl+O"
+     ],
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Agent(Alpha task)",
+      "9": "  ⎿  Backgrounded agent",
+      "10": "  ⎿  Prompt:",
+      "11": "       AGENT_ALPHA: work.",
+      "13": "● Agent(Beta task)",
+      "14": "  ⎿  Backgrounded agent",
+      "15": "  ⎿  Prompt:",
+      "16": "       AGENT_BETA: work.",
+      "18": "                                                                                               10:49 PM claude-opus-5-5",
+      "19": "● BOTH-LAUNCHED",
+      "21": "✻ Waiting for 2 background agents to finish",
+      "23": "❯ Say after.",
+      "25": "                                                                                               10:49 PM claude-opus-5-5",
+      "26": "● AFTER-DONE",
+      "28": "✻ Waiting for 2 background agents to finish",
+      "38": "{rule120}",
+      "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+     }
+    },
+    {
+     "after": "detailed",
+     "atMs": 24294,
+     "sameRows": true
+    },
+    {
+     "after": "key-back",
+     "atMs": 24793,
+     "keys": [
+      "Ctrl+O"
+     ],
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Agent(Alpha task)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● Agent(Beta task)",
+      "12": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "14": "● BOTH-LAUNCHED",
+      "16": "✻ Waiting for 2 background agents to finish",
+      "18": "❯ Say after.",
+      "20": "● AFTER-DONE",
+      "22": "✻ Waiting for 2 background agents to finish",
+      "32": "{rule120}",
+      "33": "❯",
+      "34": "{rule120}",
+      "35": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+      "37": "  ● main",
+      "38": "  ◯ general-purpose  Alpha task                                                                                    20s",
+      "39": "  ◯ general-purpose  Beta task                                                                                     16s"
+     }
+    },
+    {
+     "after": "back",
+     "atMs": 26737,
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Agent(Alpha task)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● Agent(Beta task)",
+      "12": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "14": "● BOTH-LAUNCHED",
+      "16": "✻ Waiting for 2 background agents to finish",
+      "18": "❯ Say after.",
+      "20": "● AFTER-DONE",
+      "22": "✻ Waiting for 2 background agents to finish",
+      "32": "{rule120}",
+      "33": "❯",
+      "34": "{rule120}",
+      "35": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+      "37": "  ● main",
+      "38": "  ◯ general-purpose  Alpha task                                                                                    22s",
+      "39": "  ◯ general-purpose  Beta task                                                                                     18s"
+     }
+    }
+   ]
+  },
+  {
+   "name": "full-text",
+   "steps": [
+    {
+     "after": "launched",
+     "atMs": 9110,
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Agent(Alpha task)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● SECOND-NEXT",
+      "13": "● Agent(Beta task)",
+      "14": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "16": "● BOTH-LAUNCHED",
+      "18": "✻ Waiting for 2 background agents to finish",
+      "31": "                                                                                                    ◐ medium · /effort",
+      "32": "{rule120}",
+      "33": "❯",
+      "34": "{rule120}",
+      "35": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+      "37": "  ● main",
+      "38": "  ◯ general-purpose  Alpha task                                                                                     4s",
+      "39": "  ◯ general-purpose  Beta task                                                                                      3s"
+     }
+    },
+    {
+     "after": "after",
+     "atMs": 14113,
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Agent(Alpha task)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● SECOND-NEXT",
+      "13": "● Agent(Beta task)",
+      "14": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "16": "● BOTH-LAUNCHED",
+      "18": "✻ Waiting for 2 background agents to finish",
+      "20": "❯ Say after.",
+      "22": "● AFTER-DONE",
+      "24": "✻ Waiting for 2 background agents to finish",
+      "32": "{rule120}",
+      "33": "❯",
+      "34": "{rule120}",
+      "35": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+      "37": "  ● main",
+      "38": "  ◯ general-purpose  Alpha task                                                                                     9s",
+      "39": "  ◯ general-purpose  Beta task                                                                                      8s"
+     }
+    },
+    {
+     "after": "key-detailed",
+     "atMs": 14697,
+     "keys": [
+      "Ctrl+O"
+     ],
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Agent(Alpha task)",
+      "9": "  ⎿  Backgrounded agent",
+      "10": "  ⎿  Prompt:",
+      "11": "       AGENT_ALPHA: work.",
+      "13": "                                                                                               10:49 PM claude-opus-5-5",
+      "14": "● SECOND-NEXT",
+      "16": "● Agent(Beta task)",
+      "17": "  ⎿  Backgrounded agent",
+      "18": "  ⎿  Prompt:",
+      "19": "       AGENT_BETA: work.",
+      "21": "                                                                                               10:49 PM claude-opus-5-5",
+      "22": "● BOTH-LAUNCHED",
+      "24": "✻ Waiting for 2 background agents to finish",
+      "26": "❯ Say after.",
+      "28": "                                                                                               10:49 PM claude-opus-5-5",
+      "29": "● AFTER-DONE",
+      "31": "✻ Waiting for 2 background agents to finish",
+      "38": "{rule120}",
+      "39": "  Showing detailed transcript · ctrl+o to toggle · ↑/↓ to scroll · v to open in notepad · ? for shortcuts       verbose"
+     }
+    },
+    {
+     "after": "detailed",
+     "atMs": 16630,
+     "sameRows": true
+    },
+    {
+     "after": "key-back",
+     "atMs": 17113,
+     "keys": [
+      "Ctrl+O"
+     ],
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Agent(Alpha task)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● SECOND-NEXT",
+      "13": "● Agent(Beta task)",
+      "14": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "16": "● BOTH-LAUNCHED",
+      "18": "✻ Waiting for 2 background agents to finish",
+      "20": "❯ Say after.",
+      "22": "● AFTER-DONE",
+      "24": "✻ Waiting for 2 background agents to finish",
+      "32": "{rule120}",
+      "33": "❯",
+      "34": "{rule120}",
+      "35": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+      "37": "  ● main",
+      "38": "  ◯ general-purpose  Alpha task                                                                                    12s",
+      "39": "  ◯ general-purpose  Beta task                                                                                     11s"
+     }
+    },
+    {
+     "after": "back",
+     "atMs": 19074,
+     "rows": {
+      "6": "❯ Run it.",
+      "8": "● Agent(Alpha task)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● SECOND-NEXT",
+      "13": "● Agent(Beta task)",
+      "14": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "16": "● BOTH-LAUNCHED",
+      "18": "✻ Waiting for 2 background agents to finish",
+      "20": "❯ Say after.",
+      "22": "● AFTER-DONE",
+      "24": "✻ Waiting for 2 background agents to finish",
+      "32": "{rule120}",
+      "33": "❯",
+      "34": "{rule120}",
+      "35": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+      "37": "  ● main",
+      "38": "  ◯ general-purpose  Alpha task                                                                                    14s",
+      "39": "  ◯ general-purpose  Beta task                                                                                     13s"
+     }
+    }
+   ]
+  },
+  {
+   "name": "classic-plan",
+   "steps": [
+    {
+     "after": "dialog",
+     "atMs": 6635,
+     "rows": {
+      "7": "● Updated plan",
+      "8": "  ⎿  /plan to preview",
+      "10": "{rule120}",
+      "11": " Ready to code?",
+      "12": " Here is Claude's plan:",
+      "14": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "15": " Plan",
+      "17": " Write the marker.",
+      "18": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "20": "{rule120}",
+      "21": " Would you like to proceed?",
+      "23": " ❯ 1. Yes, auto-accept edits",
+      "24": "   2. Yes, manually approve edits",
+      "25": "   3. Tell Claude what to change",
+      "26": "      shift+tab to approve with this feedback",
+      "28": " ctrl+g to edit in Notepad · ~\\profile\\plans\\plan-it-vectorized-falcon.md"
+     }
+    },
+    {
+     "after": "key-rejected",
+     "atMs": 7149,
+     "keys": [
+      "Escape"
+     ],
+     "rows": {
+      "7": "● Updated plan",
+      "8": "  ⎿  /plan to preview",
+      "9": "  ⎿  Rejected Claude's plan:",
+      "10": "     ╭─────────────────────╮",
+      "11": "     │ Plan                │",
+      "12": "     │                     │",
+      "13": "     │ Write the marker.   │",
+      "14": "     ╰─────────────────────╯",
+      "16": "{rule120}",
+      "17": "❯",
+      "18": "{rule120}",
+      "19": "  ⏸ plan mode on (shift+tab to cycle) · ← for agents"
+     }
+    },
+    {
+     "after": "rejected",
+     "atMs": 9058,
+     "sameRows": true
+    },
+    {
+     "after": "after",
+     "atMs": 12311,
+     "rows": {
+      "7": "● Updated plan",
+      "8": "  ⎿  /plan to preview",
+      "9": "  ⎿  Rejected Claude's plan:",
+      "10": "     ╭─────────────────────╮",
+      "11": "     │ Plan                │",
+      "12": "     │                     │",
+      "13": "     │ Write the marker.   │",
+      "14": "     ╰─────────────────────╯",
+      "16": "❯ Say after.",
+      "18": "● AFTER-DONE",
+      "20": "✻ Baked for 0s · done 10:51 PM",
+      "22": "{rule120}",
+      "23": "❯",
+      "24": "{rule120}",
+      "25": "  ⏸ plan mode on (shift+tab to cycle)"
+     }
+    }
+   ]
+  },
+  {
+   "name": "classic-color",
+   "steps": [
+    {
+     "after": "one",
+     "atMs": 6759,
+     "rows": {
+      "7": "● FIRST-DONE",
+      "9": "✻ Crunched for 0s · done 10:51 PM",
+      "11": "{rule120}",
+      "12": "❯",
+      "13": "{rule120}",
+      "14": "  ⏸ manual mode on · ? for shortcuts · ← for agents                                                 ◐ medium · /effort"
+     }
+    },
+    {
+     "after": "key-commanded",
+     "atMs": 16540,
+     "keys": [
+      "Enter"
+     ],
+     "rows": {
+      "7": "● FIRST-DONE",
+      "9": "✻ Crunched for 0s · done 10:51 PM",
+      "11": "❯ Run two.",
+      "13": "· Perambulating…",
+      "14": "  ⎿  Tip: Start small, ask Claude for a plan, and check its edits",
+      "16": "{rule120}",
+      "17": "❯",
+      "18": "{rule120}",
+      "19": "  ⏸ manual mode on · esc to interrupt                                                        Session color set to: red"
+     }
+    },
+    {
+     "after": "commanded",
+     "atMs": 18603,
+     "sameRows": true
+    },
+    {
+     "after": "key-escaped",
+     "atMs": 19130,
+     "keys": [
+      "Escape"
+     ],
+     "rows": {
+      "7": "● FIRST-DONE",
+      "9": "✻ Crunched for 0s · done 10:51 PM",
+      "11": "{rule120}",
+      "12": "❯ Run two.",
+      "13": "{rule120}",
+      "14": "  ⏸ manual mode on                                                                           Session color set to: red"
+     }
+    },
+    {
+     "after": "escaped",
+     "atMs": 21072,
+     "rows": {
+      "7": "● FIRST-DONE",
+      "9": "✻ Crunched for 0s · done 10:51 PM",
+      "11": "{rule120}",
+      "12": "❯ Run two.",
+      "13": "{rule120}",
+      "14": "  ⏸ manual mode on"
+     }
+    },
+    {
+     "after": "key-escaped-again",
+     "atMs": 21644,
+     "keys": [
+      "Enter"
+     ],
+     "rows": {
+      "7": "● FIRST-DONE",
+      "9": "✻ Crunched for 0s · done 10:51 PM",
+      "11": "❯ Run two.",
+      "13": "● AFTER-DONE",
+      "15": "✻ Churned for 0s · done 10:52 PM",
+      "17": "{rule120}",
+      "18": "❯",
+      "19": "{rule120}",
+      "20": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    },
+    {
+     "after": "escaped-again",
+     "atMs": 23574,
+     "sameRows": true
+    }
+   ]
+  }
+ ]
+}

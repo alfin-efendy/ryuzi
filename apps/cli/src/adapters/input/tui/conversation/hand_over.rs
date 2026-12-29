@@ -96,7 +96,7 @@ impl Conversation {
         waiting: &[Draft],
         session: &str,
         workspace: &Path,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
     ) -> Option<&'static str> {
         if let Some(job) = self.job.clone() {
             self.keep_command(&line, "background", prompt, NO_CONTENT, transcript);
@@ -141,7 +141,7 @@ impl Conversation {
 
     /// Sends the Client of this background Session to the agent view, as Left asks on an empty
     /// composer: the Session runs on (agent-view-actions-120x40.json, `attached`).
-    pub(in super::super) fn give_client(&self, transcript: &mut Vec<Entry>) {
+    pub(in super::super) fn give_client(&self, transcript: &mut Entries) {
         if let Some(job) = &self.job {
             give_to_view(job, transcript);
         }
@@ -442,10 +442,7 @@ impl Conversation {
     /// Session here and says why, under the command's line where there is one; after the question
     /// at exit the shell ends all the same (exit-dialog-kinds-120x40.json, fail-daemon and
     /// fail-jobs).
-    pub(in super::super) fn handed_off(
-        &mut self,
-        transcript: &mut Vec<Entry>,
-    ) -> Option<HandedOff> {
+    pub(in super::super) fn handed_off(&mut self, transcript: &mut Entries) -> Option<HandedOff> {
         let Some(Panel::Backgrounding(handoff)) = &self.panel else {
             return None;
         };
@@ -529,7 +526,7 @@ impl Conversation {
 
     /// Keeps a handed-over Session's copy of the conversation at once, bound to where its
     /// requests go, so that it can be opened again before its first Turn.
-    pub(in super::super) fn keep_copy(&mut self, transcript: &mut Vec<Entry>) {
+    pub(in super::super) fn keep_copy(&mut self, transcript: &mut Entries) {
         let Some(journal) = &self.journal else {
             return;
         };
@@ -551,7 +548,7 @@ impl Conversation {
         &mut self,
         (pending, context): (Message, Vec<Message>),
         now: Instant,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
     ) {
         let outgoing = match self
             .chat
@@ -627,7 +624,7 @@ impl Conversation {
 
     /// Runs `/stop`, typed as `line`, in a background Session: the command is kept, unless a Turn
     /// runs, and the service stops the Session, this process with it.
-    pub(in super::super) fn stop_session(&mut self, line: String, transcript: &mut Vec<Entry>) {
+    pub(in super::super) fn stop_session(&mut self, line: String, transcript: &mut Entries) {
         let Some(job) = self.job.clone() else {
             return;
         };
@@ -654,7 +651,7 @@ impl Conversation {
         name: &str,
         args: &str,
         output: &str,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
     ) {
         let result: Vec<String> = (output != NO_CONTENT)
             .then(|| output.to_owned())
@@ -679,7 +676,7 @@ impl Conversation {
 }
 
 /// Sends the Client attached to the background Session of the job `job` to the agent view.
-fn give_to_view(job: &str, transcript: &mut Vec<Entry>) {
+fn give_to_view(job: &str, transcript: &mut Entries) {
     let left = daemon::Profile::current()
         .ok_or_else(|| "no profile folder".to_owned())
         .and_then(|profile| daemon::leave(&profile, job));

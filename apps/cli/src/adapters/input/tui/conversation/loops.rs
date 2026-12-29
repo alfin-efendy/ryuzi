@@ -72,7 +72,7 @@ impl Conversation {
         &mut self,
         fired: Fired,
         loops: bool,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
     ) -> Scheduled {
         let when = crate::domain::cron::fire_time(fired.at, &process::local_offset_ms);
         let mut quiet = 0;

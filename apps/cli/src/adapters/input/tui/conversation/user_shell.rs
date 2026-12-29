@@ -30,7 +30,7 @@ impl Conversation {
         command: String,
         respond: bool,
         now: Instant,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
     ) {
         self.placeholder = None;
         let Some((actions, _)) = &self.actions else {
@@ -74,7 +74,7 @@ impl Conversation {
     }
 
     /// The index of the entry of the command typed in shell mode, while it runs.
-    pub(super) fn user_shell_entry(&self) -> Option<usize> {
+    pub(in super::super) fn user_shell_entry(&self) -> Option<usize> {
         self.user_shell.as_ref().map(|shell| shell.at)
     }
 
@@ -110,7 +110,7 @@ impl Conversation {
     /// seconds on, with the Ctrl+B hint under it (composer-shell-escape-120x40.json,
     /// snap-running); at its end its output, the move's text or nothing, after an interrupt, and
     /// its blocks start a Turn or wait in the history. Whether anything changed.
-    pub(super) fn poll_user_shell(&mut self, now: Instant, transcript: &mut Vec<Entry>) -> bool {
+    pub(super) fn poll_user_shell(&mut self, now: Instant, transcript: &mut Entries) -> bool {
         let Some(shell) = &self.user_shell else {
             return false;
         };
@@ -228,7 +228,7 @@ impl Conversation {
         line: String,
         at: usize,
         now: Instant,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
     ) {
         let message = Message::UserBlocks(blocks);
         let outgoing = match self.shell_request(message.clone()) {

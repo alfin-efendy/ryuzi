@@ -3,6 +3,7 @@
 //! Ryuzi's identity (ADR 0001) and project directory (ADR 0005). Rows that depend on an Active
 //! Model are left blank until M2 and M4 (ADR 0018).
 
+mod entries;
 mod laid;
 mod results;
 
@@ -34,6 +35,7 @@ use crate::application::chat::{Billing, CredentialMask};
 use crate::application::tools::team::Part;
 use crate::domain::cross_session;
 use crate::domain::workspace::{SettingsError, TrustRoot};
+pub(super) use entries::Entries;
 pub(super) use laid::Laid;
 pub(super) use results::shell_preview;
 
@@ -1684,6 +1686,15 @@ pub(super) fn joined_errors(entry: &Entry) -> &[String] {
     match entry {
         Entry::FileChange { rows, .. } => results::joined_errors(rows),
         _ => &[],
+    }
+}
+
+/// How many parts have joined `entry` under its own rows: the errors of missing tools under a
+/// change, or the rejection of a plan under the change that wrote it.
+fn joined_parts(entry: &Entry) -> usize {
+    match entry {
+        Entry::RejectedPlan { preceding, .. } => usize::from(!preceding.is_empty()),
+        _ => joined_errors(entry).len(),
     }
 }
 

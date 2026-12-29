@@ -25,6 +25,7 @@ use super::shell::{
 };
 use super::skills::Skills;
 use super::tool_hooks::ToolHooks;
+use super::view::Entries;
 use super::*;
 use crate::adapters::input::session::Opened;
 use crate::adapters::output::credentials::tests::Scrambling;
@@ -58,6 +59,7 @@ mod attached_files;
 #[cfg(windows)]
 mod authorization;
 mod background_footer;
+mod classic_entries;
 mod combo_carry;
 mod compact_detail;
 #[path = "tests/connect.rs"]
@@ -286,7 +288,7 @@ fn combo_rejects_effort_before_the_first_turn() {
     chat.select_combo(combo, vec![Credential::api_key(OPENAI_KEY)])
         .unwrap();
     let mut conversation = talk(chat).0.with_effort(Effort::from_settings(&settings));
-    let mut transcript = Vec::new();
+    let mut transcript = Entries::default();
     conversation.effort("high", "/effort high".into(), &mut transcript);
     assert!(matches!(&transcript[0], Entry::Submitted { result, .. }
         if result == &["Effort not supported for a Combo"]));
@@ -505,7 +507,6 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         first_composer: true,
         announcement_layout: None,
         held_layout: None,
-        printed_errors: 0,
         detailed_rows: 0,
         session_data: None,
         plugin_failures: Arc::default(),
@@ -525,7 +526,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         skills: None,
         housekeeping: None,
         queue: Default::default(),
-        transcript: Vec::new(),
+        transcript: Entries::default(),
         info: None,
         scroll: 0,
         anchor: None,
@@ -5789,7 +5790,7 @@ fn failed_automatic_compaction(renderer: Renderer) {
     // Every Turn stays and no banner is drawn (auto-compact-screen-120x40.json, the failed
     // launches).
     let mut lines = Vec::new();
-    for entry in &shell.transcript {
+    for entry in shell.transcript.iter() {
         match entry {
             Entry::Submitted { line, .. } => lines.push(line.as_str()),
             Entry::Compacted { .. } | Entry::Summary(_) => panic!("{:?}", shell.transcript),
@@ -9115,7 +9116,6 @@ fn plan_dialog_changed_area() {
                     screen: Screen::Classic(0),
                     message: None,
                     shown: None,
-                    printed: 0,
                 };
                 let size = std::cell::Cell::new((WIDTH, HEIGHT));
                 shell
@@ -9732,7 +9732,7 @@ fn wheel_scrolls_a_tall_panel_and_leaves_the_transcript_alone() {
     assert_eq!(shell.scroll, 0);
     shell.key(Key::Esc);
     shell.composer.set_renderer(Renderer::Classic);
-    shell.transcript = (0..50).map(|_| Entry::Row("row".into())).collect();
+    shell.transcript = vec![Entry::Row("row".into()); 50].into();
     wheel(&mut shell, "\x1b[<64;1;1M");
     assert_eq!(shell.scroll, 0);
 }
@@ -10014,7 +10014,6 @@ fn screen_reader_waits_for_the_flat_prompt_before_taking_answers() {
         screen: Screen::Reader(Box::new(writer)),
         message: None,
         shown: None,
-        printed: 0,
     };
     shell
         .publish_prompt(|shell| {
@@ -13505,14 +13504,13 @@ fn waiting_rejected_batch_reopens_as_shown() {
         );
         let replay = conversation::preview(&records);
         // /effort is local to this run and has no journal record.
-        shell
-            .transcript
-            .retain(|row| !matches!(row, Entry::Submitted { line, .. } if line == "/effort"));
+        let mut live = shell.transcript.to_vec();
+        live.retain(|row| !matches!(row, Entry::Submitted { line, .. } if line == "/effort"));
         assert!(
             matches!(&replay[1], Entry::Rows(rows) if rows[0] == "  Did not run 1 call" && rows[1].ends_with("mkdir one"))
         );
         assert!(matches!(&replay[2], Entry::Rows(rows) if rows[1].ends_with("mkdir two")));
-        assert_eq!(replay, shell.transcript);
+        assert_eq!(replay, live);
     }
 }
 
@@ -13760,7 +13758,6 @@ fn resume_previous(shell: &mut Shell<'_>, answer: &str) -> bool {
         screen: Screen::Classic(0),
         message: None,
         shown: None,
-        printed: 0,
     };
     let redraw = shell
         .resume(source.clone(), &mut console, &mut drawing)
@@ -13892,7 +13889,6 @@ fn previous_session_history_waits_for_consent_and_a_new_prompt() {
             screen: Screen::Classic(0),
             message: None,
             shown: None,
-            printed: 0,
         };
         let (_, effects) = shell
             .read_effects(&mut enter, &mut drawing, &mut false)
@@ -15603,7 +15599,8 @@ fn a_click_after_scrolling_past_a_wrapped_row_opens_the_group_under_it() {
         Entry::reply("TS-ONE-DONE".into()),
         submitted("Say the rows."),
         Entry::reply(tall.join("\n")),
-    ];
+    ]
+    .into();
     // Scroll until the group's row is the third row of the screen: the long line's three rows,
     // the row of the reply that wraps, are all above it.
     let (rows, skipped, shown) = {
@@ -15800,7 +15797,8 @@ fn a_draft_click_in_the_same_read_as_a_result_click() {
         path: None,
         failed: false,
         detail: Some(("● Bash(seq 1 2)".into(), vec!["1".into(), "2".into()])),
-    }])];
+    }])]
+    .into();
     let row = shell
         .screen()
         .iter()
@@ -15844,7 +15842,6 @@ fn classic_keeps_a_group_in_the_frame_between_calls() {
         screen: Screen::Classic(0),
         message: None,
         shown: None,
-        printed: 0,
     };
     let mut fixed = Vec::new();
     let mut frame = Vec::new();
@@ -15884,12 +15881,12 @@ fn classic_prints_a_joined_error_once() {
         path: "a.txt".into(),
         added: 1,
         removed: 0,
-    }];
+    }]
+    .into();
     let mut drawing: Drawing = Drawing {
         screen: Screen::Classic(0),
         message: None,
         shown: None,
-        printed: 0,
     };
     // The rows printed above the frame, and how many rows over the last frame they start.
     let mut draw = |shell: &mut Shell| {
@@ -15964,7 +15961,6 @@ fn classic_prints_a_group_too_tall_for_the_screen_once() {
         screen: Screen::Classic(0),
         message: None,
         shown: None,
-        printed: 0,
     };
     let mut fixed = Vec::new();
     let mut draw = |shell: &mut Shell, size: (usize, usize)| {
@@ -16056,11 +16052,11 @@ fn assert_controls_drawn(drawn: &[String], case: &str, step: &str) {
 /// Every row the classic renderer prints and keeps in its frame now.
 fn classic_rows_now(shell: &mut Shell) -> Vec<String> {
     shell.composer.classic = true;
+    shell.transcript.print_to(0);
     let mut drawing: Drawing = Drawing {
         screen: Screen::Classic(0),
         message: None,
         shown: None,
-        printed: 0,
     };
     let mut drawn = Vec::new();
     shell
@@ -16314,7 +16310,7 @@ fn every_kind_of_entry_loses_its_control_characters() {
             shell.key(Key::CtrlO);
         }
         for entry in &entries {
-            shell.transcript = vec![entry.clone()];
+            shell.transcript = vec![entry.clone()].into();
             let context = format!("detailed {detailed}, {entry:?}");
             // What the classic renderer's rewrite_inline is given.
             clean(&context, &classic_rows_now(&mut shell));

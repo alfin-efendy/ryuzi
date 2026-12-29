@@ -408,7 +408,6 @@ fn drawing(height: u16) -> Drawing<TestBackend> {
         )),
         message: None,
         shown: None,
-        printed: 0,
     }
 }
 
@@ -1384,7 +1383,6 @@ fn the_keys_of_one_read_ask_for_the_size_once() {
         screen: Screen::Fullscreen(Box::new(terminal)),
         shown: None,
         message: None,
-        printed: 0,
     };
     console.wake.send(Received::Wake).unwrap();
     step(&mut shell, &mut console, &mut screen);
@@ -1463,7 +1461,6 @@ fn turn_keys_frame_size_at_key() {
             screen: Screen::Fullscreen(Box::new(terminal)),
             shown: None,
             message: None,
-            printed: 0,
         };
         if after == Size::new(120, 40) {
             // A transient resize, already restored when the shell looks.
@@ -2638,7 +2635,8 @@ fn a_click_batch_ends_with_its_read_when_its_last_input_is_dropped() {
             detail: Some(("● Bash(seq 1 12)".into(), numbers)),
         }]),
         Entry::reply("TS-ONE-DONE".into()),
-    ];
+    ]
+    .into();
     // One-based, as on the wire.
     let row = 1 + shell
         .screen()

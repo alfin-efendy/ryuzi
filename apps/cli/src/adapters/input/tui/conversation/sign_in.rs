@@ -61,7 +61,7 @@ fn session(name: &str) -> (Scratch, Arc<Script>, Conversation) {
     (scratch, provider, view)
 }
 
-fn press(view: &mut Conversation, key: Key, log: &mut Vec<Entry>) {
+fn press(view: &mut Conversation, key: Key, log: &mut Entries) {
     view.drawn();
     view.key(
         key,
@@ -73,8 +73,8 @@ fn press(view: &mut Conversation, key: Key, log: &mut Vec<Entry>) {
     );
 }
 
-fn key_login(view: &mut Conversation, input: &str) -> Vec<Entry> {
-    let mut log = Vec::new();
+fn key_login(view: &mut Conversation, input: &str) -> Entries {
+    let mut log = Entries::default();
     view.login("openai work", "/login openai work".into(), &mut log);
     view.paste(input);
     let rows = view.panel(120).unwrap();
@@ -121,7 +121,7 @@ fn check_activation(plan: bool) {
     let (_scratch, provider, mut view) = session(if plan { "browser-login" } else { "key-login" });
     let log = if plan {
         browser(&mut view);
-        let mut log = Vec::new();
+        let mut log = Entries::default();
         view.poll_sign_in(&mut log);
         view.poll_sign_in(&mut log);
         log
@@ -164,7 +164,7 @@ fn escape_before_address_or_during_exchange_closes_the_listener_without_saving()
         let (opened, browser) = mpsc::channel();
         let port = exchange.then(|| tokens.local_addr().unwrap().port());
         view.sign_in_browser = Some((opened, port));
-        let mut log = vec![];
+        let mut log = Entries::default();
         view.login("openai", "/connect".into(), &mut log);
         press(&mut view, Key::Enter, &mut log);
         view.paste("work");
@@ -250,7 +250,7 @@ fn pending_escape_cancels_a_queued_panel_login_before_it_can_save() {
     view.paste("pending-secret");
     assert!(view.panel(120).unwrap().join("").contains('•'));
     browser(&mut view);
-    let mut log = vec![];
+    let mut log = Entries::default();
     view.poll(Instant::now(), &mut log, &mut Default::default(), true);
     press(&mut view, Key::Esc, &mut log);
     view.poll_sign_in(&mut log);
@@ -275,7 +275,7 @@ fn cancelled_browser_discards_even_a_queued_success() {
         Err("Stopped".into())
     });
     browser(&mut view);
-    let mut log = Vec::new();
+    let mut log = Entries::default();
     assert_eq!(view.spinner(Instant::now()).as_deref(), Some("Waiting"));
     assert!(view.withdraw_sign_in(&mut log));
     view.poll_sign_in(&mut log);
@@ -301,7 +301,7 @@ fn sign_in_keeps_a_usable_model_on_another_provider() {
     let (_scratch, provider, mut view) = session("sign-in-other-model");
     let other = Recording::new("opencode-free", "Public", &["other"], Some("other")).shared();
     view.chat.register_public(other.clone());
-    let mut log = Vec::new();
+    let mut log = Entries::default();
     view.login("openai work", "/connect".into(), &mut log);
     view.paste("synthetic");
     press(&mut view, Key::Enter, &mut log);
@@ -380,14 +380,14 @@ mod account_actions {
     }
 
     fn open(view: &mut Conversation) {
-        let mut log = vec![];
+        let mut log = Entries::default();
         view.login("openai", "/login openai".into(), &mut log);
         assert!(log.is_empty() && view.panel(120).is_some());
     }
 
     fn keys(view: &mut Conversation, keys: &[Key]) {
         for &key in keys {
-            press(view, key, &mut vec![]);
+            press(view, key, &mut Entries::default());
         }
     }
 
@@ -472,7 +472,11 @@ mod account_actions {
     #[test]
     fn go_device_account_precedes_personal_key() {
         let (_scratch, mut view) = go_accounts("go-device-methods");
-        view.login("opencode-go", "/login opencode-go".into(), &mut vec![]);
+        view.login(
+            "opencode-go",
+            "/login opencode-go".into(),
+            &mut Entries::default(),
+        );
         keys(&mut view, &[Key::Up, Key::Enter]);
         let methods = rows(&view);
         assert!(
@@ -487,7 +491,7 @@ mod account_actions {
             let (_scratch, mut view) = go_accounts("go-activation");
             view.effort =
                 Effort::from_settings(&serde_json::json!({"skipOpenCodeGoUsageWarning": disabled}));
-            let mut log = vec![];
+            let mut log = Entries::default();
             view.poll(Instant::now(), &mut log, &mut Default::default(), false);
             assert!(log.is_empty());
             let key = Credential::oauth(
@@ -527,7 +531,7 @@ mod account_actions {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         view.effort
             .go_loopback(listener.local_addr().unwrap().port());
-        let mut log = vec![];
+        let mut log = Entries::default();
         view.login("opencode-go", "/connect".into(), &mut log);
         keys(&mut view, &[Key::Up, Key::Enter, Key::Enter]);
         view.paste("third");
@@ -596,7 +600,11 @@ mod account_actions {
         let (scratch, mut view) = go_accounts("go-key-cancel");
         let file = scratch.0.join(FILE);
         let before = std::fs::read(&file).unwrap();
-        view.login("opencode-go", "/login opencode-go".into(), &mut vec![]);
+        view.login(
+            "opencode-go",
+            "/login opencode-go".into(),
+            &mut Entries::default(),
+        );
         keys(&mut view, &[Key::Up, Key::Enter, Key::Down, Key::Enter]);
         view.paste("third");
         keys(&mut view, &[Key::Enter]);
@@ -653,7 +661,7 @@ mod account_actions {
         view.logout(
             "opencode-go home",
             "/logout opencode-go home".into(),
-            &mut vec![],
+            &mut Entries::default(),
         );
         assert_eq!(view.chat.active().unwrap().id, "sample");
         assert_eq!(view.chat.selected_label(provider), Some("work"));
@@ -662,7 +670,11 @@ mod account_actions {
             "Allowed model"
         );
         assert_eq!(view.picker.listed.get(provider), Some(&listed));
-        view.logout(provider, "/logout opencode-go".into(), &mut vec![]);
+        view.logout(
+            provider,
+            "/logout opencode-go".into(),
+            &mut Entries::default(),
+        );
         assert!(view.chat.active().is_none());
         assert!(!view.chat.has_access(provider));
         assert_eq!(view.chat.history(), &[Message::User("Earlier".into())]);
@@ -676,7 +688,11 @@ mod account_actions {
             let (_scratch, mut view) = go_accounts("go-key-removal");
             assert_eq!(view.chat.active().unwrap().provider, "opencode-go");
             if target == "panel" {
-                view.login("opencode-go", "/login opencode-go".into(), &mut vec![]);
+                view.login(
+                    "opencode-go",
+                    "/login opencode-go".into(),
+                    &mut Entries::default(),
+                );
                 keys(
                     &mut view,
                     &[Key::Down, Key::Char('d'), Key::Down, Key::Enter],
@@ -684,7 +700,7 @@ mod account_actions {
                 assert!(rows(&view).contains("No account in use for OpenCode Go"));
                 keys(&mut view, &[Key::Esc, Key::Esc]);
             } else {
-                view.logout(target, format!("/logout {target}"), &mut vec![]);
+                view.logout(target, format!("/logout {target}"), &mut Entries::default());
             }
             assert!(!view.chat.has_access("opencode-go"), "{target}");
             assert!(view.chat.active().is_none());
@@ -703,7 +719,11 @@ mod account_actions {
     fn go_key_logout_with_nothing_in_use_spares_the_saved_default() {
         let (_scratch, mut view) = go_accounts("go-key-repeat-logout");
         for _ in 0..2 {
-            view.logout("opencode-go", "/logout opencode-go".into(), &mut vec![]);
+            view.logout(
+                "opencode-go",
+                "/logout opencode-go".into(),
+                &mut Entries::default(),
+            );
         }
         assert!(!view.chat.has_access("opencode-go"));
         assert!(view.sign_in_store().named("opencode-go", "home").is_ok());
@@ -722,7 +742,7 @@ mod account_actions {
         store
             .change("opencode-go", Change::Add("home", &blocked, true))
             .unwrap();
-        let mut log = vec![];
+        let mut log = Entries::default();
         for _ in 0..2 {
             log.clear();
             view.logout("opencode-go", "/logout opencode-go".into(), &mut log);
@@ -742,7 +762,7 @@ mod account_actions {
         view.logout(
             "opencode-go home",
             "/logout opencode-go home".into(),
-            &mut vec![],
+            &mut Entries::default(),
         );
         let store = view.sign_in_store();
         assert!(store.named("opencode-go", "home").is_err());
@@ -762,7 +782,7 @@ mod account_actions {
             view.paste("work");
             keys(&mut view, &[Key::Enter]);
             view.paste("synthetic");
-            let mut log = vec![];
+            let mut log = Entries::default();
             press(&mut view, Key::Enter, &mut log);
             assert_eq!(receipt(&log), SAVED);
             keys(&mut view, &[Key::Esc]);
@@ -801,7 +821,7 @@ mod account_actions {
                 Change::Add("work", &Credential::api_key("other"), true),
             )
             .unwrap();
-        let mut log = vec![];
+        let mut log = Entries::default();
         view.logout("", "/logout".into(), &mut log);
         assert!(receipt(&log).contains("Couldn't log out"));
         assert_eq!(view.chat.selected_label("openai"), Some("work"));
@@ -875,7 +895,12 @@ mod account_actions {
         let until = Instant::now() + Duration::from_secs(5);
         while rows(&view).contains("Checking") {
             assert!(Instant::now() < until);
-            view.poll(Instant::now(), &mut vec![], &mut Default::default(), false);
+            view.poll(
+                Instant::now(),
+                &mut Entries::default(),
+                &mut Default::default(),
+                false,
+            );
             thread::yield_now();
         }
         assert!(rows(&view).contains("Environment key · connection OK"));
@@ -1050,7 +1075,7 @@ mod account_actions {
         let (_scratch, provider, mut view) = pair("account-add");
         open(&mut view);
         keys(&mut view, &[Key::Up]);
-        let mut log = vec![];
+        let mut log = Entries::default();
         press(&mut view, Key::Enter, &mut log);
         assert!(log.is_empty());
         assert!(rows(&view).contains("Sign in to OpenAI"));
@@ -1079,7 +1104,12 @@ mod account_actions {
         let until = Instant::now() + Duration::from_secs(5);
         while rows(&view).contains("Checking") {
             assert!(Instant::now() < until);
-            view.poll(Instant::now(), &mut vec![], &mut Default::default(), false);
+            view.poll(
+                Instant::now(),
+                &mut Entries::default(),
+                &mut Default::default(),
+                false,
+            );
             thread::yield_now();
         }
         assert!(rows(&view).contains("connection OK"));
@@ -1087,7 +1117,12 @@ mod account_actions {
         assert!(provider.requests.lock().unwrap().is_empty());
         assert!(rows(&view).contains("home · API key · ✔ In use here"));
         keys(&mut view, &[Key::Char('c'), Key::Esc]);
-        view.poll(Instant::now(), &mut vec![], &mut Default::default(), false);
+        view.poll(
+            Instant::now(),
+            &mut Entries::default(),
+            &mut Default::default(),
+            false,
+        );
         assert!(!rows(&view).contains("Checking"));
         assert!(!rows(&view).contains("connection OK"));
         assert!(rows(&view).contains("❯ 2. work"));

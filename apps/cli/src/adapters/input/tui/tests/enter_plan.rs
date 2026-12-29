@@ -64,7 +64,7 @@ fn asking<'a>(
 }
 
 /// Session `id` reopened in a new shell: its transcript and the mode a resume starts in.
-fn resumed(boot: &mut Boot, store: &Projects, id: &str) -> (Vec<Entry>, Mode) {
+fn resumed(boot: &mut Boot, store: &Projects, id: &str) -> (Entries, Mode) {
     let saved = store.find(id).unwrap();
     let (journal, reopened) = store.open(&saved).unwrap();
     let mode = resumed_mode(

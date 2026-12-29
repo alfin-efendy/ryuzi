@@ -139,7 +139,6 @@ impl<'a> Scene<'a> {
                 screen: Screen::Fullscreen(Box::new(Terminal::new(backend).unwrap())),
                 message: None,
                 shown: None,
-                printed: 0,
             },
             keyboard,
             pressed,

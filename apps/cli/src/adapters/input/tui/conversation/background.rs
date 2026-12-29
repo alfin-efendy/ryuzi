@@ -116,7 +116,7 @@ impl Conversation {
 
     /// The rows of the calls the person stopped, once a Turn started that tells the Model of
     /// them: they follow its prompt (bg-mcp-task-tty-120x40.json, stop).
-    pub(super) fn show_stop_rows(&mut self, transcript: &mut Vec<Entry>) {
+    pub(super) fn show_stop_rows(&mut self, transcript: &mut Entries) {
         if self.running.is_some() {
             let rows = self.stop_rows.drain(..);
             transcript.extend(rows.map(|row| stop_row(&row)));
@@ -256,7 +256,7 @@ impl Conversation {
     /// Takes the roster's changes up: the rows, a stopped row whose time is up, and the
     /// completion row that waited for the last teammate to go
     /// (team-in-process-120x40.json, t-kill and t-stop).
-    fn poll_mates(&mut self, now: Instant, transcript: &mut Vec<Entry>) -> bool {
+    fn poll_mates(&mut self, now: Instant, transcript: &mut Entries) -> bool {
         let mut changed = self.agents.refresh_mates(now);
         // A running Turn's own stop draws the row under its call ([`Self::poll`]).
         if self.running.is_none() {
@@ -456,7 +456,7 @@ impl Conversation {
         }
     }
 
-    pub(super) fn background_key(&mut self, key: Key, transcript: &mut Vec<Entry>) {
+    pub(super) fn background_key(&mut self, key: Key, transcript: &mut Entries) {
         let Some(Panel::Background(panel)) = &mut self.panel else {
             return;
         };
@@ -493,7 +493,7 @@ impl Conversation {
 
     /// Opens the view of the agent `id` from its details in /tasks, with no pointer on its row, and
     /// keeps the command, which says so (observer-review-120x40.json, foreground).
-    fn view_from_tasks(&mut self, id: String, transcript: &mut Vec<Entry>) {
+    fn view_from_tasks(&mut self, id: String, transcript: &mut Entries) {
         self.panel = None;
         self.agents.focus = None;
         self.agents.view = Some(id);
@@ -1053,7 +1053,7 @@ impl Agents {
     /// ended and what shows its stop stands above: the row of the call that waited for it, which
     /// the running Turn has still `shown` as its own until then, or what tells of the stop of a
     /// background one. Whether there was one.
-    fn tell_left(&mut self, shown: impl Fn(&str) -> bool, transcript: &mut Vec<Entry>) -> bool {
+    fn tell_left(&mut self, shown: impl Fn(&str) -> bool, transcript: &mut Entries) -> bool {
         let before = transcript.len();
         self.left.retain_mut(|left| {
             let id = &left.task.task.id;
@@ -1503,8 +1503,10 @@ pub(super) fn decoration(content: &str, room: usize) -> String {
 }
 
 /// Says how to manage the background agents a Turn launched, whose rows end `transcript`, each named
-/// by one of the `titles`: a run of more than one becomes one row that names them all.
-pub(super) fn launches(titles: Vec<String>, transcript: &mut Vec<Entry>) {
+/// by one of the `titles`: a run of more than one becomes one row that names them all. Rows that
+/// the classic renderer has printed stay as they are there
+/// (fixtures/background/classic-launches-120x40.json, classic-two).
+pub(super) fn launches(titles: Vec<String>, transcript: &mut Entries) {
     let mut remaining = titles.len();
     let mut end = transcript.len();
     while remaining > 0 && end > 0 {
@@ -1521,7 +1523,7 @@ pub(super) fn launches(titles: Vec<String>, transcript: &mut Vec<Entry>) {
             start -= 1;
         }
         let count = end - start;
-        if count > 1 {
+        if count > 1 && transcript.printed() <= start {
             let mut rows = vec![format!(
                 "● {count} background agents launched (↓ to manage)"
             )];
@@ -1566,7 +1568,7 @@ impl Conversation {
 
     /// Ctrl+C's stop, with no Turn running or while a stopped one still winds down. An observer
     /// goes on with the next digest (observer-120x40.json, exit-stay).
-    pub(in super::super) fn stop_agents(&mut self, transcript: &mut Vec<Entry>) -> bool {
+    pub(in super::super) fn stop_agents(&mut self, transcript: &mut Entries) -> bool {
         (!self.busy() || self.stopping()) && self.stop_all_agents(transcript, false)
     }
 
@@ -1575,11 +1577,11 @@ impl Conversation {
     /// so each agent is stopped through its own handle, and its worker leaves Actions, with no
     /// notification, once the Turn lets go. An observer at work is stopped for good
     /// (observer-120x40.json, chord).
-    pub(in super::super) fn stop_agents_by_chord(&mut self, transcript: &mut Vec<Entry>) -> bool {
+    pub(in super::super) fn stop_agents_by_chord(&mut self, transcript: &mut Entries) -> bool {
         self.stop_all_agents(transcript, true)
     }
 
-    fn stop_all_agents(&mut self, transcript: &mut Vec<Entry>, for_good: bool) -> bool {
+    fn stop_all_agents(&mut self, transcript: &mut Entries, for_good: bool) -> bool {
         // One that a message resumes now is stopped too.
         self.take_handed_agents();
         let observers = self.agents.stop_observers(for_good);
@@ -1986,7 +1988,7 @@ impl Conversation {
 
     /// Launches each background agent handed over or still queued, as /subtask's fork is, on
     /// `outgoing`, then draws the launch rows of the agents launched since they were last drawn.
-    pub(super) fn launch_agents(&mut self, outgoing: Arc<Outgoing>, transcript: &mut Vec<Entry>) {
+    pub(super) fn launch_agents(&mut self, outgoing: Arc<Outgoing>, transcript: &mut Entries) {
         self.take_handed_agents();
         let queued: Vec<_> = match (&self.actions, &self.agents.factory) {
             (Some((shared, _)), Some(factory)) => {
@@ -2106,7 +2108,7 @@ impl Conversation {
     /// Once the Turn that launched them has ended, or at /subtask: the rows of the background
     /// agents launched since they were last drawn say how to manage them, and a run of more than
     /// one becomes one row that names them all.
-    pub(super) fn draw_launches(&mut self, transcript: &mut Vec<Entry>) {
+    pub(super) fn draw_launches(&mut self, transcript: &mut Entries) {
         self.agents.settle_awaited();
         launches(std::mem::take(&mut self.agents.launched), transcript);
     }
@@ -2143,7 +2145,7 @@ impl Conversation {
 
     /// Starts the sub-agents that messages resumed and no Turn's end started: one whose run
     /// ended with a message waiting, and one a stopped Turn's send resumed. Whether it did.
-    pub(super) fn launch_resumed(&mut self, transcript: &mut Vec<Entry>) -> bool {
+    pub(super) fn launch_resumed(&mut self, transcript: &mut Entries) -> bool {
         if self.running.is_some() {
             return false;
         }
@@ -2165,7 +2167,7 @@ impl Conversation {
         true
     }
 
-    pub(super) fn poll_agents(&mut self, now: Instant, transcript: &mut Vec<Entry>) -> bool {
+    pub(super) fn poll_agents(&mut self, now: Instant, transcript: &mut Entries) -> bool {
         // The pointer stays on a teammate, whichever other row comes or goes.
         let mates = self.poll_mates(now, transcript);
         let went = self.agents.drop_stopped(now) || mates;

@@ -76,7 +76,7 @@ impl Opening {
         for _ in 0..2 {
             opening
                 .conversation
-                .workflows_key(Key::Enter, &mut Vec::new());
+                .workflows_key(Key::Enter, &mut Entries::default());
         }
         opening
     }
@@ -146,7 +146,8 @@ impl Opening {
     }
 
     fn key(&mut self, key: Key) {
-        self.conversation.workflows_key(key, &mut Vec::new());
+        self.conversation
+            .workflows_key(key, &mut Entries::default());
     }
 
     fn at(&self, width: usize, height: usize) -> Vec<String> {
@@ -865,7 +866,7 @@ fn an_id_of_a_snapshot_cannot_lead_out_of_the_runs_folder() {
         let mut conversation = Conversation::new(chat, None, Box::new(|_| Ok(())));
         conversation.panel = Some(Panel::Workflows(Browser::open(&[], Some(&workflows))));
         for _ in 0..2 {
-            conversation.workflows_key(Key::Enter, &mut Vec::new());
+            conversation.workflows_key(Key::Enter, &mut Entries::default());
         }
         let rows = conversation.panel_at(120, 40).unwrap();
         assert_eq!(rows[2], "  done · cached · Opus 5.5", "{run} {id}");

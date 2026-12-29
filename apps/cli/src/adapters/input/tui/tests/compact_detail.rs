@@ -410,7 +410,8 @@ fn the_thinking_of_the_kept_round_loses_its_time() {
             vec![],
         ),
     ];
-    for (name, mut entries, kept, later) in cases {
+    for (name, entries, kept, later) in cases {
+        let mut entries = Entries::from(entries);
         let counted = |entries: &[Entry]| {
             let group = entries.iter().find_map(|entry| match entry {
                 Entry::Group(members) => Some(grouped::summary(members)),
@@ -610,13 +611,12 @@ fn classic_shell(boot: &mut Boot, transcript: Vec<Entry>) -> (Shell<'_>, Classic
     let (mut shell, _) = tool_shell(boot, vec![], Policy::default(), None);
     shell.composer.set_renderer(Renderer::Classic);
     shell.conversation.set_classic(true);
-    shell.transcript = transcript;
+    shell.transcript = transcript.into();
     let mut classic = Classic {
         drawing: Drawing {
             screen: Screen::Classic(0),
             message: None,
             shown: None,
-            printed: 0,
         },
         size: (WIDTH, HEIGHT),
     };

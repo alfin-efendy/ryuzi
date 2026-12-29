@@ -113,7 +113,7 @@ impl Conversation {
         )));
     }
 
-    pub(super) fn connect_action(&mut self, action: connect::Action, transcript: &mut Vec<Entry>) {
+    pub(super) fn connect_action(&mut self, action: connect::Action, transcript: &mut Entries) {
         match action {
             connect::Action::None => {}
             connect::Action::Interrupted { line } => {
@@ -203,7 +203,7 @@ impl Conversation {
 
     /// Esc during a sign-in without a panel of its own stops that alone, also beside a Turn or a
     /// summary that waits for an account: whether there was one.
-    pub(in super::super) fn withdraw_sign_in(&mut self, transcript: &mut Vec<Entry>) -> bool {
+    pub(in super::super) fn withdraw_sign_in(&mut self, transcript: &mut Entries) -> bool {
         let Some(line) = self.stop_sign_in() else {
             return false;
         };
@@ -214,7 +214,7 @@ impl Conversation {
     }
 
     /// Takes the end of a sign-in: its account is saved, or its panel says that there is none.
-    pub(super) fn poll_sign_in(&mut self, transcript: &mut Vec<Entry>) {
+    pub(super) fn poll_sign_in(&mut self, transcript: &mut Entries) {
         let Some(response) = self.sign_in.as_ref().and_then(Operation::response) else {
             return;
         };
@@ -293,7 +293,7 @@ impl Conversation {
         key: Credential,
         go_models: Option<Vec<GoModel>>,
         line: String,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
     ) {
         let result = match self.save_sign_in(provider, label, &key) {
             Err(reason) => reason,
@@ -388,7 +388,7 @@ impl Conversation {
 
     /// Enter in the key panel: a key, trimmed, is saved and then logged in with. A key that
     /// cannot be saved changes nothing, and its row says so with no word of saving it (ADR 0002).
-    pub(super) fn save_key(&mut self, transcript: &mut Vec<Entry>) {
+    pub(super) fn save_key(&mut self, transcript: &mut Entries) {
         let Some(Panel::Key {
             label,
             line,
@@ -423,7 +423,7 @@ impl Conversation {
     /// Consent given: the target becomes the Active Model and is saved as the default. A consent
     /// the Session no longer accepts, because its content changed, leaves the selection as it
     /// was.
-    pub(super) fn accept(&mut self, transcript: &mut Vec<Entry>) {
+    pub(super) fn accept(&mut self, transcript: &mut Entries) {
         let Some(Panel::Switch(panel)) = self.panel.take() else {
             return;
         };
@@ -451,7 +451,7 @@ impl Conversation {
     }
 
     /// Consent refused: the selection stays.
-    pub(super) fn refuse(&mut self, transcript: &mut Vec<Entry>) {
+    pub(super) fn refuse(&mut self, transcript: &mut Entries) {
         let Some(Panel::Switch(panel)) = self.panel.take() else {
             return;
         };
@@ -483,7 +483,7 @@ impl Conversation {
     }
 
     /// Both names share the Provider list. A Provider operand opens its focused row.
-    pub fn login(&mut self, provider: &str, line: String, transcript: &mut Vec<Entry>) {
+    pub fn login(&mut self, provider: &str, line: String, transcript: &mut Entries) {
         if provider.is_empty() {
             self.open_connect(line);
             return;
@@ -626,7 +626,7 @@ impl Conversation {
     /// so does an Active Model there; the history and the other Providers stay. Bare `/logout`,
     /// with `provider` empty, does so for the active Provider (ADR 0035), or names the connected
     /// Providers when none is active.
-    pub fn logout(&mut self, provider: &str, line: String, transcript: &mut Vec<Entry>) {
+    pub fn logout(&mut self, provider: &str, line: String, transcript: &mut Entries) {
         if let Some((p, label)) = provider.split_once(' ') {
             let label = label.trim();
             let mut store = self.sign_in_store();
@@ -723,7 +723,7 @@ impl Conversation {
         self.effort.levels(&model.provider, &model.id).choices
     }
 
-    pub fn effort(&mut self, level: &str, line: String, transcript: &mut Vec<Entry>) {
+    pub fn effort(&mut self, level: &str, line: String, transcript: &mut Entries) {
         let previous = self.effort_notice();
         self.apply_effort(level, line, transcript, true);
         let notice = self.effort_notice();
@@ -740,7 +740,7 @@ impl Conversation {
         &mut self,
         level: &str,
         line: String,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
         save: bool,
     ) {
         let message = match self.chat.active() {
@@ -813,7 +813,7 @@ impl Conversation {
 
     /// `/model <selector>`, typed as `line`: sets the Model, or opens the consent panel when the
     /// history would go to a new destination.
-    pub fn model(&mut self, selector: &str, line: String, transcript: &mut Vec<Entry>) {
+    pub fn model(&mut self, selector: &str, line: String, transcript: &mut Entries) {
         if selector.is_empty() {
             self.open_model_picker();
             return;
@@ -908,7 +908,7 @@ impl Conversation {
         result: Result<ModelRef, String>,
         selector: &str,
         line: String,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
     ) {
         let result = match result {
             Ok(_) => {

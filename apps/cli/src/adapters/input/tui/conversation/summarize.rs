@@ -1,7 +1,7 @@
 //! The rewind panel owns a partial compaction until it succeeds or is cancelled.
 use super::super::rewind::show_summary;
 use super::{
-    failure, selection, Conversation, Entry, Message, OperationResult, Panel, RewindSummary,
+    failure, selection, Conversation, Entries, Message, OperationResult, Panel, RewindSummary,
 };
 
 impl Conversation {
@@ -96,7 +96,7 @@ impl Conversation {
     pub(super) fn finish_summary(
         &mut self,
         boundary: RewindSummary,
-        transcript: &mut Vec<Entry>,
+        transcript: &mut Entries,
     ) -> Result<(), String> {
         let (path, checkpoints) = if let Some(journal) = &self.journal {
             let mut recorder = journal.lock().unwrap_or_else(|p| p.into_inner());

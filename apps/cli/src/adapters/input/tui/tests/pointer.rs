@@ -45,7 +45,8 @@ fn start(boot: &mut Boot) -> Shell<'_> {
         },
         group(),
         Entry::reply("READ-DONE".into()),
-    ];
+    ]
+    .into();
     shell
 }
 
@@ -1454,7 +1455,8 @@ mod result_kinds {
                 line: "echo tail".into(),
                 result: vec!["tail".into()],
             },
-        ];
+        ]
+        .into();
         let buf = painted(&shell);
         assert!(buf[(6, 10)].modifier.contains(Modifier::DIM));
         click(&mut shell, 6, 8);
@@ -1475,7 +1477,8 @@ mod result_kinds {
             shell.transcript = vec![Entry::Shell {
                 line: format!("seq 1 {n}"),
                 result: (1..=n).map(|i| i.to_string()).collect(),
-            }];
+            }]
+            .into();
             assert_eq!(shell.screen()[6 + n], format!("     {n}"));
             shell.transcript.push(Entry::Shell {
                 line: "echo tail".into(),
@@ -1521,7 +1524,8 @@ fn a_double_click_reads_only_the_rows_of_a_url_that_are_on_the_screen() {
                 },
                 Entry::reply(url.clone()),
                 Entry::reply(vec!["filler"; lines].join("\n")),
-            ];
+            ]
+            .into();
             let (_, frame) = shell.frame(None, 120, 40);
             let (above, skipped, _) = frame.transcript_view(120, 40).unwrap();
             let at = above.rows.iter().position(|row| row.contains("https://"));

@@ -1166,7 +1166,7 @@ fn escape_before_a_jobs_reply_keeps_the_users_rows() {
     shell.wait(|shell| !shell.conversation.busy());
     assert!(
         matches!(&shell.transcript[..], [kept @ .., Entry::Row(fired), Entry::Row(ended)]
-            if kept == before
+            if before == *kept
                 && fired.starts_with("∷ Running scheduled task")
                 && ended.starts_with("∷ Interrupted")),
         "{:?}",

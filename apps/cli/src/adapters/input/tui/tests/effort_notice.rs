@@ -65,7 +65,6 @@ fn draw(shell: &mut Shell) {
         )),
         message: None,
         shown: None,
-        printed: 0,
     };
     shell.draw(&mut drawing).unwrap();
     shell.conversation.drawn();

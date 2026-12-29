@@ -776,3 +776,50 @@ fn ctrl_c_clears_a_draft_before_it_stops_the_agent() {
         }
     }
 }
+
+/// fixtures/background/classic-launches-120x40.json, classic-two: in the classic renderer the
+/// rows of two sub-agents that one Turn launched in two replies stay, and the reply after them
+/// and the next Turn are drawn under them.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn the_classic_renderer_draws_the_reply_after_two_launches() {
+    let mut run = Run::new();
+    run.probe
+        .write_settings(r#"{"theme":"auto","tui":"default"}"#);
+    run.main(&[
+        Say::Call("toolu_alpha", call("Alpha task", "AGENT_ALPHA", json!({}))),
+        Say::Call("toolu_beta", call("Beta task", "AGENT_BETA", json!({}))),
+        Say::Text("BOTH-LAUNCHED"),
+        Say::Text("AFTER-DONE"),
+    ]);
+    run.agent("AGENT_ALPHA", "NEVER", true);
+    run.agent("AGENT_BETA", "NEVER", true);
+    let left = run.launch(
+        |_| {
+            vec![
+                wait_for("composer", MODEL),
+                text("type-run", MAIN),
+                keys("submit-run", &["Enter"]),
+                wait_for_within("launched", "Waiting for 2 background agents", 60_000),
+                text("type-after", "Say after."),
+                keys("submit-after", &["Enter"]),
+                wait_for_within("after", "AFTER-DONE", 60_000),
+            ]
+        },
+        Vec::new(),
+    );
+    let rows = left.rows("after");
+    let drawn = [
+        "● Agent(Alpha task)",
+        "● Agent(Beta task)",
+        "● BOTH-LAUNCHED",
+        "❯ Say after.",
+        "● AFTER-DONE",
+    ];
+    let at = drawn.map(|of| {
+        let found: Vec<_> = (0..rows.len()).filter(|n| rows[*n] == of).collect();
+        assert_eq!(found.len(), 1, "{of}: {rows:#?}");
+        found[0]
+    });
+    assert!(at.is_sorted(), "{rows:#?}");
+}

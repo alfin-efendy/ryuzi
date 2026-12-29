@@ -66,7 +66,7 @@ use super::skills::Invocation;
 use super::status::{self, Tab};
 use super::theme::{read_customs, Colours, Picker as ThemePicker, Theme};
 use super::tool_hooks::{self, ToolHooks};
-use super::view::{self, Entry, Laid};
+use super::view::{self, Entries, Entry, Laid};
 use super::wrap;
 use super::yes_no::{self, Press};
 use crate::adapters::input::{accounts, combos, debug, failure, selection};
@@ -506,7 +506,7 @@ fn resolve_points(points: &mut [Point], reopened: &Reopened, recorder: &Recorder
 
 /// A refused key belongs under the prompt (fixtures/terminal/error-401-120x40.json).
 /// Stream errors keep their detail row. Other failures are API notices.
-fn show_error(entries: &mut Vec<Entry>, status: Option<u16>, text: String) {
+fn show_error(entries: &mut Entries, status: Option<u16>, text: String) {
     if status == Some(401) {
         if let Some(Entry::Submitted { result, .. } | Entry::SlashPrompt { result, .. }) = entries
             .iter_mut()
@@ -950,7 +950,7 @@ fn account_selection_asks_before_sharing_history() {
         conversation.panel,
         Some(Panel::Account { confirm: false, .. })
     ));
-    let mut transcript = Vec::new();
+    let mut transcript = Entries::default();
     conversation.key(
         Key::Enter,
         Instant::now(),
@@ -975,7 +975,7 @@ fn resume_waits_for_cancelled_operation() {
         let _ = held.recv();
         Ok(OperationResult::Compacted("Late result".into()))
     });
-    let mut transcript = Vec::new();
+    let mut transcript = Entries::default();
     conversation.withdraw(&mut transcript);
     assert!(!conversation.busy());
     assert!(!conversation.can_resume());
@@ -1021,7 +1021,7 @@ fn a_disconnected_count_worker_leaves_a_local_notice_and_no_turn() {
         result,
         automatic: None,
     });
-    conversation.poll_operation(&mut Vec::new());
+    conversation.poll_operation(&mut Entries::default());
     drop(conversation);
     let (_, saved) = Writer::open(path, &scratch.0, Entrypoint::Shell).unwrap();
     assert_eq!(
@@ -1216,13 +1216,13 @@ impl Conversation {
         matches!(&self.panel, Some(Panel::Status { panel, .. }) if panel.tab == Tab::Usage)
     }
 
-    fn context_notice(&self, line: String, notice: String, transcript: &mut Vec<Entry>) {
+    fn context_notice(&self, line: String, notice: String, transcript: &mut Entries) {
         let result = vec![notice];
         self.command(&line, &result);
         transcript.push(Entry::Submitted { line, result });
     }
 
-    pub fn context(&mut self, line: String, all: bool, skills: usize, transcript: &mut Vec<Entry>) {
+    pub fn context(&mut self, line: String, all: bool, skills: usize, transcript: &mut Entries) {
         let inspection = match self.chat.inspection() {
             Ok(inspection) => inspection,
             Err(denied) => {
@@ -1307,7 +1307,7 @@ impl Conversation {
 
     /// Only Enter on a complete command initiates the summary. The helper sees
     /// the active route and tools, but its response cannot execute a tool.
-    pub fn compact(&mut self, line: String, args: &str, transcript: &mut Vec<Entry>) {
+    pub fn compact(&mut self, line: String, args: &str, transcript: &mut Entries) {
         let outgoing = match self.chat.compaction(args) {
             Ok(Some(request)) => request,
             Ok(None) => {
@@ -1376,7 +1376,7 @@ impl Conversation {
         operation.result = rx;
     }
 
-    fn poll_operation(&mut self, transcript: &mut Vec<Entry>) {
+    fn poll_operation(&mut self, transcript: &mut Entries) {
         let Some(op) = self.operation.as_ref() else {
             return;
         };
@@ -1590,7 +1590,7 @@ impl Conversation {
         self.panel = Some(Panel::Accounts(Box::new(panel)));
     }
 
-    fn account_key(&mut self, key: Key, transcript: &mut Vec<Entry>) {
+    fn account_key(&mut self, key: Key, transcript: &mut Entries) {
         use account_panel::Action;
         let mut store = self.sign_in_store();
         let Some(Panel::Accounts(panel)) = &mut self.panel else {
@@ -2024,7 +2024,7 @@ impl Conversation {
 
     /// Like print mode a launch only runs startup for a new Session. An interactive
     /// /resume has its own source after the selection is approved.
-    pub(super) fn open_launch(&mut self, recorder: Recorder, reopened: &Reopened) -> Vec<Entry> {
+    pub(super) fn open_launch(&mut self, recorder: Recorder, reopened: &Reopened) -> Entries {
         let mut rows = self.open_journal(recorder, reopened);
         if reopened.id.is_none() {
             self.generate_titles = true;
@@ -2037,7 +2037,7 @@ impl Conversation {
     /// `reopened` read back, is restored for the next prompt, after the launch selected its Model,
     /// and its transcript is returned, drawn as it was shown live with the places
     /// [`Conversation::with_actions`] gave.
-    pub fn open_journal(&mut self, recorder: Recorder, reopened: &Reopened) -> Vec<Entry> {
+    pub fn open_journal(&mut self, recorder: Recorder, reopened: &Reopened) -> Entries {
         self.session_name = reopened
             .records
             .iter()
@@ -2103,7 +2103,7 @@ impl Conversation {
 
     /// Runs the SessionStart hooks of `hook`'s source through the Session call; their notices
     /// join `rows`. The shell goes on when one blocks.
-    pub(super) fn session_start(&self, hook: Hook<'_>, rows: &mut Vec<Entry>) {
+    pub(super) fn session_start(&self, hook: Hook<'_>, rows: &mut Entries) {
         if let Some(hooks) = &self.hooks {
             let transcript = self.journal.as_ref().and_then(transcript_path);
             let started = hooks.session_start(transcript, hook);
@@ -2273,7 +2273,7 @@ impl Conversation {
 
     /// Sets the composer's rules to `color`, a name of /color's list or `default` for the theme's
     /// own, and records it with the command `line` (prompt-bar-colour-120x40.json).
-    pub(super) fn color(&mut self, line: String, color: &str, transcript: &mut Vec<Entry>) {
+    pub(super) fn color(&mut self, line: String, color: &str, transcript: &mut Entries) {
         let result = vec![match color {
             "default" => "Session color reset to default".to_owned(),
             _ => format!("Session color set to: {color}"),
@@ -2778,13 +2778,13 @@ impl Conversation {
             call.phase == Phase::Ran && call.tool == "Bash" && call.kind().is_none()
         });
         if let Some(call) = ran {
-            let mut entries = Vec::new();
+            let mut entries = Entries::default();
             call.record_run(&mut entries);
             let files = call.members().into_iter();
             files
                 .filter(|member| member.kind == grouped::Kind::Loaded)
                 .for_each(|file| running::join(file, &mut entries));
-            live.extend(entries.into_iter().map(reader::Live::Ended));
+            live.extend(Vec::from(entries).into_iter().map(reader::Live::Ended));
         }
         let group = self.active_group(now, width, previous);
         let grouped = group.is_some();
@@ -3434,7 +3434,7 @@ pub fn login_failed(error: LoginError) -> String {
 
 /// A login closed before it was done: the command and 'Login interrupted', as the comparator's
 /// Esc on its login menu (fixtures/access/login-menu-cancel-120x40.json).
-fn interrupted(line: String, transcript: &mut Vec<Entry>) {
+fn interrupted(line: String, transcript: &mut Entries) {
     transcript.push(Entry::Submitted {
         line,
         result: vec!["Login interrupted".into()],
@@ -3573,7 +3573,7 @@ mod tests {
         // Fullscreen draws every Turn, and the summary among the reads of its last one, above that
         // of the last round (compact-detail-edges-120x40.json). A sub-agent's transcript shows it
         // for its own.
-        let summaries = |rows: Vec<Entry>| {
+        let summaries = |rows: Entries| {
             assert!(matches!(&rows[0], Entry::Submitted { .. }), "{rows:#?}");
             let summary = |entry: &&Entry| matches!(entry, Entry::Summary(_));
             rows.iter().filter(summary).count()
@@ -3625,7 +3625,7 @@ mod tests {
         view.open_journal(Recorder::new(Box::new(Full)), &Reopened::default());
         view.service = |_, _| Err("The service was asked.".into());
         view.leave_for_agents(&[], "session", std::path::Path::new("ws"));
-        let mut transcript = Vec::new();
+        let mut transcript = Entries::default();
         let until = Instant::now() + Duration::from_secs(10);
         while transcript.is_empty() && Instant::now() < until {
             assert_eq!(view.handed_off(&mut transcript), None);
@@ -3668,7 +3668,7 @@ mod tests {
             .unwrap();
         let mut view = Conversation::new(chat, None, Box::new(|_| Ok(())));
         let now = Instant::now();
-        let mut transcript = Vec::new();
+        let mut transcript = Entries::default();
         view.submit("hello".into(), now, &mut transcript);
         while view.turn_running() {
             assert!(now.elapsed() < Duration::from_secs(5));
@@ -3700,7 +3700,7 @@ mod tests {
         chat.login("anthropic").unwrap();
         chat.login("openai").unwrap();
         let mut view = Conversation::new(chat, None, Box::new(|_| Ok(())));
-        let mut transcript = Vec::new();
+        let mut transcript = Entries::default();
         for waits in [true, false] {
             view.job_reports.passed = waits.then(|| "The loop was to go on.".into());
             view.model("openai::far", "/model openai::far".into(), &mut transcript);
@@ -3772,7 +3772,7 @@ mod tests {
             key,
             Instant::now(),
             (120, 40),
-            &mut Vec::new(),
+            &mut Entries::default(),
             &mut Default::default(),
             &mut Default::default(),
         );
@@ -3792,7 +3792,7 @@ mod tests {
         view.drawn();
         while view.deadline(now).is_some() {
             assert!(now.elapsed() < Duration::from_secs(5));
-            view.poll(now, &mut Vec::new(), &mut Default::default(), false);
+            view.poll(now, &mut Entries::default(), &mut Default::default(), false);
             thread::yield_now();
         }
         panel_content(view)
@@ -4053,7 +4053,7 @@ mod tests {
             Err("private error".into())
         });
         open_usage(&mut view, now, vec![first, second]);
-        let mut transcript = Vec::new();
+        let mut transcript = Entries::default();
         let mut queue = Default::default();
         view.poll(now, &mut transcript, &mut queue, false);
         let initial = view.panel(120).unwrap();
@@ -4116,7 +4116,7 @@ mod tests {
             .any(|row| row.contains("15% used"))
         {
             assert!(now.elapsed() < Duration::from_secs(5));
-            view.poll(now, &mut Vec::new(), &mut Default::default(), false);
+            view.poll(now, &mut Entries::default(), &mut Default::default(), false);
             thread::yield_now();
         }
         assert!(panel_content(&view).contains(&"  loading…".into()));
@@ -4170,7 +4170,7 @@ mod tests {
         open_usage(&mut view, now, vec![plan]);
         view.drawn();
         let interrupt = stop.recv_timeout(Duration::from_secs(5)).unwrap();
-        let mut transcript = Vec::new();
+        let mut transcript = Entries::default();
         let mut queue = Default::default();
         view.key(
             Key::Esc,
@@ -4536,7 +4536,7 @@ mod tests {
         call.failed = failed;
         call.phase = Phase::Ran;
         call.keep_result(content);
-        let mut entries = Vec::new();
+        let mut entries = Entries::default();
         call.record_run(&mut entries);
         let [Entry::Group(members)] = &entries[..] else {
             panic!("a search joins a group");
@@ -4557,7 +4557,7 @@ mod tests {
             call.failed = failed;
             call.phase = Phase::Ran;
             call.keep_result(content);
-            let mut entries = Vec::new();
+            let mut entries = Entries::default();
             call.record_run(&mut entries);
             let rows = entries[0].transcript_rows(120, true, false);
             assert!(

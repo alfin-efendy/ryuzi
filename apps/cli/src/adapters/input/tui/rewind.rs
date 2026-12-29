@@ -5,7 +5,7 @@ use super::draft::Draft;
 use super::grouped::Kind;
 use super::keys::Key;
 use super::option_clicks::Options;
-use super::view::Entry as Transcript;
+use super::view::{Entries, Entry as Transcript};
 use crate::domain::action::Content;
 use crate::domain::journal::RewindSummary;
 use crate::domain::rewind::Entry;
@@ -627,7 +627,7 @@ pub(super) const COMPACTED_HEAD: usize = 2;
 /// is of `reply`. The points of the prompts still drawn follow their entries; those of removed
 /// prompts go (fixtures/context/compact-classic-120x40.json, auto-compact-screen-120x40.json).
 pub fn replace_compacted(
-    entries: &mut Vec<Transcript>,
+    entries: &mut Entries,
     points: &mut Vec<Point>,
     compacted: Transcript,
     summary: String,
@@ -655,7 +655,7 @@ pub fn replace_compacted(
 /// first member of `reply` there, and the group stays one
 /// (fixtures/context/compact-detail-edges-120x40.json).
 pub(super) fn insert_summary(
-    entries: &mut Vec<Transcript>,
+    entries: &mut Entries,
     points: &mut [Point],
     summary: String,
     reply: Option<&Message>,
@@ -677,7 +677,7 @@ pub(super) fn insert_summary(
 
 /// Apply the same transcript edit live and while reading a journal.
 pub fn show_summary(
-    entries: &mut Vec<Transcript>,
+    entries: &mut Entries,
     points: &mut Vec<Point>,
     boundary: &RewindSummary,
     checkpoints: &[usize],
