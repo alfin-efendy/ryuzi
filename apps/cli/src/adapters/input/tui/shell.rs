@@ -4555,7 +4555,7 @@ mod tests {
         shell.transcript.push(Entry::Row("printed".into()));
         shell.transcript.print_to(1);
         let mut console = terminal::scripted("");
-        let mut previous = || Drawing {
+        let previous = || Drawing {
             screen: Screen::Classic(12),
             message: None,
             shown: None,
