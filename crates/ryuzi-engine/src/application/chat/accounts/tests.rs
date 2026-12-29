@@ -1,6 +1,7 @@
 //! A limit that moves a Session between the saved accounts of one Provider, against a recording
 //! Provider whose answers depend on the account, and a clock that only the test moves (ADR 0101).
 
+use std::cell::RefCell;
 use std::sync::atomic::Ordering::SeqCst;
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
@@ -128,15 +129,21 @@ impl Fixture {
         assert!(comes(|| self.went().len() >= count), "{:?}", self.went());
     }
 
-    /// Once the pause of any request is as `wanted` says.
-    fn lasts(&self, wanted: impl Fn(Option<Pause>) -> bool) {
-        let pause = || self.chat.accounts().pause(None);
-        assert!(comes(|| wanted(pause())), "{:?}", pause());
+    /// The first pause of any request that is as `wanted` says. It is the one that was looked at:
+    /// a moment later there may be none, while a request that waited goes out.
+    fn lasts(&self, wanted: impl Fn(&Pause) -> bool) -> Pause {
+        let last = RefCell::new(None);
+        let comes = comes(|| {
+            last.replace(self.chat.accounts().pause(None));
+            last.borrow().as_ref().is_some_and(&wanted)
+        });
+        let last = last.into_inner();
+        assert!(comes, "{last:?}");
+        last.unwrap()
     }
 
     fn paused(&self) -> Pause {
-        self.lasts(|pause| pause.is_some());
-        self.chat.accounts().pause(None).unwrap()
+        self.lasts(|_| true)
     }
 }
 
@@ -937,7 +944,7 @@ fn an_account_that_cannot_be_reached_for_now_is_tried_again() {
     assert_eq!(it.paused().left, 60);
     it.wallet.pass(60 + MARGIN);
     it.sent(3);
-    it.lasts(|pause| pause.is_some_and(|pause| pause.left == 120));
+    it.lasts(|pause| pause.left == 120);
     it.home.refuse("spare", None);
     it.wallet.pass(120 + MARGIN);
     assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
@@ -963,7 +970,7 @@ fn a_pause_tells_an_outage_and_not_used_up_accounts() {
         // It is there again, and at its limit.
         it.home.refuse("spare", Some(weekly(60)));
         it.wallet.pass(60 + MARGIN);
-        it.lasts(|pause| pause.is_some_and(|pause| pause.left > HOUR && !pause.unreached));
+        it.lasts(|pause| pause.left > HOUR && !pause.unreached);
         it.home.refuse("spare", None);
         it.wallet.pass(60 * HOUR);
         assert!(main.recv_timeout(PROMPT).unwrap().is_ok());
@@ -1045,7 +1052,9 @@ fn a_machine_that_wakes_without_a_network_loses_nothing_that_waits() {
         let before = it.went().len();
         it.wallet.pass(8 * HOUR);
         it.sent(before + 1);
-        it.paused();
+        // Both wait anew, and neither for the reset that passed.
+        it.lasts(|pause| pause.left > 0);
+        it.waiting(2);
         for label in labels {
             it.home.refuse(label, None);
         }

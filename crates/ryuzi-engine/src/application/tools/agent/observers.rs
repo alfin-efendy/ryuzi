@@ -37,7 +37,7 @@ use crate::domain::model::ModelRef;
 use crate::domain::observer::{
     delivery, escaped, sealed, tag_name, truncated, units, Item, Segment, CAP, PROMPT,
 };
-use crate::domain::permission::{Kind as RuleKind, Places};
+use crate::domain::permission::{DeclaredMode, Kind as RuleKind, Mode, Places};
 use crate::domain::session::Message;
 use crate::domain::turn::Usage;
 
@@ -1061,6 +1061,10 @@ fn blueprint<E: Effects>(actions: &Actions<E>, name: &str, kind: Kind<'_>) -> Bl
     child.foreground_child = false;
     child.active_agent = Some(name.to_owned());
     child.observer = true;
+    let named = file
+        .as_ref()
+        .and_then(|file| file.definition.permission_mode);
+    child.silent_observer = named == Some(DeclaredMode::Mode(Mode::DontAsk));
     child.hold_mode();
     child.mcp_tools.clear();
     child.untold_guidance.clear();
@@ -1513,7 +1517,7 @@ mod tests {
     use super::*;
     use crate::application::tools::agent::Switches;
     use crate::application::tools::tests::{call, places, reply, Memory};
-    use crate::application::tools::{Answer, Check, Grant, Mode};
+    use crate::application::tools::{Answer, Check, Grant};
     use crate::domain::agent::agent;
     use crate::domain::permission::{Rule, Source};
     use crate::domain::turn::Reply;
@@ -1851,32 +1855,60 @@ mod tests {
         }
     }
 
-    /// One armed in dontAsk asks nobody when the Session goes on to plan while a delivery runs, as
-    /// a sub-agent whose definition names dontAsk (chunk-4zpg8dzx.js, `es`; read from source).
+    /// Nobody is asked for an observer when the Session goes on to plan while a delivery runs, where
+    /// it was armed in dontAsk or its type names that, as for a sub-agent whose definition does.
+    /// One whose delivery began while the Session planned asks as any other does
+    /// (chunk-4zpg8dzx.js, `es`; read from source, not measured).
     #[test]
     fn an_observer_that_asks_nobody_asks_nobody_once_the_session_plans() {
-        let mut memory = Memory::default();
-        let (mut actions, observing, _deliveries) = lead(&mut memory);
-        actions.judged().entrypoint = Entrypoint::Shell;
-        actions.set_shell_mode(Mode::DontAsk);
-        actions.observed_turn_begins(&Message::User("Task".into()), true);
-        let observer = actions.tap.as_ref().unwrap().observers[0].clone();
-        let segment = Segment {
-            items: Vec::new(),
-            prompt: Some("Task".into()),
-            opens: true,
-        };
-        observing.post(&observer, segment);
-        let mut other = Memory::default();
-        let (mut worker, ..) = observer.next(&observing, &mut other, home).unwrap();
-        worker.judged().agents = Scope::Child(vec!["Write"]);
-        actions.set_shell_mode(Mode::Plan);
-        let input = r#"{"file_path":"D:\\p\\ws\\a.txt","content":"x"}"#;
-        let Check::ModeDenied(refused) = worker.check(&call("w", "Write", input)) else {
-            panic!("the Write is not refused");
-        };
-        let expected = "Permission to use Write has been denied. ";
-        assert!(refused.content.starts_with(expected), "{}", refused.content);
+        for (armed, named, began, asks) in [
+            (Mode::DontAsk, None, Mode::DontAsk, false),
+            (Mode::Default, Some("dontAsk"), Mode::Default, false),
+            (Mode::AcceptEdits, Some("dontAsk"), Mode::Default, false),
+            (Mode::Default, Some("dontAsk"), Mode::Plan, true),
+            (Mode::Default, Some("acceptEdits"), Mode::Default, true),
+            (Mode::Default, None, Mode::Default, true),
+        ] {
+            let mut memory = Memory::default();
+            let (mut actions, observing, _deliveries) = lead(&mut memory);
+            for watcher in &mut Arc::make_mut(&mut actions.agents.file_agents)[1..] {
+                watcher.definition.permission_mode = named.and_then(DeclaredMode::parse);
+            }
+            actions.judged().entrypoint = Entrypoint::Shell;
+            actions.set_shell_mode(armed);
+            actions.observed_turn_begins(&Message::User("Task".into()), true);
+            let observer = actions.tap.as_ref().unwrap().observers[0].clone();
+            // That delivery, and then one to the same observer that begins in plan.
+            for (began, asks) in [(began, asks), (Mode::Plan, true)] {
+                let segment = Segment {
+                    items: Vec::new(),
+                    prompt: Some("Task".into()),
+                    opens: true,
+                };
+                observing.post(&observer, segment);
+                actions.set_shell_mode(began);
+                let mut other = Memory::default();
+                let (mut worker, ..) = observer.next(&observing, &mut other, home).unwrap();
+                worker.judged().agents = Scope::Child(vec!["Write"]);
+                actions.set_shell_mode(Mode::Plan);
+                let input = r#"{"file_path":"D:\\p\\ws\\a.txt","content":"x"}"#;
+                let what = format!("armed in {armed:?}, type {named:?}, began in {began:?}");
+                match worker.check(&call("w", "Write", input)) {
+                    Check::Ask(_) => assert!(asks, "{what}: asks"),
+                    Check::ModeDenied(refused) => {
+                        assert!(!asks, "{what}: {}", refused.content);
+                        let expected = "Permission to use Write has been denied. ";
+                        assert!(refused.content.starts_with(expected), "{}", refused.content);
+                    }
+                    other => panic!("{what}: {other:?}"),
+                }
+                // Back in default, only what it is held to keeps one from asking.
+                actions.set_shell_mode(Mode::Default);
+                let check = worker.check(&call("w", "Write", input));
+                let asks = began != Mode::DontAsk;
+                assert_eq!(matches!(check, Check::Ask(_)), asks, "{what}: {check:?}");
+            }
+        }
     }
 
     /// The observers that a hook of their type keeps from starting are named once each, whoever

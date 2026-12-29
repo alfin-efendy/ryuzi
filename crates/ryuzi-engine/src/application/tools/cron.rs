@@ -1045,17 +1045,13 @@ impl<E: Effects> Actions<E> {
         among.filter_map(|job| job.next).reduce(f64::min)
     }
 
-    /// Whether a job that the conversation in hand made, or one that /clear emptied before it, is
-    /// still to run in the main conversation, or was missed and is still to be told of: one that
-    /// this Session alone keeps, or a durable one that names the Session. Another Session's durable
-    /// job holds nothing of this conversation.
+    /// Whether a job is still to run in the main conversation, or was missed and is still to be
+    /// told of, that holds words of a conversation of this process: one that this Session alone
+    /// keeps, or a durable one made in a Session that this process has or had in hand, whichever
+    /// way it left that. The durable job of any other Session holds nothing of these.
     pub(super) fn holds_own_job(&self) -> bool {
-        let made_here = |made: &String| {
-            (self.session.as_ref()).is_some_and(|(id, _)| {
-                id == made || (self.emptied.get(id)).is_some_and(|before| before.contains(made))
-            })
-        };
-        let own = |job: &Job| !job.durable || job.session.as_ref().is_some_and(made_here);
+        let had = |made: &String| self.had.contains(made);
+        let own = |job: &Job| !job.durable || job.session.as_ref().is_some_and(had);
         let missed = || self.judged().cron.watch().missed.iter().any(own);
         self.next_due(|job| job.agent.is_none() && own(job))
             .is_some()
@@ -1975,17 +1971,21 @@ mod tests {
         assert!(actions.due_scheduled(at + HOUR).is_some());
     }
 
-    /// A saved job counts as the conversation's own while that is in hand, and once /clear emptied
-    /// it, however often: also after it ran, where an earlier process made it, and where /resume
-    /// went to another Session and came back. One of another Session counts for none, and /resume
-    /// leaves the jobs of the Session left behind.
+    /// A saved job counts from when this shell first has the Session that made it in hand, also
+    /// where an earlier process made it, and goes on counting: after it ran, once /clear emptied
+    /// that conversation, and in each Session that /resume goes to. One of a Session that this
+    /// shell never had in hand counts in none, nor does one that names no Session.
     #[test]
-    fn a_saved_job_counts_for_the_conversation_that_made_it() {
+    fn a_saved_job_counts_once_this_shell_had_its_session() {
         let results = PathBuf::new;
         let mut memory = Memory::default();
         let mut actions = Actions::new(Policy::default(), places(), &mut memory);
         let others = earlier("00000000", "7 * * * *", now());
-        put(&mut actions, json!([others]));
+        let nobodys = with(
+            earlier("00000001", "7 * * * *", now()),
+            json!({"createdBySessionId": null}),
+        );
+        put(&mut actions, json!([others, nobodys]));
         actions.look_for_jobs(now());
         actions.set_session("one", results());
         assert!(actions.next_scheduled().is_some() && !actions.awaits_reports());
@@ -1999,18 +1999,10 @@ mod tests {
         let at = made["nextFireAt"].as_f64().unwrap().ceil() as i64;
         while actions.due_scheduled(at).unwrap().prompt != "Daily." {}
         assert!(actions.awaits_reports());
-        actions.leave_session();
-        actions.set_session("four", results());
-        assert!(!actions.awaits_reports());
-        for (back, counts) in [
-            ("three", true),
-            ("four", false),
-            ("two", true),
-            ("one", true),
-        ] {
+        for resumed in ["four", "three", "one"] {
             actions.leave_session();
-            actions.set_session(back, results());
-            assert_eq!(actions.awaits_reports(), counts, "{back}");
+            actions.set_session(resumed, results());
+            assert!(actions.awaits_reports(), "{resumed}");
         }
 
         let mut memory = Memory::default();
@@ -2021,8 +2013,11 @@ mod tests {
         );
         put(&mut actions, json!([own]));
         actions.look_for_jobs(now());
-        actions.set_session("one", results());
-        assert!(actions.awaits_reports());
+        for (session, counts) in [("two", false), ("one", true), ("two", true)] {
+            actions.leave_session();
+            actions.set_session(session, results());
+            assert_eq!(actions.awaits_reports(), counts, "{session}");
+        }
     }
 
     /// cron-durable-120x40.json, recurring-late: matches that passed while no shell was open run

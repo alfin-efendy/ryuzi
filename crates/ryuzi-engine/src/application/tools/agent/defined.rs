@@ -146,7 +146,10 @@ impl Judgement {
         if let Some(held) = self.held_to {
             let current = self.shell_mode();
             match held.widens(current) {
-                true => self.asks_nobody |= held == Mode::DontAsk && current == Mode::Plan,
+                true => {
+                    let silent = held == Mode::DontAsk || self.silent_observer;
+                    self.asks_nobody |= silent && current == Mode::Plan;
+                }
                 false => self.change_to(held),
             }
         }
