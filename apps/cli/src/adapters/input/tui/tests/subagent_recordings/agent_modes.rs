@@ -105,14 +105,9 @@ fn choices(shell: &Shell<'_>) -> Vec<String> {
     choices
 }
 
-/// The key the recorded launch `case` answered its sub-agent's first dialog with. A No ends a
-/// sub-agent here unless it plans, with or without a mode of its own (ledger, R14), so one that
-/// goes on without planning gets a Yes.
+/// The key the recorded launch `case` answered its sub-agent's first dialog with.
 fn first_key(case: &Value) -> Key {
-    let refused = case["childWrites"][0] == "refused";
-    let ends = refused && case["session"] == "dontAsk" && case["definition"] == "default";
     match case["keys"].as_str().unwrap() {
-        _ if ends => Key::Char('1'),
         "2 in the first dialog" => Key::Char('2'),
         "shift+tab in the first dialog" => Key::BackTab,
         "Escape in the first dialog" => Key::Esc,
@@ -221,14 +216,8 @@ fn replay(recording: &Value, case: &Value, moves: bool) {
         let file = record.file(&path);
         assert_eq!(file.is_some(), written, "{name}, {id}");
     };
-    for (id, key) in [("one", Some(first_key(case))), ("two", None)] {
-        let recorded = &case["childWrites"][usize::from(id == "two")];
-        let outcome = match recorded.as_str().unwrap() {
-            // The one refused in the recording that is allowed here ([`first_key`]).
-            "refused" if key == Some(Key::Char('1')) => "written",
-            outcome => outcome,
-        };
-        wrote(id, outcome);
+    for (at, id) in ["one", "two"].into_iter().enumerate() {
+        wrote(id, case["childWrites"][at].as_str().unwrap());
     }
     let main = recorded_choices(case, "main.txt");
     if main.is_some() || case["mainWrite"].is_string() {
@@ -267,8 +256,7 @@ fn a_dialog_within_the_call_gives_the_choices_of_the_session() {
     let recording = recording();
     for case in recording["launches"].as_array().unwrap() {
         let name = case["case"].as_str().unwrap();
-        // A sub-agent that does not plan ends at a No here, whatever its definition names.
-        if name.starts_with("fg-") && name != "fg-default-none-esc" {
+        if name.starts_with("fg-") {
             replay(&recording, case, false);
         }
     }
@@ -282,7 +270,7 @@ fn a_dialog_in_the_background_gives_the_choices_of_the_session() {
     let recording = recording();
     for case in recording["launches"].as_array().unwrap() {
         let name = case["case"].as_str().unwrap();
-        if name.starts_with("bg-") && name != "bg-default-none-esc" {
+        if name.starts_with("bg-") {
             replay(&recording, case, false);
             replay(&recording, case, true);
         }
@@ -482,5 +470,189 @@ fn skill(name: &str) -> Command {
             model_invocable: true,
             workflow: None,
         }),
+    }
+}
+
+/// The ways the person refuses the call in the dialog that is open: Escape (recorded), No, and No
+/// with words of theirs.
+const REFUSALS: [(&str, &[Key]); 3] = [
+    ("Escape", &[Key::Esc]),
+    ("No", &[Key::Char('3')]),
+    (
+        "words",
+        &[Key::Down, Key::Down, Key::Tab, Key::Char('W'), Key::Enter],
+    ),
+];
+
+/// Presses `keys` once a sub-agent's question about a Write is on the screen: a dialog takes none
+/// before. They close it, which Ctrl+C does not: that answers nothing.
+fn refuse(shell: &mut Shell<'_>, keys: &[Key]) {
+    shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
+    let screen = shell.screen();
+    assert!(screen.iter().any(|row| row == "   3. No"), "{screen:#?}");
+    shell.key(Key::CtrlC);
+    assert!(shell.conversation.panel(WIDTH).is_some());
+    for key in keys {
+        shell.key(*key);
+    }
+    assert!(shell.conversation.panel(WIDTH).is_none(), "{keys:?}");
+}
+
+/// Asserts that the call `id`, a Write of `{id}.txt`, was refused by `way`, and did not run.
+fn assert_refused(record: &ToolRecord, id: &str, way: &str) {
+    let (said, error) = answer(&record.provider.requests(), id);
+    let first = "Permission for this tool use was denied. ";
+    assert!(error && said.starts_with(first), "{way}, {id}: {said}");
+    assert_eq!(
+        said.ends_with(":\nW"),
+        way == "words",
+        "{way}, {id}: {said}"
+    );
+    let file = record.file(&format!(r"D:\p\ws\{id}.txt"));
+    assert!(file.is_none(), "{way}, {id}");
+}
+
+fn write_here(id: &str) -> Vec<Content> {
+    let path = format!(r"D:\p\ws\{id}.txt");
+    vec![tool_call(
+        id,
+        "Write",
+        json!({"file_path": path, "content": "TEXT\n"}),
+    )]
+}
+
+/// Two sub-agents ask and the person refuses both, in every way: each is told and goes on to its
+/// final message, which the main conversation takes up. In the background, where the one's
+/// question waits for the other's, with the Turn that launched them over and with it still
+/// running; and within the calls that it waits for, where the second starts after the first.
+#[test]
+fn two_sub_agents_go_on_after_their_calls_are_refused() {
+    const IDS: [&str; 2] = ["one", "two"];
+    for (way, keys) in REFUSALS {
+        for (background, busy) in [(true, false), (true, true), (false, true)] {
+            let launch = |id: &str| {
+                let input = json!({"description": "Write it", "prompt": format!("Write {id}."),
+                    "subagent_type": "reviewer", "run_in_background": background});
+                tool_call(&format!("agent-{id}"), "Agent", input)
+            };
+            let mut turns = vec![IDS.map(launch).to_vec()];
+            turns.extend(vec![vec![]; if background && busy { 5 } else { 4 }]);
+            turns.extend(vec![text("MAIN_DONE"); 3]);
+            let mut provider = anthropic().turns(turns);
+            let asks = IDS.map(|id| provider.hold_prompt(&format!("Write {id}.")));
+            let ends = IDS.map(|id| provider.hold_prompt(id));
+            let main = (background && busy).then(|| provider.hold_prompt("agent-one"));
+            let setup = Setup {
+                agents: vec![reviewer(None, &["Write"])],
+                switches: match background {
+                    true => Switches {
+                        fork: Fork::Off,
+                        ..Switches::default()
+                    },
+                    false => within(),
+                },
+                ..Setup::default()
+            };
+            let mut boot = Boot::default();
+            let (mut shell, record) = background_shell_from(&mut boot, provider, setup);
+            shell.enter("Delegate it.");
+            if background {
+                shell.wait(|shell| {
+                    record.provider.requests().len() == 4 && shell.conversation.busy() == busy
+                });
+            }
+            for (ask, id) in asks.iter().zip(IDS) {
+                ask.send(write_here(id)).unwrap();
+            }
+            if background {
+                for _ in IDS {
+                    refuse(&mut shell, keys);
+                }
+                // Both are told, and work on. A running Turn holds what counts them.
+                shell.wait(|_| record.provider.requests().len() == 6);
+                assert!(busy || shell.conversation.agent_count() == 2, "{way}");
+            }
+            for (end, id) in ends.iter().zip(IDS) {
+                if !background {
+                    refuse(&mut shell, keys);
+                }
+                end.send(text(&format!("CHILD_{id}"))).unwrap();
+            }
+            if let Some(main) = main {
+                main.send(text("MAIN_ONE")).unwrap();
+            }
+            shell.wait(|shell| {
+                let requests = record.provider.requests();
+                let said = format!("{:?}", requests.last().unwrap().messages);
+                let told = said.contains("CHILD_one") && said.contains("CHILD_two");
+                told && !shell.conversation.busy()
+            });
+            for id in IDS {
+                assert_refused(&record, id, way);
+            }
+            assert_eq!(shell.conversation.agent_count(), 0, "{way}");
+            let screen = shell.screen().join("\n");
+            assert!(!screen.contains("Interrupted"), "{way}: {screen}");
+            assert!(screen.contains("MAIN_DONE"), "{way}: {screen}");
+            assert!(record.rules().is_empty(), "{way}");
+        }
+    }
+}
+
+/// The person refuses the call of a sub-agent's own sub-agent: that one goes on, and the one that
+/// waits for it hears of its end as of any other, in the background and within the call.
+#[test]
+fn a_nested_sub_agent_goes_on_after_a_refused_call() {
+    for (way, keys) in REFUSALS {
+        for background in [true, false] {
+            let launch = |id: &str, prompt: &str, background: bool| {
+                let input = json!({"description": "Do it", "prompt": prompt,
+                    "subagent_type": "general-purpose", "run_in_background": background});
+                vec![tool_call(id, "Agent", input)]
+            };
+            let mut turns = vec![launch("agent-outer", "OUTER_TASK", background)];
+            turns.extend(vec![vec![]; 4]);
+            turns.extend(vec![text("MAIN_DONE"); 2]);
+            let mut provider = anthropic().turns(turns);
+            let held = ["OUTER_TASK", "INNER_TASK", "one", "agent-inner"];
+            let [outer, inner, refused, ended] = held.map(|held| provider.hold_prompt(held));
+            let setup = Setup {
+                switches: match background {
+                    true => Switches {
+                        fork: Fork::Off,
+                        ..Switches::default()
+                    },
+                    false => within(),
+                },
+                ..Setup::default()
+            };
+            let mut boot = Boot::default();
+            let (mut shell, record) = background_shell_from(&mut boot, provider, setup);
+            shell.enter("Delegate it.");
+            let nested = launch("agent-inner", "INNER_TASK", false);
+            outer.send(nested).unwrap();
+            inner.send(write_here("one")).unwrap();
+            refuse(&mut shell, keys);
+            let carries = |id: &str| {
+                let requests = record.provider.requests();
+                let result = |message: &Message| {
+                    matches!(message, Message::UserBlocks(blocks) if blocks.iter().any(|block|
+                        matches!(block, Content::ToolResult(result) if result.tool_use_id == id)))
+                };
+                (requests.iter()).any(|request| request.messages.last().is_some_and(result))
+            };
+            shell.wait(|_| carries("one"));
+            assert_refused(&record, "one", way);
+            refused.send(text("INNER_DONE")).unwrap();
+            ended.send(text("OUTER_DONE")).unwrap();
+            let told = || {
+                let requests = record.provider.requests();
+                format!("{:?}", requests.last().unwrap().messages).contains("OUTER_DONE")
+            };
+            shell.wait(|shell| told() && !shell.conversation.busy());
+            let (said, error) = answer(&record.provider.requests(), "agent-inner");
+            assert!(!error, "{way}: {said}");
+            assert_eq!(shell.conversation.agent_count(), 0, "{way}");
+        }
     }
 }

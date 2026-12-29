@@ -246,8 +246,7 @@ impl<E: Effects> ChildRequest<E> {
 }
 
 /// How a background sub-agent ended: with its final message, failed for this reason, or stopped
-/// by its cancellation handle, an interrupt or a refused call, with nothing for the main
-/// conversation to take up.
+/// by its cancellation handle or an interrupt, with nothing for the main conversation to take up.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
     Completed(Final),
