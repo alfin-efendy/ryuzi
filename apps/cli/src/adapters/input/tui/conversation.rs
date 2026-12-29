@@ -306,6 +306,8 @@ pub struct Conversation {
     one_go: Option<Instant>,
     /// The answer held back last in that time, unless another key was typed since.
     held_back: Option<super::keys::Input>,
+    /// The edits of the draft, which hold back every question that nobody asked for.
+    pub(super) typing: super::typing::Typing,
     /// The command's dialog with options to click, and when a frame first showed it.
     dialog_shown: Option<(clicks::Dialogue, Instant)>,
     /// The question about another Provider that is open, and when a frame first showed it.
@@ -1792,6 +1794,7 @@ impl Conversation {
             prompt_first: None,
             one_go: None,
             held_back: None,
+            typing: Default::default(),
             dialog_shown: None,
             release_shown: None,
             powerup_start: Instant::now(),
@@ -2641,14 +2644,46 @@ impl Conversation {
     /// open, or its answer is not Yes and the Turn has not
     /// taken it yet.
     pub fn asking(&self) -> bool {
-        matches!(self.panel, Some(Panel::Permission(_)))
-            || matches!(&self.panel, Some(Panel::Switch(switch))
+        matches!(
+            self.panel.as_ref().or(self.agents.deferred.as_ref()),
+            Some(Panel::Permission(_))
+        ) || matches!(&self.panel, Some(Panel::Switch(switch))
                 if matches!(switch.reason, SwitchReason::SubAgents(_)))
             || self
                 .running
                 .as_ref()
                 .and_then(|running| running.calls.call.as_ref())
                 .is_some_and(|call| call.phase == Phase::Asking)
+    }
+
+    /// Whether a question waits at `now` only because the draft is being edited.
+    pub(super) fn question_waits(&self, now: Instant) -> bool {
+        self.typing.holds(now) && self.question_pending()
+    }
+
+    /// Whether a permission prompt asks at `now` and does not wait for the draft: the person is
+    /// notified of one that they could have seen.
+    pub(super) fn asks_in_view(&self, now: Instant) -> bool {
+        self.asking() && !self.question_waits(now)
+    }
+
+    /// Whether a question has come that no panel shows yet.
+    pub(super) fn question_pending(&self) -> bool {
+        self.panel.is_none()
+            && (self.agents.deferred.is_some()
+                || (self.running.as_ref()).is_some_and(|running| running.waiting.is_some())
+                || self.review_waits()
+                || self.chat.elsewhere().question().is_some())
+    }
+
+    /// Whether a background agent's question waits, and whether one of the Turn does.
+    #[cfg(test)]
+    pub(super) fn waiting_questions(&self) -> (bool, bool) {
+        let running = self.running.as_ref();
+        (
+            self.agents.deferred.is_some(),
+            running.is_some_and(|running| running.waiting.is_some()),
+        )
     }
 
     pub fn rewind_open(&self) -> bool {
@@ -2857,7 +2892,7 @@ impl Conversation {
             self.panel,
             Some(Panel::Permission(_) | Panel::Collect(_) | Panel::Plan(_))
         ) {
-            if self.agents.asking.is_some() || self.running.is_none() {
+            if self.agents.asks() || self.running.is_none() {
                 self.agents.deferred = self.panel.take();
             } else if let (Some(running), Some(prompt)) = (&mut self.running, self.panel.take()) {
                 running.waiting = Some(prompt);
@@ -2909,11 +2944,13 @@ impl Conversation {
         }
     }
 
-    pub fn show_waiting_prompt(&mut self) {
+    /// Opens the question that waits, unless a panel is open or the draft is being edited at
+    /// `now`.
+    pub fn show_waiting_prompt(&mut self, now: Instant) {
         if self.panel.is_some() {
             // Earlier input can open a panel over an already drawn question.
             self.waiting_covered();
-        } else {
+        } else if !self.typing.holds(now) {
             self.panel = self
                 .agents
                 .deferred
@@ -2937,12 +2974,16 @@ impl Conversation {
                     }
                     panel => Some(panel),
                 });
+            if self.panel.is_some() {
+                self.typing.release(now);
+            }
         }
     }
 
+    /// A frame showed the open prompt long enough ago for an answer.
     #[cfg(test)]
     pub fn drawn(&mut self) {
-        self.drawn_at(1, Instant::now());
+        self.drawn_at(1, Instant::now() - super::keys::ONE_GO);
     }
 
     /// Record the publication that transferred input to this prompt at `now`.
@@ -2951,6 +2992,7 @@ impl Conversation {
         if self.prompt_shown() == Some(false) {
             self.prompt_appeared = Some(now);
             self.prompt_first = Some(frame);
+            self.question_appeared(now);
         }
         self.dialog_drawn(now);
         match &mut self.panel {
@@ -3051,6 +3093,7 @@ impl Conversation {
             .chain(demo)
             .chain(self.peers_deadline(now))
             .chain(self.scheduled_deadline(now))
+            .chain(self.typing.deadline(now))
             .chain(self.agents.deadline())
             .chain(self.workflows.deadline(now))
             .chain((self.workflows.notice.iter().map(|(_, until)| *until)).filter(|at| *at > now))

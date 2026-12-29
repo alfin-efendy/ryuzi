@@ -18,6 +18,14 @@ impl Conversation {
         if key == Key::Esc && matches!(&self.panel, Some(Panel::Permission(p)) if !p.drawn) {
             self.defer_prompt();
         }
+        // An interrupt while the Turn's question waits for the draft is the question's own No
+        // (fixtures/authorization/question-while-typing-120x40.json, escape-*).
+        if key == Key::Esc && self.panel.is_none() && !self.detailed && self.typing.holds(read) {
+            self.panel = self.running.as_mut().and_then(|r| r.waiting.take());
+            if let Some(Panel::Permission(prompt)) = &mut self.panel {
+                prompt.drawn = true;
+            }
+        }
         if key == Key::CtrlB && self.panel.is_some() {
             return true;
         }
@@ -862,7 +870,8 @@ impl Conversation {
             }
             _ => answer,
         };
-        if self.agents.asking.take().is_some() {
+        if self.agents.asks() {
+            self.agents.asking = None;
             let _ = prompt.reply.send(answer);
             return;
         }

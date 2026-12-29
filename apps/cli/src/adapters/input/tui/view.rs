@@ -2299,6 +2299,9 @@ pub struct Frame<'a> {
     pub spinner: Option<String>,
     /// The tip row under the spinner row.
     pub tip: Option<String>,
+    /// A question waits until the draft is not edited any more, which a row above the composer
+    /// says in the place of the spinner ([`super::typing`]).
+    pub waiting: bool,
     pub panel: Option<Vec<String>>,
     pub(super) plan: Option<super::plan::Layout<'a>>,
     /// The cursor cell the panel draws, as its row from the panel's first and its column.
@@ -2657,8 +2660,15 @@ impl Frame<'_> {
                 Role::Rule,
             );
         }
+        // The row of a question that waits is the composer's: what stands above the composer
+        // stands above it and a blank row
+        // (fixtures/authorization/question-while-typing-120x40.json).
+        if let (true, Some(row)) = (self.waiting, top.checked_sub(2)) {
+            put(row, super::typing::WAITING, Role::Notice);
+        }
+        let top_above = self.top_above(top);
         // The open list, ending on the notice row, and its first row.
-        let list = match (self.menu.as_ref(), top.checked_sub(2)) {
+        let list = match (self.menu.as_ref(), top_above.checked_sub(2)) {
             (Some(menu), Some(bottom)) => {
                 let rows = menu.fullscreen(width);
                 let from = (bottom + 1).saturating_sub(rows.len());
@@ -2699,11 +2709,11 @@ impl Frame<'_> {
             put(row, text, role);
         }
         let tip = self.tip.as_deref().filter(|_| self.spinner.is_some());
-        let above_tip = top.checked_sub(3 + usize::from(tip.is_some()));
+        let above_tip = top_above.checked_sub(3 + usize::from(tip.is_some()));
         if let (0, Some(spinner), Some(row)) = (scroll, &self.spinner, above_tip) {
             put(row, spinner, Role::Plain);
         }
-        if let (0, Some(tip), Some(row)) = (scroll, tip, top.checked_sub(3)) {
+        if let (0, Some(tip), Some(row)) = (scroll, tip, top_above.checked_sub(3)) {
             put(row, tip, Role::Plain);
         }
         if let (true, Some(last)) = (scroll > 0, end.checked_sub(1)) {
@@ -2735,7 +2745,7 @@ impl Frame<'_> {
                 );
             }
         }
-        match (list, top.checked_sub(2)) {
+        match (list, top_above.checked_sub(2)) {
             (Some((from, rows)), _) => {
                 for (row, text) in (from..).zip(&rows) {
                     put(row, text, Role::Plain);
@@ -3547,7 +3557,13 @@ impl Frame<'_> {
         let lower = height
             .saturating_sub(footer.len() + self.status_height(shown, footer.len(), height) + 1);
         let top = lower.checked_sub(shown)?;
-        Some((top, top.saturating_sub(2)))
+        Some((top, self.top_above(top).saturating_sub(2)))
+    }
+
+    /// The row over which the notice and what is above it stand, with the composer's first row at
+    /// `top`: two rows higher while a question waits.
+    fn top_above(&self, top: usize) -> usize {
+        top.saturating_sub(2 * usize::from(self.waiting))
     }
 
     /// Once new entries arrive, measuring from the bottom would move the text
@@ -4244,6 +4260,9 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
         rows.push(spinner.clone());
         rows.extend(frame.tip.clone());
         rows.push(String::new());
+    }
+    if frame.waiting {
+        rows.extend([String::new(), super::typing::WAITING.to_owned()]);
     }
     rows.push(frame.draft.upper_rule(width, None));
     let (cursor_row, cursor_column) = frame.draft.cursor;

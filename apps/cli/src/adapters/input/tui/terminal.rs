@@ -180,9 +180,17 @@ impl Status {
     /// the frames from the first one after Yes. We apply this to permission prompts generally.
     /// AskUserQuestion and plan dialogs were not measured and keep the animation.
     /// The first marked title follows the composer's first frame by [`FIRST_TITLE`].
-    /// The notification due at `now` is written first.
-    pub fn update(&mut self, name: &str, busy: bool, asking: bool, now: Instant) -> io::Result<()> {
-        let notification = self.notifier.update(busy, asking, now);
+    /// The notification due at `now` is written first. Its time counts from when the prompt is
+    /// `in_view`, which it is not while it waits for the draft.
+    pub fn update(
+        &mut self,
+        name: &str,
+        busy: bool,
+        asking: bool,
+        in_view: bool,
+        now: Instant,
+    ) -> io::Result<()> {
+        let notification = self.notifier.update(busy, in_view, now);
         if !notification.is_empty() {
             write(&notification)?;
         }

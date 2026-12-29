@@ -516,7 +516,7 @@ fn the_review_page_refuses_keys_for_that_time_too() {
             lines[row].clone()
         };
         for _ in 0..3 {
-            shell.conversation.drawn_at(1, shown);
+            shell.conversation.drawn_at(1, shown - 2 * WINDOW);
             answer_line(&shell);
             for key in [Key::Char('1'), Key::Enter] {
                 shell.input(Input::Key(key), shown, WIDTH, HEIGHT);

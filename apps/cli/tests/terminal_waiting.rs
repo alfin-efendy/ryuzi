@@ -100,6 +100,56 @@ fn waiting_keys_s_send_now() {
     assert_eq!(blocks[1]["text"].str(), "second prompt");
 }
 
+/// A question that comes while a word is typed waits in a row above the composer, takes none of
+/// its characters, and shows once the typing stops
+/// (fixtures/authorization/question-while-typing-120x40.json, typing-3s).
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn waiting_for_the_draft() {
+    let probe = Probe::new();
+    let ws = probe.dir(r"home\ws");
+    probe.seed_profile(&[&ws]);
+    let root = probe.dir("mock");
+    let path = root.join("write.sse");
+    let input = r#"{"file_path":"race.txt","content":"RACE_FILE\n"}"#;
+    fs::write(&path, tool_use_script("msg_w", "w", "Write", input)).unwrap();
+    let mock = MockProvider::start_with(&root, &["--queue-events", path.to_str().unwrap()]);
+    let mut steps = vec![
+        wait_for("composer", &format!("{PRODUCT} v{VERSION}")),
+        text("prompt", "Write."),
+        quick(keys("send", &["Enter"])),
+    ];
+    // Digits that answer a question: 3 s of them.
+    for i in 0..15 {
+        steps.push(quick(text(&format!("digit-{i}"), "1")));
+        steps.push(quick(sleep(&format!("gap-{i}"), 200)));
+    }
+    steps.extend([
+        quick(wait_for("waiting", "Waiting for permission…")),
+        wait_for("question", "Do you want to create race.txt?"),
+        keys("refuse", &["Escape"]),
+        wait_for("refused", "Rejected write to race.txt"),
+    ]);
+    steps.extend(exit_by_ctrl_c_twice());
+    let capture = probe.launch_with(
+        &["--permission-mode", "default"],
+        &ws,
+        (120, 40),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+        ],
+    );
+    let draft = format!("❯\u{a0}{}", "1".repeat(15));
+    let waiting = capture.screen("waiting");
+    assert_eq!(row(waiting, 35), "  Waiting for permission…");
+    assert_eq!(row(waiting, 37), draft);
+    assert_eq!(row(capture.screen("refused"), 37), draft);
+    assert_eq!(capture.exit_code(), 0);
+    assert!(!ws.join("race.txt").exists());
+}
+
 fn replay(id: &str) {
     let fixture = common::fixture("sessions/waiting-prompts-120x40.json");
     let case = fixture["cases"]

@@ -47,11 +47,13 @@ fn row_at(shell: &Shell, text: &str, (width, height): (usize, usize)) -> usize {
         .unwrap_or_else(|| panic!("{text:?} is not shown: {screen:#?}"))
 }
 
-/// Runs the shell to its prompt and publishes the prompt's frame at `shown`.
+/// Runs the shell to its prompt and publishes the prompt's frame at `shown`. A key that is pressed
+/// next answers it.
 pub(super) fn publish(shell: &mut Shell, shown: Instant) {
     shell.take_until(|s| s.conversation.undrawn_prompt());
     shell.screen();
     shell.conversation.drawn_at(1, shown);
+    shell.conversation.typing_paused();
 }
 
 /// A published `mkdir marker` or Edit prompt, its record and the time of its frame.
@@ -695,13 +697,13 @@ fn cover(shell: &mut Shell) {
     for key in command.chain([Key::Enter]) {
         shell.read_input(Some(0), Input::Key(key), Instant::now(), WIDTH, HEIGHT);
     }
-    shell.conversation.show_waiting_prompt();
+    shell.conversation.reopen_prompt();
     assert!(
         !shell.conversation.prompt_owns_interrupt(None),
         "not covered"
     );
     shell.key(Key::Esc);
-    shell.conversation.show_waiting_prompt();
+    shell.conversation.reopen_prompt();
 }
 
 /// The prompt of a background agent, which no Turn holds, is covered and appears anew as well.

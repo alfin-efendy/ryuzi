@@ -215,7 +215,7 @@ fn question_early_enter() {
     // A separate write already read when the dialog is about to draw.
     deliver(&console, "\r");
     for _ in "/permissions\r".chars() {
-        shell.conversation.show_waiting_prompt();
+        shell.conversation.reopen_prompt();
         assert!(shell.conversation.undrawn_prompt());
         console.draw_prompt(|| panic!("drew before Enter")).unwrap();
         let Some(Event::Input(input)) = console.next(None).unwrap() else {
@@ -238,7 +238,7 @@ fn question_early_enter() {
         }
         shell.input(Input::Key(Key::Esc), Instant::now(), 120, 40);
     }
-    shell.conversation.show_waiting_prompt();
+    shell.conversation.reopen_prompt();
     assert!(shell.conversation.undrawn_prompt());
     console
         .draw_prompt(|| {
@@ -394,7 +394,7 @@ fn turn_keys_late_paste() {
 }
 
 fn take(console: &mut Console, shell: &mut Shell<'_>) -> Vec<Effect> {
-    shell.conversation.show_waiting_prompt();
+    shell.conversation.reopen_prompt();
     let Some(Event::Input(input)) = console.next(None).unwrap() else {
         panic!("expected input");
     };
@@ -1949,11 +1949,11 @@ fn turn_keys_boundary_refocus() {
             .inputs
             .extend([Input::Key(Key::Esc), Input::Key(Key::Enter)]);
         take(&mut console, &mut shell);
-        shell.conversation.show_waiting_prompt();
+        shell.conversation.reopen_prompt();
         assert!(shell.conversation.undrawn_prompt());
         assert!(!console.draw_prompt(|| panic!("queued Enter")).unwrap());
         take(&mut console, &mut shell);
-        shell.conversation.show_waiting_prompt();
+        shell.conversation.reopen_prompt();
         assert!(shell.conversation.undrawn_prompt());
         assert!(console.draw_prompt(|| Ok(())).unwrap());
         shell.conversation.drawn();
@@ -1986,18 +1986,19 @@ fn turn_keys_renderer_switch() {
             // Enter was read after the old frame, before its replacement.
             deliver(&console, "\r");
             take(&mut console, &mut shell);
-            shell.conversation.show_waiting_prompt();
+            shell.conversation.reopen_prompt();
             assert!(shell.conversation.undrawn_prompt());
             // A key pending at publication still belongs to the composer.
             console.available = || Ok(1);
             assert!(console.draw_prompt(|| Ok(())).unwrap());
             shell.conversation.drawn_at(console.frame, Instant::now());
             deliver(&console, "1\r");
-            for _ in 0..2 {
-                take(&mut console, &mut shell);
-                assert_eq!(shell.composer.draft().text(), "1");
-                assert!(shell.conversation.modal());
-            }
+            take(&mut console, &mut shell);
+            assert_eq!(shell.composer.draft().text(), "1");
+            shell.conversation.reopen_prompt();
+            take(&mut console, &mut shell);
+            assert_eq!(shell.composer.draft().text(), "1");
+            assert!(shell.conversation.modal());
             send_at(&console, console.frame, "\r", Instant::now() + PAUSE);
             take(&mut console, &mut shell);
             assert!(!shell.conversation.modal());
@@ -2425,7 +2426,7 @@ fn encoded_interrupts_exit_within_the_window() {
         let at = Instant::now() - Duration::from_secs(2);
         let mut press = |console: &mut Console, at| {
             send_at(console, 0, interrupt, at);
-            shell.conversation.show_waiting_prompt();
+            shell.conversation.reopen_prompt();
             let until = Instant::now() + Duration::from_secs(1);
             let Some(Event::Input(input)) = console.next(Some(until)).unwrap() else {
                 panic!("{interrupt:?} was read as no key");

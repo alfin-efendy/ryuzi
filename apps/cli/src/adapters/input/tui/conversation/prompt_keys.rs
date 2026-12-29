@@ -62,7 +62,14 @@ impl Conversation {
             Some(_) => self.typed(read),
             // What was typed before a consent panel had stood for a moment did not come this far.
             None if self.history_frame().is_some() => Typed::After,
-            None => return true,
+            None => {
+                // The composer has the key, but a question waits: what is typed in one go with it,
+                // such as the repeats of a held Enter, must not answer that as it opens.
+                if input.types() && self.question_pending() {
+                    self.key_went_past(at + self.read_late);
+                }
+                return true;
+            }
         };
         let taken = match typed {
             Typed::Before => false,
@@ -104,10 +111,32 @@ impl Conversation {
         }
     }
 
+    /// A frame showed the open question for the first time at `now`. What would approve it right
+    /// then was typed for the draft (fixtures/authorization/question-while-typing-120x40.json,
+    /// release-* and direct-*). The next page of a question answers one that the person sees.
+    pub(super) fn question_appeared(&mut self, now: Instant) {
+        let asks = match &self.panel {
+            Some(Panel::Collect(dialog)) => !dialog.page_changed,
+            Some(Panel::Permission(_) | Panel::Plan(_) | Panel::PeerReview(_)) => true,
+            _ => false,
+        };
+        if asks {
+            self.one_go = self.one_go.max(Some(self.typing.answered_from(now)));
+        }
+    }
+
     /// As after a pause, when no key is typed in one go with the last one.
     #[cfg(test)]
     pub fn typing_paused(&mut self) {
         self.one_go = None;
+    }
+
+    /// Opens the question that an early key put back, as if the last edit of the draft were long
+    /// ago: what guards it from the keys around its frame holds without that wait too.
+    #[cfg(test)]
+    pub fn reopen_prompt(&mut self) {
+        self.typing.left_alone();
+        self.show_waiting_prompt(Instant::now());
     }
 
     fn in_one_go(&self, at: Instant) -> bool {
