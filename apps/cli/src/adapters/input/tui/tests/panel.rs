@@ -4636,7 +4636,8 @@ fn clear_keeps_an_added_folder_and_names_it_in_the_new_environment() {
 }
 
 /// settings-key-order-and-detailed-view-120x40's detailed-ctrlc-draft and detailed-ctrlc-empty:
-/// Ctrl+C leaves the detailed view and keeps the draft, and a second Ctrl+C exits.
+/// Ctrl+C leaves the detailed view, keeps the draft and arms no exit, and a second one clears the
+/// draft.
 #[test]
 fn ctrl_c_leaves_the_detailed_view_and_keeps_the_draft() {
     let mut boot = Boot::default();
@@ -4645,9 +4646,11 @@ fn ctrl_c_leaves_the_detailed_view_and_keeps_the_draft() {
     shell.key(Key::CtrlO);
     assert_eq!(shell.screen()[39], view::DETAILED_FOOTER);
     assert!(shell.key(Key::CtrlC).is_empty(), "the session stays open");
-    assert_eq!(shell.screen()[39], "  Press Ctrl-C again to exit");
+    assert_eq!(shell.screen()[39], "  ⏸ manual mode on");
     assert_eq!(shell.composer.draft().text(), "c09 draft");
-    assert_eq!(shell.key(Key::CtrlC), [Effect::Exit]);
+    assert!(shell.key(Key::CtrlC).is_empty(), "the session stays open");
+    assert!(shell.composer.draft().is_empty());
+    assert_eq!(shell.screen()[39], "  Press Ctrl-C again to exit");
 }
 
 /// detailed-ctrld and detailed-paste: Ctrl+D, once or twice, and a paste leave the detailed view

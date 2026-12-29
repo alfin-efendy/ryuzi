@@ -222,6 +222,8 @@ pub(super) type Queue = std::collections::VecDeque<Effect>;
 enum Bound {
     Input(Input),
     Command(String),
+    /// The running Turn stops as Esc stops it, wherever the footer's pointer is.
+    Stop,
 }
 
 /// What running a key's action did.
@@ -230,6 +232,8 @@ enum Ran {
     Done,
     /// The handler of this key is the action's effect.
     Key(Key),
+    /// The running Turn stops ([`Bound::Stop`]).
+    Stop,
     /// The handlers get this input in the key's place.
     Input(Input),
     /// The action has no effect here.
@@ -479,8 +483,11 @@ impl Shell<'_> {
         // (chunk-7efwbsvy.js `NCe` and `pvo`; fixtures/terminal/vim-turn-keys-120x40.json).
         let vim_escape = input == Input::Key(Key::Esc) && self.composer.vim_editing();
         let interrupts = matches!(input, Input::Key(Key::CtrlC | Key::CtrlD));
-        let mut input = match self.bind(input, before_prompt, read, now, width, height) {
+        let bound = self.bind(input, before_prompt, read, now, width, height);
+        let stops = matches!(bound, Ok(Bound::Stop));
+        let mut input = match bound {
             Ok(Bound::Input(input)) => input,
+            Ok(Bound::Stop) => Input::Key(Key::Esc),
             Ok(Bound::Command(name)) => {
                 self.composer.has_session_store = self.session_data.is_some();
                 let effects = self.composer.bound_command(&name);
@@ -520,22 +527,28 @@ impl Shell<'_> {
             if self.conversation.prompt_owns_interrupt(before_prompt) {
                 return Vec::new();
             }
+            // A draft is cleared before the background agents are stopped
+            // (fixtures/background/draft-interrupt-120x40.json, agent-*-late).
+            let clears = !panel && !self.composer.draft().is_empty();
             // A press at the idle prompt that cancels the pending wake-up keeps the draft and does
             // not count toward the exit (fixtures/background/loop-lifetime-120x40.json, ctrl-c and
-            // ctrl-c-draft). Background agents are stopped by the same press (chunk-7efwbsvy.js;
-            // not measured).
-            if !panel
-                && !self.conversation.detailed()
-                && !self.conversation.busy()
-                && self.cancel_wake_up(now)
-                && !self.conversation.agents_running()
-            {
+            // ctrl-c-draft). Without a draft the same press stops the background agents
+            // (draft-interrupt-120x40.json, wakeagent-one-late and wakeagent-none-late).
+            if !panel && !self.conversation.busy() && self.cancel_wake_up(now) {
+                if !clears {
+                    self.conversation.stop_agents(&mut self.transcript);
+                }
                 return Vec::new();
             }
             // A press that stops the background agents says how to exit
             // (fixtures/background/second-interrupt-120x40.json).
-            let modal = panel || self.conversation.detailed() || self.conversation.agents_running();
+            let modal = panel || (!clears && self.conversation.agents_running());
             if self.composer.interrupt(read, modal) {
+                // The press before it cleared a draft and left them at work, and no text was
+                // typed since (draft-interrupt-120x40.json, agent-one-pair and agent-one-retype).
+                if !panel && !clears {
+                    self.conversation.stop_agents(&mut self.transcript);
+                }
                 if self.ask_exit(None) {
                     return Vec::new();
                 }
@@ -544,7 +557,7 @@ impl Shell<'_> {
                 return Vec::new();
             } else if panel {
                 input = Input::Key(Key::Esc);
-            } else if self.conversation.stop_agents(&mut self.transcript) {
+            } else if !clears && self.conversation.stop_agents(&mut self.transcript) {
                 return Vec::new();
             }
         }
@@ -678,10 +691,8 @@ impl Shell<'_> {
         if !self.conversation.modal() && self.composer.shortcut_input(&input, shortcut_room) {
             return Vec::new();
         }
-        if self
-            .conversation
-            .background_input(&input, self.composer.draft().is_empty(), now)
-        {
+        let empty = self.composer.draft().is_empty();
+        if !stops && self.conversation.background_input(&input, empty, now) {
             return Vec::new();
         }
         if input == Input::Key(Key::CtrlG) && self.conversation.reviewed_script().is_some() {
@@ -782,8 +793,10 @@ impl Shell<'_> {
             }
             // Up and Ctrl+P take the queued prompts back on the draft's first row, before the
             // history (chunk-vd2jpngb.js `Dr`; fixtures/terminal/suggestion-queue-keys-120x40.json).
+            // A draft Ctrl+C cleared comes back before them (chunk-7efwbsvy.js `q0`).
             Input::Key(Key::Up | Key::CtrlP)
                 if self.has_prompts()
+                    && !self.composer.brings_cleared_back()
                     && self.composer.up_reaches_history(view::text_width(width)) =>
             {
                 self.recall_waiting();
@@ -1248,12 +1261,57 @@ impl Shell<'_> {
                     Ran::Done => Err(Vec::new()),
                     Ran::Effect(effect) => Err(vec![effect]),
                     Ran::Key(bound) => pass(bound),
+                    Ran::Stop => Ok(Bound::Stop),
                     Ran::Input(input) => Ok(Bound::Input(input)),
                     Ran::Nothing if chord => Err(Vec::new()),
                     Ran::Nothing => pass(key),
                 }
             }
         }
+    }
+
+    /// The effect of `app:interrupt`, bound to `key`.
+    fn interrupt(&mut self, key: Key, chord: bool, read: Instant, now: Instant) -> Ran {
+        let other = chord || key.handler() != Key::CtrlC;
+        if self.export.is_some() || self.conversation.panel_open() {
+            return Ran::Key(Key::CtrlC);
+        }
+        // The detailed transcript and the history search are left by their own actions, which
+        // Ctrl+C is bound to there; this one does nothing
+        // (fixtures/background/draft-interrupt-120x40.json, transcript-none-rebound and
+        // agent-search-rebound).
+        if self.conversation.detailed() || self.composer.searching() {
+            return Ran::Done;
+        }
+        // In an agent's view the press is that agent's alone, and closes the view; beside a
+        // running Turn it is the Turn's too. It arms no exit (draft-interrupt-120x40.json,
+        // viewed-*-late and viewedturn-*-late; team-interrupt-120x40.json, t-ctrl-c).
+        let viewed = self.conversation.interrupt_viewed();
+        // A running Turn is stopped as Esc stops it, and the press does not arm the exit;
+        // with a draft waiting, the Turn keeps its prompt and shows its interruption row
+        // (fixtures/terminal/ctrlc-during-turn-120x40.json). A compaction and a command of
+        // shell mode are stopped alike (fixtures/background/exit-dialog-kinds-120x40.json,
+        // compacting and shell-mode-ctrlc). Otherwise, also while a stopped Turn still winds
+        // down (fixtures/background/second-interrupt-120x40.json), and as the second press
+        // after one that armed the exit (a dialog's), the double press.
+        let busy = self.conversation.busy();
+        let stops = busy && !self.conversation.stopping();
+        if stops && (viewed || other || !self.composer.exit_armed(read)) {
+            return Ran::Stop;
+        }
+        if !viewed && !other {
+            return Ran::Key(Key::CtrlC);
+        }
+        // Another key bound to it, with no Turn to stop, cancels the pending wake-up and, with
+        // no draft, stops the background agents. It clears no draft and has no part in the double
+        // press, which are Ctrl+C's own (draft-interrupt-120x40.json, *-rebound).
+        if !busy {
+            self.cancel_wake_up(now);
+        }
+        if !viewed && self.composer.draft().is_empty() {
+            self.conversation.stop_agents(&mut self.transcript);
+        }
+        Ran::Done
     }
 
     /// The effect of `action`, bound to `key`: the handler of the key it is run as, or its own.
@@ -1272,33 +1330,16 @@ impl Shell<'_> {
             return Ran::Done;
         }
         Ran::Key(match action {
-            // A running Turn is stopped as Esc stops it, and the press does not arm the exit;
-            // with a draft waiting, the Turn keeps its prompt and shows its interruption row
-            // (fixtures/terminal/ctrlc-during-turn-120x40.json). A compaction and a command of
-            // shell mode are stopped alike (fixtures/background/exit-dialog-kinds-120x40.json,
-            // compacting and shell-mode-ctrlc). Otherwise, also while a stopped Turn still winds
-            // down (fixtures/background/second-interrupt-120x40.json), and as the second press
-            // after one that armed the exit (a dialog's), the double press.
-            "app:interrupt"
-                if self.conversation.busy()
-                    && !self.conversation.stopping()
-                    && self.export.is_none()
-                    && !self.conversation.modal()
-                    && !self.composer.exit_armed(read) =>
-            {
-                Key::Esc
-            }
-            "app:interrupt" => Key::CtrlC,
+            "app:interrupt" => return self.interrupt(key, chord, read, now),
             "app:exit" => Key::CtrlD,
             "app:toggleTranscript" => Key::CtrlO,
-            // Ctrl+C leaves the detailed transcript as it did (it arms the exit); Esc and q leave
-            // it with the draft kept. The reference's cancel keys are inactive on its transcript
-            // screen (chunk-7efwbsvy.js), so a running Turn runs on.
+            // Ctrl+C, Esc and q leave the detailed transcript, with the draft kept and no exit
+            // armed (draft-interrupt-120x40.json, transcript*). The reference's cancel keys are
+            // inactive on its transcript screen (chunk-7efwbsvy.js), so a running Turn runs on.
             "transcript:toggleShowAll" if self.composer.classic => {
                 self.conversation.show_all = !self.conversation.show_all;
                 return Ran::Done;
             }
-            "transcript:exit" if key == Key::CtrlC => Key::CtrlC,
             "transcript:exit" => {
                 self.conversation.leave_detailed();
                 return Ran::Done;
@@ -2005,6 +2046,7 @@ impl Shell<'_> {
         let notice = (self.conversation).back_to_worktree(&mut opened, &self.workspace);
         self.shown = self.conversation.place(shown_folder(&self.folder()));
         self.session = opened.id;
+        self.composer.forget_cleared(None);
         self.conversation.set_session_id(&self.session);
         self.transcript = self
             .conversation
@@ -2044,6 +2086,7 @@ impl Shell<'_> {
                     .then(|| self.session.clone());
                 view::set_max_prose_width(settings::max_prose_width(&self.workspace));
                 self.session = opened.id;
+                self.composer.forget_cleared(None);
                 self.conversation.set_session_id(&self.session);
                 self.conversation.clear(opened.recorder);
                 self.clear_discovered_skills();

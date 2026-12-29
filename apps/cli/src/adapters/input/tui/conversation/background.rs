@@ -1605,6 +1605,56 @@ impl Conversation {
         true
     }
 
+    /// Ctrl+C in an agent's view: the agent stops, or the row of one that does not run goes, and
+    /// the view closes. The others run on (fixtures/background/draft-interrupt-120x40.json,
+    /// viewedtwo-*-late). Whether a view was open.
+    pub(in super::super) fn interrupt_viewed(&mut self) -> bool {
+        let Some(id) = self.viewed_agent().map(str::to_owned) else {
+            return false;
+        };
+        // One that a message resumes now is stopped too.
+        self.take_handed_agents();
+        self.stop_or_clear(&id);
+        true
+    }
+
+    /// `x` on the row of the agent `id`, or Ctrl+C in its view, which closes: one that runs
+    /// stops, any other's row goes.
+    fn stop_or_clear(&mut self, id: &str) {
+        let agents = &mut self.agents;
+        let (at, on) = (agents.focus, agents.pointed());
+        agents.view.take_if(|view| view == id);
+        // A stopped teammate's row keeps the pointer; x again clears it
+        // (team-in-process-120x40.json, t-kill).
+        if agents.mates.member(id).is_some() {
+            agents.stop_mate(id);
+            return;
+        }
+        if agents.mates.clear(id) {
+            // Nothing of it is left to stop.
+        } else if agents.observers.rests(id) {
+            // The row goes, and nothing more is told to it (x-ended).
+            agents.end_observer(id);
+        } else if agents.failed_elapsed.remove(id).is_some() {
+            agents.finished.retain(|task| task.task.id != id);
+            agents.known.retain(|task| task.id != id);
+        } else if agents.stopped_at(id).is_some() {
+            agents.stopped.retain(|(row, _)| row.task.id != id);
+            agents.known.retain(|task| task.id != id);
+        } else if !agents.finished.iter().any(|task| task.task.id == id) {
+            self.stop_sub_agent(id);
+            return;
+        }
+        // The pointer goes from the row to the one above, `main`'s for the first, while there is
+        // one (subagent-row-ends-120x40.json, view-other-x-run-2 and two-clear-run-1).
+        agents.focus = at;
+        match on.as_deref() == Some(id) {
+            true => agents.focus = at.and_then(|at| at.checked_sub(1)),
+            false => agents.point(on),
+        }
+        agents.focus = agents.focus.filter(|_| agents.listed() > 0);
+    }
+
     /// `x` on the row of the running sub-agent `id`: it stops, also while a Turn runs, its row
     /// stays, and the main conversation hears of it once no Turn runs
     /// (subagent-row-ends-120x40.json, stopped-run-2 and stopped-busy-run-2).
@@ -1709,34 +1759,8 @@ impl Conversation {
             Input::Key(Key::CtrlO) if agents.view.is_some() => return false,
             Input::Key(Key::Char('x')) if other.is_some() => {
                 if let Some(id) = other {
-                    // A stopped teammate's row keeps the pointer; x again clears it
-                    // (team-in-process-120x40.json, t-kill).
-                    if agents.mates.member(&id).is_some() {
-                        agents.stop_mate(&id);
-                        return true;
-                    }
-                    if agents.mates.clear(&id) {
-                        // Nothing of it is left to stop.
-                    } else if agents.observers.rests(&id) {
-                        // The row goes, and nothing more is told to it (x-ended).
-                        let at = agents.focus;
-                        agents.end_observer(&id);
-                        agents.focus = at;
-                    } else if agents.failed_elapsed.remove(&id).is_some() {
-                        agents.finished.retain(|task| task.task.id != id);
-                        agents.known.retain(|task| task.id != id);
-                    } else if agents.stopped_at(&id).is_some() {
-                        agents.stopped.retain(|(row, _)| row.task.id != id);
-                        agents.known.retain(|task| task.id != id);
-                    } else {
-                        self.stop_sub_agent(&id);
-                        return true;
-                    }
+                    self.stop_or_clear(&id);
                 }
-                // The pointer goes to the row above, `main`'s for the first, while there is one
-                // (subagent-row-ends-120x40.json, view-other-x-run-2 and two-clear-run-1).
-                let above = agents.focus.and_then(|at| at.checked_sub(1));
-                agents.focus = above.filter(|_| agents.listed() > 0);
             }
             _ => {
                 agents.focus = None;
