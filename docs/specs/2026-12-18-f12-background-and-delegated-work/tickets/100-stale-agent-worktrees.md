@@ -2,7 +2,7 @@
 id: f12-background-and-delegated-work/100
 type: story
 title: "Clean up worktrees that no agent uses any more"
-status: draft
+status: done
 blocked_by: [26, 50]
 covers: [R61, R66]
 areas: [agent-worktree-cleanup]
@@ -34,11 +34,11 @@ Produces (exact, because later tickets and the ledger build on it):
 
 ## Acceptance criteria
 
-- [ ] AC1 The cleanup is recorded on a repository with seeded worktrees: old and young, clean, changed, with a commit no remote has, locked by a live and by an ended process, and one whose name is not an agent's. Verify: a new recording `worktree-cleanup-print.json` in `tests/fixtures/background/`.
-- [ ] AC2 An old agent worktree without work is removed with its branch; every other case of AC1 is kept. Verify: a test for each case that looks at the folder and the branch.
-- [ ] AC3 Only worktrees under `.ryuzi/worktrees` that carry an agent's name and that Ryuzi made are looked at, and only in a trusted Workspace. A link in one is not followed. Verify: a test with a junction to a folder outside.
-- [ ] AC4 The cleanup delays no start and no exit, and a failure of git is written to the debug log alone. Verify: a test with a git that does not answer.
-- [ ] AC5 The ledger rows of R61 and R66 name the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
+- [x] AC1 The cleanup is recorded on a repository with seeded worktrees: old and young, clean, changed, with a commit no remote has, locked by a live and by an ended process, and one whose name is not an agent's. Verify: a new recording `worktree-cleanup-print.json` in `tests/fixtures/background/`.
+- [x] AC2 An old agent worktree without work is removed with its branch; every other case of AC1 is kept. Verify: a test for each case that looks at the folder and the branch.
+- [x] AC3 Only worktrees under `.ryuzi/worktrees` that carry an agent's name and that Ryuzi made are looked at, and only in a trusted Workspace. A link in one is not followed. Verify: a test with a junction to a folder outside.
+- [x] AC4 The cleanup delays no start and no exit, and a failure of git is written to the debug log alone. Verify: a test with a git that does not answer.
+- [x] AC5 The ledger rows of R61 and R66 name the new proof, and what this ticket builds leaves the gap. Verify: `make docs-check` prints no failure for the family's `ledger.md`.
 
 ## Test seam
 
@@ -59,9 +59,4 @@ Out of scope: worktrees of `-w` and EnterWorktree, which a person made; the clea
 
 ## Open questions
 
-When does the cleanup run? The reference runs it with its daily cleanup, whose period is `cleanupPeriodDays`. In Ryuzi that cleanup is f06-sessions-and-history/14, which is ready and not built.
-
-- Option A: wait for that ticket and run as one more step of its cleanup, with its period and its record of the last run.
-- Option B: run on its own at the start of a Session in a repository.
-
-Recommendation: option A. It gives one background cleanup and one setting, and nothing is lost by waiting, because a kept worktree harms no work.
+None. Decided by the orchestrator on 2026-12-29: the cleanup of f06-sessions-and-history/14 is not built, so this one runs by itself. It runs in the background after the start of a Session in a trusted repository, at most once a day for each repository; `worktree-cleanup.json` in Ryuzi's data folder holds the time of the last run. The age limit is `cleanupPeriodDays` with the reference's default of 30 days. `remove_old` in `crates/ryuzi-engine/src/adapters/output/git/worktree/cleanup.rs` is the one function that f06-sessions-and-history/14 can call as a step of its daily cleanup, in place of the run at the start of a Session.
