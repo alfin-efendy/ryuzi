@@ -6,10 +6,13 @@ mod common;
 use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
-    exit_by_ctrl_c_twice, fixture_rows, keys, observe_text, post, quick, row, sleep, text, tree,
-    wait_for, wait_for_inverse, wait_for_single_click, wait_gone, Probe, PRODUCT, VERSION,
+    checkpoint, exit_by_ctrl_c_twice, fixture_rows, keys, observe_text, post, quick, row, sleep,
+    text, tree, wait_for, wait_for_inverse, wait_for_single_click, wait_gone, Probe, PRODUCT,
+    VERSION,
 };
 use std::fs;
+use std::thread;
+use std::time::{Duration, Instant};
 
 macro_rules! replays {
     ($($name:ident => $case:literal,)+) => {$(
@@ -262,6 +265,13 @@ fn replay(id: &str) {
         steps.push(quick(keys(&format!("keys{i}"), &names)));
         steps.push(quick(sleep(&format!("action{i}"), 500)));
     }
+    // What the person did, or the end of the read, starts a second request before the first
+    // reply is released.
+    let early = match id {
+        "q-after-result" | "q-escape" | "s-esc-two" | "s-send-now" => 2,
+        _ => 1,
+    };
+    steps.push(checkpoint(quick(sleep("asked", 0))));
     steps.push(tick("release", 100));
     for step in case["steps"].array() {
         let label = step["label"].str();
@@ -283,12 +293,24 @@ fn replay(id: &str) {
         steps.push(snapshot);
     }
     steps.extend(exit_by_ctrl_c_twice());
-    let capture = probe.launch_with(
+    let asked = |log: &[Json]| {
+        let requests = log.iter().filter(|r| r["type"].str() == "request");
+        let models = requests.map(|r| Json::parse(r["bodyUtf8"].str())["model"].str().to_owned());
+        models.filter(|asked| asked == model).count()
+    };
+    let capture = probe.launch_observed(
         &["--permission-mode", "default"],
         &ws,
         (120, 40),
         &steps,
         &env,
+        |record| {
+            let until = Instant::now() + Duration::from_secs(60);
+            while record["label"].str() == "asked" && asked(&mock.log()) < early {
+                assert!(Instant::now() < until, "{id}: no request {early}");
+                thread::sleep(Duration::from_millis(20));
+            }
+        },
     );
     let ran = ws.join("key-marker").is_dir();
     if id == "s-send-now" {
@@ -390,24 +412,9 @@ fn replay(id: &str) {
     }
     let log = mock.finish_log();
     // Escape and the chord must dispatch before the held stream is released.
-    let before_release = log
-        .iter()
-        .take_while(|r| r["type"].str() != "tick" || r["n"].integer() != 100)
-        .filter(|r| {
-            r["type"].str() == "request" && Json::parse(r["bodyUtf8"].str())["model"].str() == model
-        })
-        .count();
-    assert_eq!(
-        before_release,
-        if matches!(
-            id,
-            "q-after-result" | "q-escape" | "s-esc-two" | "s-send-now"
-        ) {
-            2
-        } else {
-            1
-        }
-    );
+    let released = |r: &Json| r["type"].str() == "tick" && r["n"].integer() == 100;
+    let release = log.iter().position(released).unwrap();
+    assert_eq!(asked(&log[..release]), early);
     let requests: Vec<_> = log
         .iter()
         .filter(|r| r["type"].str() == "request")

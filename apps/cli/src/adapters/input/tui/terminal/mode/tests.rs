@@ -77,7 +77,7 @@ fn waiting_chord_ends_on_resize() {
     let mut console = console();
     let mut screen = drawing(40);
     deliver(&console, "\x18");
-    console.wake.send(Received::Resize).unwrap();
+    console.wake.send(Received::Resize(Instant::now())).unwrap();
     deliver(&console, "z");
     for _ in 0..3 {
         step(&mut shell, &mut console, &mut screen);
@@ -1467,7 +1467,7 @@ fn turn_keys_frame_size_at_key() {
         };
         if after == Size::new(120, 40) {
             // A transient resize, already restored when the shell looks.
-            console.wake.send(Received::Resize).unwrap();
+            console.wake.send(Received::Resize(Instant::now())).unwrap();
             step(&mut shell, &mut console, &mut screen);
         }
         send_at(&console, 1, "\r", Instant::now() + Duration::from_secs(1));
@@ -1530,10 +1530,10 @@ fn turn_keys_frame_launch_grow() {
 fn turn_keys_frame_launch_resize() {
     let mut console = console();
     let now = Instant::now();
-    console.wake.send(Received::Resize).unwrap();
+    console.wake.send(Received::Resize(Instant::now())).unwrap();
     send_at(&console, 1, "\x1b[A", now + Duration::from_millis(500));
     send_at(&console, 1, "\r", now + Duration::from_millis(500));
-    console.wake.send(Received::Resize).unwrap();
+    console.wake.send(Received::Resize(Instant::now())).unwrap();
     send_at(&console, 3, "\r", now + Duration::from_secs(1));
     console.wake.send(Received::Closed).unwrap();
     let mut terminal = Terminal::new(TestBackend::new(120, 40)).unwrap();

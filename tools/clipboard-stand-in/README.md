@@ -9,6 +9,7 @@ cargo build --release --locked --manifest-path tools/clipboard-stand-in/Cargo.to
 | Variable | Effect |
 | --- | --- |
 | `CLIPBOARD_STAND_IN` | Use `image=<PNG file>`, `images=<PNG file>;<PNG file>...` (each image read answers the next file, then the last one again; it counts the reads that `CLIPBOARD_STAND_IN_LOG` holds), `text=<words>`, `empty` or `slow-empty` (an empty clipboard whose text read takes 700 ms). |
+| `CLIPBOARD_STAND_IN_LATE_MS` | Answer that many milliseconds late, as on a busy machine. |
 | `CLIPBOARD_STAND_IN_LOG` | Append one JSON line for each call here: `{"args": [...], "exit": <code>, "answer": <what was done>}`, with `"stdin": <text>` for a clipboard write, and `"unixMs"`, when the call was made in milliseconds since the Unix epoch. |
 
 The commands:

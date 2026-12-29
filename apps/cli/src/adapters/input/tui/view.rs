@@ -1233,16 +1233,7 @@ impl Entry {
             }
             Entry::Submitted { line, result } | Entry::SlashPrompt { line, result } => {
                 let command = matches!(self, Entry::Submitted { .. });
-                let mut laid = echo_rows(line, command, width).selectable();
-                if line.split_whitespace().next() == Some("/compact") {
-                    // Each compaction result has its own marker, including restored skills.
-                    for part in result.chunks(1) {
-                        laid.append(result_rows(part, width));
-                    }
-                } else {
-                    laid.append(result_rows(result, width));
-                }
-                laid
+                submitted_rows(&echo_rows(line, command, width), line, result, width)
             }
             Entry::Answered { row, result } => {
                 // The images an answer sent follow it, each chip with its own marker
@@ -1363,6 +1354,8 @@ pub(super) fn shortened_command(command: &str) -> std::borrow::Cow<'_, str> {
 /// short of the right edge, its later rows at the left edge
 /// (fixtures/terminal/wrapped-rows-120x40.json); a prompt's later rows are two cells in.
 fn echo_rows(line: &str, command: bool, width: usize) -> Laid {
+    #[cfg(test)]
+    ECHO_LAYOUTS.set(ECHO_LAYOUTS.get() + 1);
     if command && line.starts_with('/') {
         let pointer = format!("{} ", super::glyphs::glyphs().pointer);
         let echo = format!("{pointer}{line}");
@@ -1370,6 +1363,34 @@ fn echo_rows(line: &str, command: bool, width: usize) -> Laid {
     } else {
         prompt_rows(line, width)
     }
+}
+
+/// [`echo_rows`], those of the last layout where `layout` holds them.
+fn echoed(line: &str, command: bool, width: usize, layout: Option<&LayoutCache>) -> Rc<Laid> {
+    let lay = || Rc::new(echo_rows(line, command, width));
+    let Some(layout) = layout else {
+        return lay();
+    };
+    let echoes = match command {
+        true => &layout.submitted,
+        false => &layout.slash_prompts,
+    };
+    let inputs = (width, super::glyphs::glyphs().pointer);
+    echoes.borrow_mut().rows(inputs, line, lay)
+}
+
+/// A submitted `line`'s rows, `echo`, with those of its result.
+fn submitted_rows(echo: &Laid, line: &str, result: &[String], width: usize) -> Laid {
+    let mut laid = echo.clone().selectable();
+    if line.split_whitespace().next() == Some("/compact") {
+        // Each compaction result has its own marker, including restored skills.
+        for part in result.chunks(1) {
+            laid.append(result_rows(part, width));
+        }
+    } else {
+        laid.append(result_rows(result, width));
+    }
+    laid
 }
 
 /// The rows of a prompt's `line` after '❯' and a space, the later ones two cells in.
@@ -1580,15 +1601,20 @@ fn peer_handle(name: &str) -> String {
 
 /// What each of an entry's `count` rows shows, for its colours: a submitted line's rows and its
 /// result's, a reply's first row, and the rows of tool calls and the completion row.
-fn entry_roles(entry: &Entry, count: usize, width: usize) -> Vec<Role> {
+fn entry_roles(
+    entry: &Entry,
+    count: usize,
+    width: usize,
+    layout: Option<&LayoutCache>,
+) -> Vec<Role> {
     let mut roles = vec![Role::Plain; count];
     match entry {
         Entry::Submitted { line, .. }
         | Entry::SlashPrompt { line, .. }
         | Entry::Shell { line, .. } => {
             let echo = match entry {
-                Entry::Submitted { .. } => echo_rows(line, true, width).rows.len(),
-                Entry::SlashPrompt { .. } => prompt_rows(line, width).rows.len(),
+                Entry::Submitted { .. } => echoed(line, true, width, layout).rows.len(),
+                Entry::SlashPrompt { .. } => echoed(line, false, width, layout).rows.len(),
                 _ => line
                     .split('\n')
                     .map(|line| wrap::hard(line, width.saturating_sub(ECHO_MARGIN)).len())
@@ -1886,6 +1912,8 @@ thread_local! {
     pub(super) static LAYOUTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     #[cfg(test)]
     pub(super) static REPLY_LAYOUTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    #[cfg(test)]
+    pub(super) static ECHO_LAYOUTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     // Each shell renders on its own thread and refreshes this when it opens a Session.
     static MAX_PROSE_WIDTH: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
     // Keep only Edit results visible in the last frame drawn by this shell.
@@ -2113,7 +2141,7 @@ pub(super) fn classic_submitted_rows(
     else {
         return rows;
     };
-    let roles = entry_roles(&entry, rows.len(), width);
+    let roles = entry_roles(&entry, rows.len(), width, None);
     rows.into_iter()
         .zip(roles)
         .map(|(row, role)| {
@@ -2876,37 +2904,51 @@ pub(super) struct Above {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct LayoutCache {
     last: RefCell<Option<CachedLayout>>,
-    replies: RefCell<LaidReplies>,
+    replies: RefCell<LaidTexts<ReplyInputs, ReplyRows>>,
+    /// The rows of submitted lines ([`echo_rows`]), and of commands that are prompts.
+    submitted: RefCell<LaidTexts<EchoInputs, Rc<Laid>>>,
+    slash_prompts: RefCell<LaidTexts<EchoInputs, Rc<Laid>>>,
 }
 
 /// A reply's rows, their marks and what a selection copies of them.
 type ReplyRows = (Vec<String>, Vec<Vec<Marked>>, Copying);
 
-/// The rows of the last layout's replies by their text. A new entry has the whole transcript
-/// laid out again, and the Markdown of its replies takes most of that time.
-#[derive(Debug, Default, PartialEq, Eq)]
-struct LaidReplies {
+/// What a reply's rows depend on besides its text: the width, that of its prose, whether struck
+/// text is drawn so, and its code's colours.
+type ReplyInputs = (usize, usize, bool, markdown::Code);
+
+/// What a submitted line's rows depend on besides its text: the width and the pointer.
+type EchoInputs = (usize, &'static str);
+
+/// The rows of the last layout's texts of one kind. A new entry has the whole transcript laid out
+/// again, and the Markdown of its replies and the wrapping of long prompts take most of that time.
+#[derive(Debug, PartialEq, Eq)]
+struct LaidTexts<Inputs, Rows> {
     /// What the rows depend on besides the text.
-    inputs: Option<(usize, usize, bool, markdown::Code)>,
-    rows: HashMap<String, ReplyRows>,
+    inputs: Option<Inputs>,
+    rows: HashMap<String, Rows>,
     /// Those of the layout before, which the running one takes from.
-    before: HashMap<String, ReplyRows>,
+    before: HashMap<String, Rows>,
 }
 
-impl LaidReplies {
+impl<Inputs, Rows> Default for LaidTexts<Inputs, Rows> {
+    fn default() -> Self {
+        Self {
+            inputs: None,
+            rows: HashMap::new(),
+            before: HashMap::new(),
+        }
+    }
+}
+
+impl<Inputs: PartialEq, Rows: Clone> LaidTexts<Inputs, Rows> {
     fn start(&mut self) {
         self.before = std::mem::take(&mut self.rows);
     }
 
-    fn rows(
-        &mut self,
-        text: &str,
-        width: usize,
-        prose: usize,
-        struck: bool,
-        code: markdown::Code,
-    ) -> ReplyRows {
-        let inputs = Some((width, prose, struck, code));
+    /// The rows of `text` with `inputs`, from `lay` where none are held.
+    fn rows(&mut self, inputs: Inputs, text: &str, lay: impl FnOnce() -> Rows) -> Rows {
+        let inputs = Some(inputs);
         if self.inputs != inputs {
             *self = Self {
                 inputs,
@@ -2916,11 +2958,7 @@ impl LaidReplies {
         if let Some(rows) = self.rows.get(text) {
             return rows.clone();
         }
-        let rows = self.before.remove(text).unwrap_or_else(|| {
-            #[cfg(test)]
-            REPLY_LAYOUTS.set(REPLY_LAYOUTS.get() + 1);
-            markdown::layout(text, width, prose, struck, code, markdown::Tables::Fitted)
-        });
+        let rows = self.before.remove(text).unwrap_or_else(lay);
         self.rows.insert(text.to_owned(), rows.clone());
         rows
     }
@@ -3011,8 +3049,12 @@ impl Frame<'_> {
             }
         }
         cache.replies.borrow_mut().start();
+        cache.submitted.borrow_mut().start();
+        cache.slash_prompts.borrow_mut().start();
         let above = Rc::new(self.above_with(width, reveal, false));
         cache.replies.borrow_mut().end();
+        cache.submitted.borrow_mut().end();
+        cache.slash_prompts.borrow_mut().end();
         cache.last.replace(Some(CachedLayout {
             entries: self.transcript.to_vec(),
             inputs,
@@ -3210,14 +3252,19 @@ impl Frame<'_> {
                         level: self.colours.level,
                     };
                     let struck = self.colours.struck;
-                    let lay = |text: &str| match self.layout {
-                        Some(cache) => {
-                            let mut replies = cache.replies.borrow_mut();
-                            replies.rows(text, width, prose, struck, code)
-                        }
-                        None => {
+                    let lay = |text: &str| {
+                        let rows = || {
+                            #[cfg(test)]
+                            REPLY_LAYOUTS.set(REPLY_LAYOUTS.get() + 1);
                             let tables = markdown::Tables::Fitted;
                             markdown::layout(text, width, prose, struck, code, tables)
+                        };
+                        match self.layout {
+                            Some(cache) => {
+                                let inputs = (width, prose, struck, code);
+                                cache.replies.borrow_mut().rows(inputs, text, rows)
+                            }
+                            None => rows(),
                         }
                     };
                     let (rows, mut row_marks, soft) = lay(text);
@@ -3291,7 +3338,15 @@ impl Frame<'_> {
                             (false, true) => Alone::Every,
                             (false, false) => Alone::No,
                         };
-                        let mut laid = entry.laid_held(width, verbose, named, alone);
+                        let mut laid = match entry {
+                            Entry::Submitted { line, result }
+                            | Entry::SlashPrompt { line, result } => {
+                                let command = matches!(entry, Entry::Submitted { .. });
+                                let echo = echoed(line, command, width, self.layout);
+                                submitted_rows(&echo, line, result, width)
+                            }
+                            _ => entry.laid_held(width, verbose, named, alone),
+                        };
                         // A file result opened under a summary keeps its rows together
                         // (fixtures/terminal/replayed-results-120x40.json, the focus cases).
                         if opened && file && in_summary.is_none() {
@@ -3305,7 +3360,8 @@ impl Frame<'_> {
                     };
                     let (laid, entry_roles) = ended_echo(entry, width).unwrap_or_else(|| {
                         let laid = lay(entry);
-                        let mut entry_roles = entry_roles(entry, laid.rows.len(), width);
+                        let mut entry_roles =
+                            entry_roles(entry, laid.rows.len(), width, self.layout);
                         match entry {
                             Entry::PeerMessage { .. } if verbose => {
                                 entry_roles.fill(Role::Plain);
@@ -6360,7 +6416,7 @@ pub(super) mod tests {
         };
         let (laid, roles) = ended_echo(&entry, width).unwrap_or_else(|| {
             let rows = entry.rows(width);
-            let roles = entry_roles(&entry, rows.len(), width);
+            let roles = entry_roles(&entry, rows.len(), width, None);
             (rows.into(), roles)
         });
         laid.rows

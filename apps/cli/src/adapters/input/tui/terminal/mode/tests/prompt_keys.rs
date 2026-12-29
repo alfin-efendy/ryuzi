@@ -205,7 +205,10 @@ impl<'a> Scene<'a> {
     }
 
     fn resize(&mut self) {
-        self.console.wake.send(Received::Resize).unwrap();
+        self.console
+            .wake
+            .send(Received::Resize(Instant::now()))
+            .unwrap();
     }
 
     /// The screen has another size, which the shell was not told yet.

@@ -2682,17 +2682,18 @@ fn assert_esc_pairs(keys_tried: &[String], after_hold: &[&str]) {
             _ => continue,
         };
         let context = format!("Esc and {key} {gap} ms apart");
+        // The pair's own snapshot, once the output has settled after it: inside the Esc
+        // window when the Esc was Escape, unless a busy shell took the keys up after its 800 ms,
+        // when the hint may be over.
+        let pair = format!("pair-{name}");
+        let screen = capture.screen(&pair);
+        let shown = capture.snapshot_time(&pair) - capture.input_times(&pair)[0];
+        let hint = (shown < 700 || row(screen, 35).contains(ESC_HINT)).then_some(ESC_HINT);
         let (rows, cursor) = match (joined, *key) {
             (true, _) => (draft_at_120("hello world", None), 13),
-            (false, "Tab") => (draft_at_120("hello world", Some(ESC_HINT)), 13),
-            (false, key) => (
-                draft_at_120(&format!("hello world{key}"), Some(ESC_HINT)),
-                14,
-            ),
+            (false, "Tab") => (draft_at_120("hello world", hint), 13),
+            (false, key) => (draft_at_120(&format!("hello world{key}"), hint), 14),
         };
-        // The pair's own snapshot, once the output has settled after it: inside the Esc
-        // window when the Esc was Escape.
-        let screen = capture.screen(&format!("pair-{name}"));
         assert_rows(screen, &rows, &context);
         assert_drawn_cursor(screen, 37, cursor, &context);
         if joined {

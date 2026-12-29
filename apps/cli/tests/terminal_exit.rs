@@ -27,11 +27,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use common::json::Json;
 use common::mock::MockProvider;
 use common::shell::{
-    acting, assert_drawn_cursor, assert_restored, assert_rows, assert_shell_modes, composer_header,
-    drawn_rows, exit_after_first_ctrl_c, exit_by_ctrl_c_twice, exit_failure, exit_pair_failure,
-    keys, keys_apart, post, quick, row, sleep, substitute, terminate, terminate_when_raw, text,
-    wait_exit, wait_for, wait_for_inverse, wait_gone, Capture, Probe, Step, EXIT_FIRST, PRODUCT,
-    VERSION,
+    acting, assert_drawn_cursor, assert_restored, assert_rows, assert_shell_modes, busy_failure,
+    composer_header, drawn_rows, exit_after_first_ctrl_c, exit_by_ctrl_c_twice, exit_failure,
+    exit_pair_failure, hint_ran_out, keys, keys_apart, post, quick, row, sleep, substitute,
+    terminate, terminate_when_raw, text, wait_exit, wait_for, wait_for_inverse, wait_gone, Capture,
+    Probe, Step, EXIT_FIRST, PRODUCT, VERSION,
 };
 
 const SIZE: (usize, usize) = (120, 40);
@@ -527,7 +527,11 @@ fn pairs_written_late_are_written_again() {
         let mut pairs = vec![(801, false); late];
         pairs.push((300, true));
         let (records, inputs) = exit_records(&steps, &pairs);
-        assert_eq!(exit_failure(&records, &inputs), None, "{late} late pairs");
+        assert_eq!(
+            exit_failure(&records, &inputs, &[]),
+            None,
+            "{late} late pairs"
+        );
     }
 }
 
@@ -543,7 +547,8 @@ fn a_pair_in_the_window_without_an_exit_fails_whatever_follows() {
             pairs.extend(after);
             pairs.truncate(5);
             let (records, inputs) = exit_records(&steps, &pairs);
-            let failure = exit_failure(&records, &inputs).unwrap_or_else(|| panic!("{pairs:?}"));
+            let failure =
+                exit_failure(&records, &inputs, &[]).unwrap_or_else(|| panic!("{pairs:?}"));
             assert!(failure.contains("written 800 ms apart"), "{failure}");
         }
     }
@@ -575,10 +580,97 @@ fn a_pair_of_two_steps_is_measured_between_them() {
             record(1, "{}"),
             record(2, r#"{"matched": false}"#),
         ];
-        exit_failure(&records, &[press(0, 100), press(1, second)])
+        exit_failure(&records, &[press(0, 100), press(1, second)], &[])
     };
     assert!(launch(900).is_some());
     assert_eq!(launch(901), None);
+}
+
+/// Two presses the harness wrote in time, but that reached the shell further apart than the window,
+/// are no failure of the program.
+#[test]
+fn a_pair_the_console_held_back_does_not_count() {
+    let steps = exit_by_ctrl_c_twice();
+    let (records, inputs) = exit_records(&steps, &[(500, false), (300, true)]);
+    let first = inputs[0]["atMs"].integer();
+    let failure = |reads: &[i64]| exit_failure(&records, &inputs, reads);
+    assert_eq!(failure(&[first, first + 801]), None);
+    assert!(failure(&[first, first + 800]).is_some());
+    // Both presses in one read, and none that was read, as by a shell that hangs.
+    assert!(failure(&[first + 900]).is_some());
+    assert!(failure(&[]).is_some());
+    // The presses of the pair after it are not this one's.
+    let next = inputs[2]["atMs"].integer();
+    assert!(failure(&[first, first + 500, next, next + 900]).is_some());
+}
+
+/// A shell that is busy with an input for seconds fails its launch, unless the machine had no
+/// processor for it.
+#[test]
+fn a_shell_busy_by_its_own_work_fails() {
+    let handled = |took: u64, idle: u64| {
+        busy_failure(&format!(
+            "7 read 0 1\n7 done 0 12 80\n7 read 9 6000\n7 done 9 {took} {idle}\n"
+        ))
+    };
+    assert!(handled(5_001, 30).unwrap().contains("busy for 5001 ms"));
+    assert_eq!(handled(5_000, 100), None);
+    assert_eq!(handled(17_000, 29), None);
+    assert_eq!(busy_failure("7 read 0 1\n7 do"), None);
+}
+
+/// So does one that takes over a second for most of its keys. A slow input among fast ones, as a
+/// long prompt is, or two keys alone do not tell that.
+#[test]
+fn a_shell_slow_with_most_of_its_input_fails() {
+    let handled = |inputs: &[(u64, u64)]| {
+        let done = |(took, idle): &(u64, u64)| format!("7 read 9 1\n7 done 9 {took} {idle}\n");
+        busy_failure(&inputs.iter().map(done).collect::<String>())
+    };
+    let (slow, fast) = ((1_001, 30), (1_000, 90));
+    let failure = handled(&[slow, fast, slow, fast, slow]).unwrap();
+    assert!(failure.contains("3 of the 5 inputs"), "{failure}");
+    assert_eq!(handled(&[slow, fast, slow, fast, slow, fast]), None);
+    assert_eq!(handled(&[slow, slow]), None);
+    assert_eq!(handled(&[(1_900, 29); 9]), None);
+}
+
+/// A second press that arrived within the window but was taken up after it can end a frame without
+/// the first one's hint. One taken up in time cannot.
+#[test]
+fn a_hint_runs_out_before_a_late_second_press() {
+    assert!(hint_ran_out(&[(0, 5), (790, 830)]));
+    assert!(hint_ran_out(&[(0, 5), (2_000, 2_005), (2_300, 2_900)]));
+    assert!(!hint_ran_out(&[(0, 5), (300, 305)]));
+    assert!(!hint_ran_out(&[(0, 5), (2_000, 2_005), (2_300, 2_305)]));
+    assert!(!hint_ran_out(&[(0, 900)]));
+}
+
+/// A shell that takes each key a second late still has drawn it on the screen of the key's step,
+/// and two presses with a step's wait between them, further apart than the window, are followed
+/// by a pair in time.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_steps_screen_shows_what_a_late_shell_did() {
+    let probe = Probe::new();
+    let workspace = probe.dir("ws");
+    probe.seed_profile(&[&workspace]);
+    let steps = [
+        composer(),
+        text("typed", "abc"),
+        keys("back", &["Backspace"]),
+        keys("empty", &["Ctrl+U"]),
+        keys("ctrl-c-1", &["Ctrl+C"]),
+        keys("ctrl-c-2", &["Ctrl+C"]),
+        wait_exit("exit"),
+    ];
+    let late = [("INPUT_TAKEN_LATE_MS", "1000".to_owned())];
+    let capture = probe.launch_with(&[], &workspace, SIZE, &steps, &late);
+    let row = |label: &str| row(capture.screen(label), 37).trim_end().to_owned();
+    assert_eq!(row("typed"), "❯\u{a0}abc");
+    assert_eq!(row("back"), "❯\u{a0}ab");
+    assert_eq!(row("empty"), "❯");
+    assert_eq!(capture.exit_code(), 0);
 }
 
 /// The exit pair split over two steps, its presses read by the harness's input times: a pair
@@ -747,12 +839,13 @@ fn forced_termination_strikes_and_fallback() {
     assert_eq!(capture.exit_code(), 0, "{context}");
     let mut expected = notice_2.clone();
     expected.extend(classic_top(&shown));
-    expected.push(CTRL_C_HINT.into());
-    assert_eq!(after_shell(&capture), expected, "{context}");
     let after = capture.screen("exit");
+    let hint = capture.last_hint(after, CTRL_C_HINT, common::shell::DEFAULT_FOOTER);
+    expected.push(hint.into());
+    assert_eq!(after_shell(&capture), expected, "{context}");
     assert_restored(after, context);
     let footer = (0..SIZE.1)
-        .rfind(|index| row(after, *index) == CTRL_C_HINT)
+        .rfind(|index| row(after, *index) == hint)
         .expect("the footer");
     assert_eq!(
         after["cursor"]["row"].integer() as usize,
@@ -772,7 +865,9 @@ fn forced_termination_strikes_and_fallback() {
     let capture = probe.launch_under_cmd(&workspace, SIZE, &ctrl_c_twice());
     let context = "turned off";
     let mut expected = classic_top(&shown);
-    expected.push(CTRL_C_HINT.into());
+    let after = capture.screen("exit");
+    let hint = capture.last_hint(after, CTRL_C_HINT, common::shell::DEFAULT_FOOTER);
+    expected.push(hint.into());
     assert_eq!(after_shell(&capture), expected, "{context}");
     assert_eq!(
         boot_keys(&probe),
@@ -2178,7 +2273,13 @@ fn assert_classic_relaunch(
     assert!(expect["exit"].str().contains(
         "the classic frame stays with the footer '  Press Ctrl-C again to exit{pad}◐ medium · /effort'"
     ));
-    expected.push(classic_footer(CTRL_C_HINT, EFFORT));
+    let hint = classic_footer(CTRL_C_HINT, EFFORT);
+    let footer = classic_footer(common::shell::DEFAULT_FOOTER, EFFORT);
+    expected.push(
+        capture
+            .last_hint(capture.screen("exit"), &hint, &footer)
+            .into(),
+    );
     assert_eq!(after_shell(capture), expected, "{context}");
 }
 

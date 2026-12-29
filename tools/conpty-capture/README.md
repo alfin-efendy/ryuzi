@@ -42,7 +42,7 @@ Runs no program: it prints, as JSON, the screen a terminal of that size shows af
 | `scrollback` | Scrollback limit of the screen model. |
 | `replies` | `"none"` (default) answers no terminal queries. `"cursor"` answers DSR 5 and 6. |
 | `inputEncoding` | `"auto"` (default) sends win32-input-mode records once the console requests DECSET 9001, and xterm bytes otherwise. `"vt"` and `"win32"` force one encoding. |
-| `settle` `{quietMs, maxMs, unansweredMs}` | After each step, wait until output has been quiet for `quietMs` (default 400), or until `maxMs` (default 4000). While nothing was written since the step's last key, text, paste or raw input, the quiet lasts at least `unansweredMs` (default 0): a loaded machine can take longer than `quietMs` to answer. |
+| `settle` `{quietMs, maxMs, unansweredMs}` | After each step, wait until output has been quiet for `quietMs` (default 400), or until `maxMs` (default 4000). While nothing was written since the step's last key, text, paste or raw input, the quiet lasts at least `unansweredMs` (default 0): a loaded machine can take longer than `quietMs` to answer. With `inputLog`, a file in which the program reports its input, a step also waits, up to 60 s, until the program has handled all it read, and `quietMs` counts from then on: the program appends a line `<pid> read <n> <units>` for each text of so many UTF-16 units it reads and `<pid> done <n>`, with the `n` of the last text it handled and further words that are not read here, once it has drawn the answer and waits for more input. An `n` of 18446744073709551615 says that another program takes the input: until the next line, only the output counts. While it has not read the step's input, or only a part of its `text`, the quiet lasts at least 10 s; so it does until the program has read a `resize`, which the console repaints before the program does. |
 | `fastAfterExit` | `true` hurries once the program has exited: the `gapMs` after each key is skipped, and every settle, the cleanup's included, ends after at most 50 ms without output. Absent or `false` (default): the steps after an exit wait as the ones before it. |
 | `observe` `{label: directory}` | Directories to scan before and after every step. |
 | `copyChangedFilesUpTo` | Changed files up to this size are copied into the capture. |
@@ -61,18 +61,20 @@ Each step has exactly one action:
 - `waitFor` (string or list) and `waitForGone`, matched against the visible text.
 - `waitForInverse` waits for inverse video at the zero-based cell `[row, column]`.
 - `waitForNotInverse` waits until the zero-based cell `[row, column]` is not drawn in inverse video, as when a selection shrinks.
+- `waitForUnderlined` `{row, words}` waits until the underlined words of the last row that starts with the text `row` are exactly `words`.
 - `waitForBackground` waits until the zero-based cell `[row, column, colour]` has that background, written as in the styled spans (`#373737`, or the index of a palette colour). An empty colour is the default background.
 - `waitForTitleChange` waits until the terminal's title is another than when the step started: output that follows a frame without changing it.
 - `waitForTitle` waits until the terminal's title contains the text, at once when it already does.
 - `waitExit`
-- `terminate`: an exit code. With `whenRaw`, the harness first waits up to `timeoutMs` for output that arrives after the step starts and contains that text, even across chunks, then terminates at once. The step outcome records the chunk that completed the match, the time and raw offset of the termination, and whether a synchronized update (DECSET 2026) was still open then.
-- `closeConsole`
+- `terminate`: an exit code. The step ends once the program has, after 60 s at most. With `whenRaw`, the harness first waits up to `timeoutMs` for output that arrives after the step starts and contains that text, even across chunks, then terminates at once. The step outcome records the chunk that completed the match, the time and raw offset of the termination, and whether a synchronized update (DECSET 2026) was still open then.
+- `closeConsole` closes the pseudo console and waits up to 60 s for the program to end.
 - `snapshot`
 
 Each step also accepts these options:
 
 - `label`
-- `timeoutMs` (default 15000)
+- `timeoutMs` (default 15000): how long a wait lasts at most. With `inputLog` it counts from when the program has handled the input it read, and the program gets 60 s for that.
+- `again` `{keys, gapMs, everyMs}` or `{raw, everyMs}`, for a wait: while it is not met, this input is written every `everyMs` (default 1000, counted as `timeoutMs` is), for a key whose answer shows only for a moment; not while a program with an `inputLog` has yet to read the last input. When such a program handled the last `presses` inputs (default 1) within `withinMs` (default 400) of the first of them, on a machine whose processors were idle for at least `idlePercent` percent since (default 30), nothing is written again and the wait fails: the program missed what it was asked.
 - `required`: if a required step fails, the run stops.
 - `settle: false`
 - `quietMs` and `maxMs`
@@ -108,7 +110,7 @@ Each line of `timing.jsonl` but the last is `{"step": {...}, "snapshotMs": n}`, 
 - `label`, and `kind`: the step's action, such as `keys` or `waitFor`;
 - `beginMs`: when the step started, from the program's start;
 - `actionMs`: how long its action took, key gaps, waits and sleeps included;
-- `settleMs`: how long the settle after it took, and `settledBy`: `quiet`, `max` or `closed`, or `null` without a settle;
+- `settleMs`: how long the settle after it took, and `settledBy`: `quiet`, `max`, `busy` (the program had not handled its input after 60 s) or `closed`, or `null` without a settle;
 - `matched`: the outcome of a wait, or `null`;
 - `nKeys`: the number of keys of a `keys` step, or `null`;
 - `outputSinceMs`: when the last output arrived before the snapshot, from the program's start;
@@ -116,7 +118,7 @@ Each line of `timing.jsonl` but the last is `{"step": {...}, "snapshotMs": n}`, 
 
 The last line is `{"cleanup": {"beginMs": n, "ms": n, "stillRunning": bool}}`: when the cleanup after the last step started, how long it took until the console's output ended, and whether the program was still running then.
 
-Ryuzi's terminal tests (`apps/cli/tests/common/shell.rs`) run every launch with `settle` `{"quietMs": 150, "unansweredMs": 500}` and `fastAfterExit`. With `HARNESS_TIMING_DIR` set to a directory, they append one line per launch to `<dir>/<pid>.jsonl`, `<pid>` being the test process's: the test's arguments, its thread, the pid, the launch's number in the process, the milliseconds spent finding or building this tool (`toolMs`) and running it (`wallMs`), the console size, the first record of `chunks.jsonl` (`firstOutput`) and the lines of `timing.jsonl` (`steps`).
+Ryuzi's terminal tests (`apps/cli/tests/common/shell.rs`) run every launch with `settle` `{"quietMs": 150, "unansweredMs": 500}` and an `inputLog` and `fastAfterExit`. With `HARNESS_TIMING_DIR` set to a directory, they append one line per launch to `<dir>/<pid>.jsonl`, `<pid>` being the test process's: the test's arguments, its thread, the pid, the launch's number in the process, the milliseconds spent finding or building this tool (`toolMs`) and running it (`wallMs`), the console size, the first record of `chunks.jsonl` (`firstOutput`) and the lines of `timing.jsonl` (`steps`).
 
 ## Limits
 
