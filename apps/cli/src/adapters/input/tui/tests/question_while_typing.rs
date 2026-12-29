@@ -80,11 +80,9 @@ impl<'a> Replay<'a> {
             record,
             sent,
         };
-        let before = Duration::from_millis(if case["name"] == "sent-fast" {
-            50
-        } else {
-            1800
-        });
+        let name = case["name"].as_str().unwrap();
+        let fast = name == "sent-fast" || name.starts_with("release-empty");
+        let before = Duration::from_millis(if fast { 50 } else { 1800 });
         for c in "PROMPT_RACE".chars() {
             replay.input(Input::Key(Key::Char(c)), sent - before);
         }
@@ -180,9 +178,13 @@ impl<'a> Replay<'a> {
             self.check(case, "pressed");
         }
         if let (Some(question), true) = (question, waiting.is_some()) {
-            self.shell.tick(self.at(question - 250));
+            let early = self.at(question - 250);
+            self.shell.tick(early);
             assert!(self.waits(question - 250), "{name}: too early");
-            self.shell.tick(self.at(question));
+            // The shell wakes when the wait ends, before the recorded frame.
+            let opens = self.shell.conversation.typing.deadline(early).unwrap();
+            assert!(opens <= self.at(question), "{name}: too late");
+            self.shell.tick(opens);
             assert!(self.shell.conversation.modal(), "{name}: too late");
         }
         if name == "typed-at-question" {
@@ -318,6 +320,36 @@ fn a_mode_that_allows_the_call_leaves_nothing_to_ask() {
     assert_eq!(replay.record.file(PATH).as_deref(), Some("RACE_FILE\n"));
 }
 
+/// A key that comes right after the question shows was typed for the draft, and approves nothing.
+/// No needs no pause.
+#[test]
+fn an_answer_right_after_the_question_shows_approves_nothing() {
+    let answered = cases()
+        .into_iter()
+        .filter(|case| case.get("answer").is_some());
+    let mut count = 0;
+    for case in answered {
+        count += 1;
+        let name = case["name"].as_str().unwrap();
+        let mut boot = Boot::default();
+        let mut replay = Replay::new(&mut boot, &case);
+        replay.run(&case);
+        let shown = case["questionAtMs"].as_u64().unwrap();
+        replay.shell.conversation.drawn_at(1, replay.at(shown));
+        replay.inputs(&case, shown + 1, u64::MAX);
+        let modal = replay.shell.conversation.modal();
+        assert_eq!(modal, case["answer"].is_null(), "{name}");
+        let drafted = if name.contains("empty") { "" } else { "abc" };
+        assert_eq!(replay.drafted(), drafted, "{name}");
+        if !modal {
+            replay.until(20_000, |s| !s.conversation.busy());
+            let written = (case["answer"] == "approved").then_some("RACE_FILE\n");
+            assert_eq!(replay.record.file(PATH).as_deref(), written, "{name}");
+        }
+    }
+    assert_eq!(count, 9);
+}
+
 /// The question after an answered one does not wait for the draft from before it.
 #[test]
 fn the_next_question_shows_at_once() {
@@ -365,4 +397,321 @@ fn the_waiting_row_of_the_other_renderers() {
     let from = shown.len() - 4;
     assert_eq!(shown[from..from + 2], want[..2], "{shown:#?}");
     assert_eq!(shown.last(), Some(&want[2]));
+}
+
+/// A shell with a sub-agent at work, and a person whose clock is an hour ahead of the test's, so
+/// that no wait ends on that one.
+struct Delegating<'a> {
+    shell: Shell<'a>,
+    record: ToolRecord,
+    /// What is sent is what the sub-agent's Model says next.
+    agent: std::sync::mpsc::Sender<Vec<Content>>,
+    /// And what answers the prompt [`Delegating::go_on`] sends.
+    turn: std::sync::mpsc::Sender<Vec<Content>>,
+    start: Instant,
+}
+
+impl<'a> Delegating<'a> {
+    /// The sub-agent runs in the background or holds the Turn.
+    fn new(boot: &'a mut Boot, background: bool) -> Self {
+        let input = json!({"description": "BG task", "prompt": "BG_PROMPT",
+            "run_in_background": background});
+        let mut turns = vec![vec![tool_call("agent", "Agent", input)], vec![]];
+        if background {
+            turns.push(text("Launched."));
+        }
+        turns.push(vec![]);
+        let mut provider = anthropic().turns(turns);
+        let agent = provider.hold_prompt("BG_PROMPT");
+        let turn = provider.hold_prompt("Go on.");
+        let (mut shell, record) = match background {
+            true => subagent_recordings::background_shell(boot, provider),
+            false => subagent_recordings::agent_shell(boot, provider, Policy::default()),
+        };
+        shell.enter("Launch it.");
+        let asked = if background { 3 } else { 2 };
+        shell.wait(|s| {
+            s.conversation.busy() != background && record.provider.requests().len() == asked
+        });
+        let start = Instant::now() + Duration::from_secs(3600);
+        Self {
+            shell,
+            record,
+            agent,
+            turn,
+            start,
+        }
+    }
+
+    fn at(&self, ms: u64) -> Instant {
+        self.start + Duration::from_millis(ms)
+    }
+
+    fn key(&mut self, ms: u64, key: Key) {
+        let at = self.at(ms);
+        self.shell.input(Input::Key(key), at, WIDTH, HEIGHT);
+    }
+
+    #[track_caller]
+    fn until(&mut self, ms: u64, done: impl Fn(&Shell) -> bool) {
+        let (now, hangs) = (self.at(ms), Instant::now() + HANGS);
+        while !done(&self.shell) {
+            assert!(Instant::now() < hangs, "{:#?}", self.shell.screen());
+            self.shell.tick(now);
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// Sends a prompt at zero, whose Turn the test answers.
+    fn go_on(&mut self) {
+        for c in "Go on.".chars() {
+            self.key(0, Key::Char(c));
+        }
+        self.key(0, Key::Enter);
+        self.until(0, |s| s.conversation.busy());
+    }
+
+    /// The sub-agent asks to make a folder while the draft is being edited.
+    #[track_caller]
+    fn asks(&mut self, ms: u64) {
+        let call = bash_call("c1", "mkdir marker", "Create a marker directory");
+        self.agent.send(vec![call]).unwrap();
+        self.until(ms, |s| s.conversation.waiting_questions() != (false, false));
+        assert!(!self.shell.conversation.modal());
+    }
+
+    /// The question that waited stands on the screen from `ms` on.
+    #[track_caller]
+    fn shows(&mut self, ms: u64, rows: &[&str]) {
+        let now = self.at(ms);
+        self.shell.tick(now);
+        let screen = self.shell.screen();
+        for row in rows {
+            assert!(screen.iter().any(|s| s.contains(row)), "{row}: {screen:#?}");
+        }
+        self.shell.conversation.drawn_at(1, now);
+    }
+
+    fn ran(&self, command: &str) -> bool {
+        self.record.ran().iter().any(|ran| ran.contains(command))
+    }
+
+    fn drafted(&self) -> String {
+        self.shell.composer.draft().text()
+    }
+}
+
+const AGENTS: &str = "from the general-purpose agent";
+
+/// The questions of the Turn and of a sub-agent wait side by side: Escape refuses the Turn's
+/// alone, and the sub-agent's is still its own when it shows.
+#[test]
+fn an_interrupt_leaves_the_question_of_a_sub_agent() {
+    for stopped in [false, true] {
+        let mut boot = Boot::default();
+        let mut two = Delegating::new(&mut boot, true);
+        two.go_on();
+        two.key(100, Key::Char('x'));
+        two.asks(100);
+        let second = bash_call("b1", "mkdir second", "Create another directory");
+        two.turn.send(vec![second]).unwrap();
+        two.until(100, |s| s.conversation.waiting_questions() == (true, true));
+        two.key(200, Key::Esc);
+        two.until(200, |s| !s.conversation.busy());
+        assert_eq!(two.shell.conversation.waiting_questions(), (true, false));
+        assert_eq!(two.drafted(), "x");
+        two.shows(1700, &["mkdir marker", AGENTS]);
+        if stopped {
+            // Nobody waits for the answer any more: the question closes.
+            two.shell.conversation.stop_agents_by_chord(&mut Vec::new());
+            two.until(1700, |s| !s.conversation.modal());
+        } else {
+            two.key(4000, Key::Char('1'));
+            assert!(!two.shell.conversation.modal());
+            let ran = two.record.ran.clone();
+            two.until(4000, |_| !ran.lock().unwrap().is_empty());
+        }
+        assert_eq!(two.ran("marker"), !stopped);
+        assert!(!two.ran("second"));
+    }
+}
+
+/// Of two questions that stand in line the sub-agent's shows first, and each answer goes to the
+/// one on the screen.
+#[test]
+fn each_of_two_waiting_questions_gets_its_own_answer() {
+    let mut boot = Boot::default();
+    let mut two = Delegating::new(&mut boot, true);
+    two.go_on();
+    two.key(100, Key::Char('x'));
+    two.asks(100);
+    let second = bash_call("b1", "mkdir second", "Create another directory");
+    two.turn.send(vec![second]).unwrap();
+    two.until(100, |s| s.conversation.waiting_questions() == (true, true));
+    two.shows(1700, &["mkdir marker", AGENTS]);
+    two.key(4000, Key::Char('1'));
+    two.shows(4000, &["mkdir second"]);
+    let screen = two.shell.screen();
+    assert!(
+        !screen.iter().any(|row| row.contains(AGENTS)),
+        "{screen:#?}"
+    );
+    two.key(8000, Key::Esc);
+    two.until(8000, |s| !s.conversation.busy());
+    let ran = two.record.ran.clone();
+    two.until(8000, |_| !ran.lock().unwrap().is_empty());
+    assert!(two.ran("marker") && !two.ran("second"));
+}
+
+/// While only a sub-agent's question waits, Escape does what it does at any other time: it stops
+/// the Turn, as Ctrl+C does, or is the composer's. The question stays, and shows once the draft is left alone.
+#[test]
+fn escape_does_not_answer_the_waiting_question_of_a_sub_agent() {
+    for (running, key) in [(false, Key::Esc), (true, Key::Esc), (true, Key::CtrlC)] {
+        let mut boot = Boot::default();
+        let mut one = Delegating::new(&mut boot, true);
+        if running {
+            one.go_on();
+        }
+        one.key(100, Key::Char('x'));
+        one.asks(100);
+        one.key(200, key);
+        one.until(200, |s| !s.conversation.busy());
+        assert_eq!(one.drafted(), "x");
+        assert_eq!(one.shell.conversation.agent_count(), 1);
+        assert_eq!(one.shell.conversation.waiting_questions(), (true, false));
+        one.shows(1700, &["mkdir marker", AGENTS]);
+        assert!(!one.ran("marker"));
+    }
+}
+
+/// A sub-agent that is stopped while its question waits takes it along: no question shows.
+#[test]
+fn a_stopped_sub_agent_takes_its_waiting_question_along() {
+    let mut boot = Boot::default();
+    let mut one = Delegating::new(&mut boot, true);
+    one.key(100, Key::Char('x'));
+    one.asks(100);
+    one.key(200, Key::CtrlC);
+    assert_eq!(one.shell.conversation.agent_count(), 0);
+    one.until(200, |s| {
+        s.conversation.waiting_questions() == (false, false)
+    });
+    let now = one.at(1700);
+    one.shell.tick(now);
+    assert!(!one.shell.conversation.modal());
+    assert!(!one.ran("marker"));
+}
+
+/// A new Session and a handoff that failed leave the sub-agent at work: its question still shows
+/// and takes its answer.
+#[test]
+fn a_waiting_question_shows_as_long_as_its_sub_agent_works() {
+    for cleared in [true, false] {
+        let mut boot = Boot::default();
+        let mut one = Delegating::new(&mut boot, true);
+        one.key(100, Key::Char('x'));
+        one.asks(100);
+        if cleared {
+            one.shell.conversation.reset_session();
+        } else {
+            one.shell.conversation.service = |_, _| Err("REFUSED".into());
+            let (line, folder) = ("/background".to_owned(), Path::new("ws"));
+            let told = (one.shell.conversation).background(
+                line,
+                "",
+                &[],
+                "session",
+                folder,
+                &mut Vec::new(),
+            );
+            assert!(told.is_none() && one.shell.conversation.modal());
+            let (now, hangs) = (one.at(200), Instant::now() + HANGS);
+            while one.shell.conversation.modal() {
+                assert!(Instant::now() < hangs);
+                assert!(one.shell.departed(now).is_none());
+            }
+        }
+        let now = one.at(200);
+        one.shell.tick(now);
+        assert!(one.shell.conversation.question_waits(now), "{cleared}");
+        one.shows(1700, &["mkdir marker", AGENTS]);
+        one.key(4000, Key::Char('1'));
+        let ran = one.record.ran.clone();
+        one.until(4000, |_| !ran.lock().unwrap().is_empty());
+        assert!(one.ran("marker"), "{cleared}");
+    }
+}
+
+/// The mode that Shift+Tab turns on is asked again about the call of a sub-agent whose question
+/// waited, and allows what it allows with no question.
+#[test]
+fn a_mode_that_allows_a_sub_agents_call_leaves_nothing_to_ask() {
+    let mut boot = Boot::default();
+    let mut one = Delegating::new(&mut boot, true);
+    one.key(100, Key::Char('x'));
+    let write = write_call("c1", PATH, "RACE_FILE\n");
+    one.agent.send(vec![write]).unwrap();
+    one.until(100, |s| s.conversation.waiting_questions() == (true, false));
+    one.key(200, Key::BackTab);
+    let record = one.record.files.clone();
+    one.until(1700, |s| {
+        assert!(!s.conversation.modal());
+        file(&record, Path::new(PATH)).is_some()
+    });
+}
+
+/// The question of a sub-agent that the Turn waits for: the title rests while it waits, and an
+/// Escape that stops the Turn stops the sub-agent and takes the question along.
+#[test]
+fn the_waiting_question_of_the_turns_own_sub_agent_ends_with_the_turn() {
+    for stopped in [false, true] {
+        let mut boot = Boot::default();
+        let mut one = Delegating::new(&mut boot, false);
+        assert!(!one.shell.conversation.asking());
+        one.key(100, Key::Char('x'));
+        one.asks(100);
+        assert!(one.shell.conversation.asking());
+        let now = one.at(100);
+        assert!(!one.shell.conversation.asks_in_view(now));
+        if !stopped {
+            one.shows(1700, &["mkdir marker", AGENTS]);
+            continue;
+        }
+        one.key(200, Key::Esc);
+        one.until(200, |s| {
+            !s.conversation.busy() && s.conversation.waiting_questions() == (false, false)
+        });
+        let now = one.at(1700);
+        one.shell.tick(now);
+        assert!(!one.shell.conversation.modal());
+        assert_eq!(one.drafted(), "x");
+        assert!(!one.ran("marker"));
+    }
+}
+
+/// The row stands on the row above the composer's upper rule on a screen of any size that has room
+/// for it, cut at a narrow one's edge, and never in the place of the draft.
+#[test]
+fn the_waiting_row_leaves_the_draft_its_place_on_a_small_screen() {
+    let case = case("edit-200");
+    let mut boot = Boot::default();
+    let mut replay = Replay::new(&mut boot, &case);
+    let waiting = case["waitingAtMs"].as_u64().unwrap();
+    replay.inputs(&case, 0, waiting);
+    let now = replay.at(waiting);
+    replay.until(waiting, |s| s.conversation.question_waits(now));
+    for width in [12, 40, 120] {
+        for height in 1..=12 {
+            let screen = replay.shell.screen_at(width, height);
+            let draft = screen.iter().position(|row| row.starts_with("❯\u{a0}abc"));
+            let row = screen.iter().position(|row| row.starts_with("  Waiting f"));
+            assert!(
+                draft.is_some() || height < 3,
+                "{width}x{height}: {screen:#?}"
+            );
+            let above = draft.and_then(|draft| draft.checked_sub(2));
+            assert_eq!(row, above, "{width}x{height}: {screen:#?}");
+        }
+    }
 }

@@ -573,6 +573,7 @@ impl Conversation {
         match review {
             Some(review) => {
                 self.panel = Some(Panel::PeerReview(Box::new(review)));
+                self.typing.release(now);
                 true
             }
             None => false,

@@ -434,8 +434,8 @@ impl Shell<'_> {
 
     /// Notes at `now` whether the draft changed, by a key or by what came back into it.
     fn follow_draft(&mut self, now: Instant) {
-        let draft = self.composer.draft().text();
-        self.conversation.typing.follow(&draft, now);
+        let draft = self.composer.draft().chars();
+        self.conversation.typing.follow(draft, now);
     }
 
     /// Lays the viewed sub-agent's conversation out again if it changed, and, when another view
@@ -2747,6 +2747,8 @@ impl Shell<'_> {
         &mut self,
         publish: impl FnOnce(&mut Self) -> io::Result<Option<u64>>,
     ) -> io::Result<()> {
+        // Dated before the frame is written: whoever sees it sees it later.
+        let written = Instant::now();
         if let Some(frame) = publish(self)? {
             // The reader can have written only the cursor park, or still be holding the
             // previous frame. Keep routing earlier keys to the composer until the redraw.
@@ -2757,7 +2759,7 @@ impl Shell<'_> {
             {
                 return Ok(());
             }
-            self.conversation.drawn_at(frame, Instant::now());
+            self.conversation.drawn_at(frame, written);
         }
         Ok(())
     }

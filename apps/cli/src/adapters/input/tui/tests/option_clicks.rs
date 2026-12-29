@@ -47,11 +47,13 @@ fn row_at(shell: &Shell, text: &str, (width, height): (usize, usize)) -> usize {
         .unwrap_or_else(|| panic!("{text:?} is not shown: {screen:#?}"))
 }
 
-/// Runs the shell to its prompt and publishes the prompt's frame at `shown`.
+/// Runs the shell to its prompt and publishes the prompt's frame at `shown`. A key that is pressed
+/// next answers it.
 pub(super) fn publish(shell: &mut Shell, shown: Instant) {
     shell.take_until(|s| s.conversation.undrawn_prompt());
     shell.screen();
     shell.conversation.drawn_at(1, shown);
+    shell.conversation.typing_paused();
 }
 
 /// A published `mkdir marker` or Edit prompt, its record and the time of its frame.

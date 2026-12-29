@@ -148,6 +148,13 @@ impl<'a> Scene<'a> {
         }
     }
 
+    /// The question on the screen has stood there for a while: the keys' clock starts then.
+    fn stood(&mut self) {
+        self.settle();
+        assert!(!self.shell.conversation.undrawn_prompt());
+        self.start = Instant::now() + Duration::from_secs(1);
+    }
+
     /// The keys' clock comes to `ms`: a question that the draft held back until then opens.
     fn pass(&mut self, ms: u64) {
         let at = self.at(ms);
@@ -530,12 +537,17 @@ fn an_escape_read_before_the_prompt_is_the_turns() {
     }
 }
 
-/// No key went past the prompt: it answers to the first one, whenever that comes.
+/// No key went past the prompt: it answers to the first one, unless that came right after the
+/// first frame (fixtures/authorization/question-while-typing-120x40.json, direct-0 and direct-300).
 #[test]
-fn a_key_read_under_the_first_frame_answers_at_once() {
+fn a_key_read_right_after_the_first_frame_approves_nothing() {
     for answer in ["\r", "1"] {
-        all_end(End::Approved, |scene| {
+        all_end(End::Asks, |scene| {
             scene.settle();
+            scene.press(0, answer);
+        });
+        all_end(End::Approved, |scene| {
+            scene.stood();
             scene.press(0, answer);
         });
     }
@@ -584,7 +596,7 @@ fn a_new_page_of_a_question_keeps_the_same_rules() {
     let first = |rows: &[String], choice: &str| rows.iter().any(|row| row.starts_with(choice));
     let mut boot = Boot::default();
     let mut scene = Scene::new(tests::three_question_shell(&mut boot));
-    scene.settle();
+    scene.stood();
     scene.press_as_shown("Which parts?", 100, DOWN);
     scene.press(0, "\r");
     let rows = scene.shell.conversation.panel_at(120, 40).unwrap();
@@ -592,7 +604,7 @@ fn a_new_page_of_a_question_keeps_the_same_rules() {
 
     let mut boot = Boot::default();
     let mut scene = Scene::new(tests::three_question_shell(&mut boot));
-    scene.settle();
+    scene.stood();
     scene.read(0, "\r");
     scene.read(100, DOWN);
     scene.settle();

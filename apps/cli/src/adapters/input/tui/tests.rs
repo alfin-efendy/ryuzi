@@ -623,9 +623,10 @@ impl Shell<'_> {
         // Enter comes after a pause: right after the last character, a question of the Turn would
         // wait (tests/question_while_typing.rs).
         self.conversation.typing = Default::default();
+        let draft: Vec<char> = text.chars().collect();
         self.conversation
             .typing
-            .follow(text, Instant::now() - Duration::from_secs(2));
+            .follow(&draft, Instant::now() - Duration::from_secs(2));
         effects.extend(self.key(Key::Enter));
         effects
     }
@@ -9093,6 +9094,8 @@ fn publish_plan_at(shell: &mut Shell, height: usize, frame: u64) -> Vec<String> 
     shell
         .publish_prompt(|shell| {
             rows = shell.screen_at(WIDTH, height);
+            // The person has had the time to read the plan.
+            (shell.conversation).drawn_at(frame, Instant::now() - Duration::from_secs(1));
             Ok(Some(frame))
         })
         .unwrap();

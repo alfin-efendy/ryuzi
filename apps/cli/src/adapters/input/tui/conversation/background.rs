@@ -944,10 +944,17 @@ impl Agents {
         self.view.take_if(|view| view == id);
     }
 
+    /// Whether the open question is a sub-agent's. While that one waits, the Turn's can be open.
+    pub(super) fn asks(&self) -> bool {
+        self.asking.is_some() && self.deferred.is_none()
+    }
+
     /// Whose the open question is, as its title says it: a sub-agent's type, or the workflow of
     /// its agent (workflow-shell-120x40.json, w-yes).
     pub(super) fn asking_from(&self) -> Option<String> {
-        self.asking.as_ref()?;
+        if !self.asks() {
+            return None;
+        }
         match &self.asking_workflow {
             Some(workflow) => Some(format!("from the \"{workflow}\" workflow")),
             None => self

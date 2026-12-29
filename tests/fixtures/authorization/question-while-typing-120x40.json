@@ -17,8 +17,8 @@
   "stdinUtf8": null,
   "conditions": [
     "Fresh home, onboarded profile, trusted workspace {ws} and temporary directory per case. Minimal environment with NO_COLOR, a dummy key, a loopback mock Provider and proxies that lead nowhere. The user settings hold {\"theme\": \"auto\"} and what a case names in settings; args are added to argv, and permissionMode stands in its place.",
-    "Once the composer stands idle for 1.5 s, PROMPT_RACE is typed, and Enter follows 1.8 s after its last character (50 ms in sent-fast). vim-x and vim-move then type abc and Escape at once.",
-    "The first reply comes 3 s after its request (at once in sent-now and sent-fast, after 1.6 s in sent-1600). It writes {ws}\\race.txt with RACE_FILE and a line break, or is the call named in reply: Bash runs node race.js. A question that shows is refused with Escape 2 s later, but Enter answers it in enter, and in notify Escape comes 11 s later."
+    "Once the composer stands idle for 1.5 s, PROMPT_RACE is typed, and Enter follows 1.8 s after its last character (50 ms in sent-fast and release-empty-*). vim-x and vim-move then type abc and Escape at once.",
+    "The first reply comes 3 s after its request (at once in sent-now, sent-fast and release-empty-*, after 1.6 s in sent-1600). It writes {ws}\\race.txt with RACE_FILE and a line break, or is the call named in reply: Bash runs node race.js. A question that shows is refused with Escape 2 s later, but Enter answers it in enter, and in notify Escape comes 11 s later. In release-* and direct-* the last input is the key in question, and answer says what stands 0.5 s after it: approved, refused, or null while the question still asks."
   ],
   "provider": {
     "tool": "tools/mock-provider"
@@ -1093,11 +1093,202 @@
           }
         }
       }
+    },
+    {
+      "name": "release-0",
+      "shows": "Enter once the question shows that waited for the draft.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2893,
+          "text": "abc"
+        },
+        {
+          "atMs": 4451,
+          "key": "Enter"
+        }
+      ],
+      "waitingAtMs": 3227,
+      "questionAtMs": 4418,
+      "answer": null
+    },
+    {
+      "name": "release-300",
+      "shows": "Enter 0.3 s after such a question shows.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2900,
+          "text": "abc"
+        },
+        {
+          "atMs": 4760,
+          "key": "Enter"
+        }
+      ],
+      "waitingAtMs": 3222,
+      "questionAtMs": 4422,
+      "answer": null
+    },
+    {
+      "name": "release-900",
+      "shows": "Enter 0.9 s after such a question shows.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2887,
+          "text": "abc"
+        },
+        {
+          "atMs": 5354,
+          "key": "Enter"
+        }
+      ],
+      "waitingAtMs": 3227,
+      "questionAtMs": 4411,
+      "answer": "approved"
+    },
+    {
+      "name": "release-digit-0",
+      "shows": "1 once the question shows that waited for the draft.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2893,
+          "text": "abc"
+        },
+        {
+          "atMs": 4454,
+          "key": "1"
+        }
+      ],
+      "waitingAtMs": 3216,
+      "questionAtMs": 4421,
+      "answer": null
+    },
+    {
+      "name": "release-escape-300",
+      "shows": "Escape 0.3 s after such a question shows.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2900,
+          "text": "abc"
+        },
+        {
+          "atMs": 4759,
+          "key": "Escape"
+        }
+      ],
+      "waitingAtMs": 3205,
+      "questionAtMs": 4422,
+      "answer": "refused"
+    },
+    {
+      "name": "release-empty-0",
+      "shows": "Enter once the question shows that waited after a prompt sent as in sent-fast.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 654,
+          "key": "Enter"
+        }
+      ],
+      "waitingAtMs": 239,
+      "questionAtMs": 623,
+      "answer": null
+    },
+    {
+      "name": "release-empty-300",
+      "shows": "Enter 0.3 s after such a question shows.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 986,
+          "key": "Enter"
+        }
+      ],
+      "waitingAtMs": 233,
+      "questionAtMs": 637,
+      "answer": "approved"
+    },
+    {
+      "name": "direct-0",
+      "shows": "Enter once a question shows that did not wait: the draft was edited 2 s before.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 1188,
+          "text": "abc"
+        },
+        {
+          "atMs": 3270,
+          "key": "Enter"
+        }
+      ],
+      "waitingAtMs": null,
+      "questionAtMs": 3242,
+      "answer": null
+    },
+    {
+      "name": "direct-300",
+      "shows": "Enter 0.3 s after such a question shows.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 1190,
+          "text": "abc"
+        },
+        {
+          "atMs": 3568,
+          "key": "Enter"
+        }
+      ],
+      "waitingAtMs": null,
+      "questionAtMs": 3238,
+      "answer": "approved"
     }
   ],
   "expected": {
     "hold": "A question that comes within 1.5 s of an edit that leaves text in the draft shows 1.5 s after that edit, and each edit counts anew (edit-*, typing-3s, deleted, pasted, history, vim-x). An edit that leaves none, a sent prompt too, counts for 0.6 s, and only within the 1.5 s of the edit before it (emptied, sent-fast, enter against sent-now, sent-1600). A line break or ! in an empty draft holds nothing back (newline, shell-mode), nor does a key that moves the cursor (moved, vim-move) or the history search (search). Shift+Tab counts as an edit that leaves text (cycle-node).",
     "keys": "While a question waits the composer takes every key: a digit is text, Enter queues the prompt, Shift+Tab changes the mode. Escape and Ctrl+C keep the draft and do what Escape does at the open question: they refuse the call, the Model's question or the plan, and end the Turn. After Escape and the prompt NEXT the Provider gets the refusal, [Request interrupted by user for tool use] with a line break and abcNEXT. An answered question's follower is not held back (two).",
+    "answer": "A question that has just shown takes no Enter and no digit: 0.34 s after its first frame when it waited for a draft with text (release-0, release-300, release-digit-0), but 0.57 s (two) and 0.93 s (release-900) after it; at once, but not 0.31 s and more after it, when the draft is empty or the question did not wait (release-empty-*, direct-*). Such a key is dropped: the draft stays as it was, and the question stands. Escape refuses 0.34 s after the first frame (release-escape-300).",
     "row": "The row stands on the row above the composer's upper rule, under a blank row, in the place of the spinner and its tip; the notice and an open list move up by two rows. It reads the same for a permission, the Model's question and a plan. The title shows the mark of an idle Session. The notification of a question comes 6 s after the question shows, not after the row (notify). In the classic renderer a blank row stands above it, and in the screen-reader mode the line takes the place of the spinner's."
   },
   "normalizations": [

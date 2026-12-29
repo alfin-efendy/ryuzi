@@ -111,6 +111,20 @@ impl Conversation {
         }
     }
 
+    /// A frame showed the open question for the first time at `now`. What would approve it right
+    /// then was typed for the draft (fixtures/authorization/question-while-typing-120x40.json,
+    /// release-* and direct-*). The next page of a question answers one that the person sees.
+    pub(super) fn question_appeared(&mut self, now: Instant) {
+        let asks = match &self.panel {
+            Some(Panel::Collect(dialog)) => !dialog.page_changed,
+            Some(Panel::Permission(_) | Panel::Plan(_) | Panel::PeerReview(_)) => true,
+            _ => false,
+        };
+        if asks {
+            self.one_go = self.one_go.max(Some(self.typing.answered_from(now)));
+        }
+    }
+
     /// As after a pause, when no key is typed in one go with the last one.
     #[cfg(test)]
     pub fn typing_paused(&mut self) {

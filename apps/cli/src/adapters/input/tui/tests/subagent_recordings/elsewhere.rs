@@ -269,7 +269,7 @@ fn a_key_read_as_the_question_opens_is_dropped() {
     thread::sleep(SETTLE);
     for drawn in [false, true] {
         if drawn {
-            shell.conversation.drawn();
+            shell.conversation.drawn_at(1, Instant::now());
         }
         for key in EARLY {
             let effects = shell.key(key);

@@ -53,7 +53,7 @@ use super::draft::Draft;
 use super::effort_panel;
 use super::grouped::{self, Folded};
 use super::hooks_panel;
-use super::keys::Key;
+use super::keys::{Key, ONE_GO};
 use super::mcp_panel;
 use super::option_clicks::{Clicked, Options, SETTLE};
 use super::permissions::{AddDir, Host, Permissions, View};
@@ -2660,6 +2660,16 @@ impl Conversation {
                 || self.chat.elsewhere().question().is_some())
     }
 
+    /// Whether a background agent's question waits, and whether one of the Turn does.
+    #[cfg(test)]
+    pub(super) fn waiting_questions(&self) -> (bool, bool) {
+        let running = self.running.as_ref();
+        (
+            self.agents.deferred.is_some(),
+            running.is_some_and(|running| running.waiting.is_some()),
+        )
+    }
+
     pub fn rewind_open(&self) -> bool {
         matches!(self.panel, Some(Panel::Rewind(_)))
     }
@@ -2866,7 +2876,7 @@ impl Conversation {
             self.panel,
             Some(Panel::Permission(_) | Panel::Collect(_) | Panel::Plan(_))
         ) {
-            if self.agents.asking.is_some() || self.running.is_none() {
+            if self.agents.asks() || self.running.is_none() {
                 self.agents.deferred = self.panel.take();
             } else if let (Some(running), Some(prompt)) = (&mut self.running, self.panel.take()) {
                 running.waiting = Some(prompt);
@@ -2948,12 +2958,16 @@ impl Conversation {
                     }
                     panel => Some(panel),
                 });
+            if self.panel.is_some() {
+                self.typing.release(now);
+            }
         }
     }
 
+    /// A frame showed the open prompt long enough ago for an answer.
     #[cfg(test)]
     pub fn drawn(&mut self) {
-        self.drawn_at(1, Instant::now());
+        self.drawn_at(1, Instant::now() - ONE_GO);
     }
 
     /// Record the publication that transferred input to this prompt at `now`.
@@ -2962,6 +2976,7 @@ impl Conversation {
         if self.prompt_shown() == Some(false) {
             self.prompt_appeared = Some(now);
             self.prompt_first = Some(frame);
+            self.question_appeared(now);
         }
         self.dialog_drawn(now);
         match &mut self.panel {

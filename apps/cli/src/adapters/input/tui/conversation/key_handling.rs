@@ -870,7 +870,8 @@ impl Conversation {
             }
             _ => answer,
         };
-        if self.agents.asking.take().is_some() {
+        if self.agents.asks() {
+            self.agents.asking = None;
             let _ = prompt.reply.send(answer);
             return;
         }
