@@ -399,6 +399,29 @@ fn the_waiting_row_of_the_other_renderers() {
     assert_eq!(shown.last(), Some(&want[2]));
 }
 
+/// A frame that takes long to draw takes nothing from the time that its question takes no answer:
+/// nobody saw it before it was written.
+#[test]
+fn a_slow_first_frame_leaves_the_time_before_an_answer_whole() {
+    let mut boot = Boot::default();
+    let turns = vec![
+        vec![bash_call("c1", "mkdir marker", "Create a folder")],
+        vec![],
+    ];
+    let (mut shell, _) =
+        subagent_recordings::agent_shell(&mut boot, anthropic().turns(turns), Policy::default());
+    shell.enter("Go on.");
+    shell.take_until(|s| s.conversation.modal());
+    shell
+        .publish_prompt(|_| {
+            thread::sleep(super::super::yes_no::WINDOW * 2);
+            Ok(Some(1))
+        })
+        .unwrap();
+    shell.input(Input::Key(Key::Enter), Instant::now(), WIDTH, HEIGHT);
+    assert!(shell.conversation.modal());
+}
+
 /// A shell with a sub-agent at work, and a person whose clock is an hour ahead of the test's, so
 /// that no wait ends on that one.
 struct Delegating<'a> {
