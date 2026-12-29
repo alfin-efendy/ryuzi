@@ -831,12 +831,13 @@ pub fn run_with_hooks<E: Effects>(
                         Answer::No if child && !cancel.stopped() && !cancel.is_cancelled() => {
                             break (ToolResult::not_run(&call.id, REFUSED), Report::Denied);
                         }
-                        Answer::No if call.name == "Write" => {
+                        Answer::No | Answer::Closed if call.name == "Write" => {
                             rejected_write = true;
                             tool_record = Some(ToolRecord::Rejected);
                             break (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);
                         }
                         Answer::No
+                        | Answer::Closed
                         | Answer::PlanEntered
                         | Answer::Selected(_)
                         | Answer::Annotated(..)
@@ -1723,7 +1724,7 @@ mod tests {
     }
 
     /// The main conversation launches one sub-agent, whose replies are `child`, and the person
-    /// answers with `answer`.
+    /// answers with `answer`. A call `stopped after` is followed by a stop once it was answered.
     fn delegated(
         child: Vec<Vec<Content>>,
         cancel: &Cancel,
@@ -1767,7 +1768,11 @@ mod tests {
                 asked.push(call.id.clone());
                 answer(call)
             },
-            &mut |_| {},
+            &mut |step| {
+                if matches!(step, Step::AgentAnswered(call, ..) if call.id == "stopped after") {
+                    cancel.stop();
+                }
+            },
             cancel,
             &mut |_, _| Ok(()),
         )
@@ -1833,7 +1838,46 @@ mod tests {
         }
     }
 
-    /// A dialog that closes because the sub-agent is stopped answers No too: that ends it, and
+    /// A question that closes without the person's word ends the Turn that asked it, also of an
+    /// agent that goes on after the person's No: a sub-agent, whose caller's Turn ends with it, and
+    /// a workflow's agent. No call runs and nothing more is sent.
+    #[test]
+    fn a_question_that_closes_ends_any_agents_turn() {
+        let child = vec![vec![write_call("one"), write_call("two")]];
+        let done = delegated(child, &Cancel::default(), &mut |_| Answer::Closed);
+        assert_eq!(done.asked, ["one"]);
+        assert!(done.turn.stopped);
+        assert_eq!(done.requests, 2);
+        assert!(done.files.is_empty());
+
+        for (answer, stops) in [(Answer::Closed, true), (Answer::No, false)] {
+            let mut memory = Memory::default();
+            let mut actions = answering(Policy::default(), &mut memory);
+            actions.goes_on_after_no = true;
+            let mut requests = 0;
+            let turn = super::run_turn(
+                &mut actions,
+                &[],
+                &mut |_| {
+                    requests += 1;
+                    Ok(match requests {
+                        1 => reply(vec![write_call("one")], "tool_use"),
+                        _ => reply(vec![Content::Text("Done".into())], "end_turn"),
+                    })
+                },
+                &mut |_, _| answer.clone(),
+                &mut |_| {},
+                &Cancel::default(),
+                &mut |_, _| Ok(()),
+            )
+            .unwrap();
+            drop(actions);
+            assert_eq!((turn.stopped, requests), (stops, if stops { 1 } else { 2 }));
+            assert!(memory.files.is_empty());
+        }
+    }
+
+    /// A stop that comes with the person's No, after it or just before, ends the sub-agent, and
     /// the Turn that waits for it, without another request, and the call does not run.
     #[test]
     fn a_stop_at_a_sub_agents_question_ends_it() {
@@ -1849,5 +1893,12 @@ mod tests {
             assert_eq!(done.requests, 2);
             assert!(done.files.is_empty());
         }
+        // The refusal was told already: the next call is not asked about.
+        let child = vec![vec![write_call("stopped after"), write_call("two")]];
+        let done = delegated(child, &Cancel::default(), &mut |_| Answer::No);
+        assert_eq!(done.asked, ["stopped after"]);
+        assert!(done.turn.stopped);
+        assert_eq!(done.requests, 2);
+        assert!(done.files.is_empty());
     }
 }

@@ -3040,7 +3040,11 @@ fn refuses_a_write(case: &str) {
             let label = step["label"].str();
             assert!(capture.waited(label), "{way}, {label}");
             let waits = !background && label != "main-write";
+            // The last row of a dialog is its hint, which names the way out of a sub-agent in the
+            // background.
+            let hint = (label != "main-write").then_some(39);
             let rows = (6..35).filter(|n| !(waits && (9..27).contains(n)));
+            let rows = rows.chain(hint);
             for n in rows.filter(|n| step["rows"].get(n.to_string().as_str()).is_some()) {
                 assert_eq!(
                     shown(&row(&capture, label, n)),

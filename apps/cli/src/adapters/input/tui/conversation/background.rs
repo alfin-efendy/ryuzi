@@ -240,6 +240,14 @@ impl Conversation {
         !self.agents.view_off && !self.hosted && kept && self.begun()
     }
 
+    /// Whether a sub-agent's question about a call is open, at which the stop chord works
+    /// (agent-modes-120x40.json, the hint of bg-default-none-esc).
+    pub(in super::super) fn agent_asks(&self) -> bool {
+        self.agents.asking.is_some()
+            && self.agents.deferred.is_none()
+            && matches!(self.panel, Some(Panel::Permission(_)))
+    }
+
     /// Whether a background agent runs: what `chat:killAgents` stops.
     pub(in super::super) fn agents_running(&self) -> bool {
         !self.agents.active.is_empty()
@@ -954,6 +962,16 @@ impl Agents {
                 .asking_name()
                 .map(|kind| format!("from the {kind} agent")),
         }
+    }
+
+    /// Whether the open question is of a sub-agent that works beside the main conversation, no
+    /// call waiting for it: its hint names the stop chord (agent-modes-120x40.json,
+    /// bg-default-none-esc and fg-default-none-esc).
+    pub(super) fn asks_in_background(&self) -> bool {
+        let asking = self.asking.as_ref().filter(|_| self.deferred.is_none());
+        asking.is_some_and(|id| {
+            self.active.iter().any(|task| task.task.id == *id) && !self.awaited.contains(id)
+        })
     }
 
     /// An open question of the agent `id` of the workflow `name`.
@@ -2030,6 +2048,7 @@ impl Conversation {
             resumed: self.agents.resuming.clone(),
             keep: keep.clone(),
             ask: Some(self.agents.send.clone()),
+            asker: None,
         };
         let mut child = child
             .with_hooks(self.turn_hooks())

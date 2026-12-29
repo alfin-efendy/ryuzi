@@ -105,13 +105,15 @@ pub struct Seen {
 /// go, the main conversation's Actions, which take each over at its launch (print mode,
 /// subagent-limits-print.json, nested-bg), or, without, the launching sub-agent's own (the shell,
 /// nested-agents-120x40.json); where the shell takes the runs that their messages start; what the
-/// Client keeps of each; and where each asks its Client.
+/// Client keeps of each; where each asks its Client, and by which sub-agent's ID, the one the
+/// Client lists: the launching one's, or the one that it asks by itself.
 pub struct Nesting<E: Effects> {
     pub effects: Arc<dyn Fn() -> E + Send + Sync>,
     pub main: Option<(Sender<Arrived>, fn())>,
     pub resumed: Option<Resuming<E>>,
     pub keep: Option<Keep>,
     pub ask: Option<Sender<Asked>>,
+    pub asker: Option<String>,
 }
 
 /// Where the runs that the messages of the shell's sub-agents start go
@@ -143,6 +145,7 @@ impl<E: Effects> Clone for Nesting<E> {
             resumed: self.resumed.clone(),
             keep: self.keep.clone(),
             ask: self.ask.clone(),
+            asker: self.asker.clone(),
         }
     }
 }
@@ -391,7 +394,10 @@ impl<E: Effects + Send + 'static> Launcher<E> {
         worker.agents.started_on(&starting);
         let outgoing =
             launched.map_or_else(|| starting.clone(), |agent| starting.for_agent(&agent.turn));
-        if let Some(nesting) = nesting {
+        let asker = (nesting.as_ref()).and_then(|nesting| nesting.asker.clone());
+        let asker = asker.unwrap_or_else(|| task.task.id.clone());
+        if let Some(mut nesting) = nesting {
+            nesting.asker = Some(asker.clone());
             let (arrival, arrived, adopt) = match &nesting.main {
                 Some((main, arrived)) => (main.clone(), *arrived, true),
                 None => (worker.arrival(), quiet as fn(), false),
@@ -599,7 +605,7 @@ impl<E: Effects + Send + 'static> Launcher<E> {
                     Some(kept) => kept.record(message, detail),
                     None => Ok(()),
                 },
-                &mut |call, question| ask_client(&ask, &id, &cancel.of_turn(), call, question),
+                &mut |call, question| ask_client(&ask, &asker, &cancel.of_turn(), call, question),
                 &mut |call, mode, child| {
                     let stop = cancel.of_turn();
                     hooks
@@ -1247,9 +1253,9 @@ fn stalled_reason(stall: Duration) -> String {
     format!("Agent stalled: no progress for {seconds}s (stream watchdog did not recover)")
 }
 
-/// Asks the Client on `ask` what sub-agent `id`'s `question` about `call` needs, and waits for
-/// the answer until `cancel` stops the sub-agent. No answer, or a Client that cannot answer, is
-/// a no.
+/// Asks the Client on `ask`, as the sub-agent `id`, what a `question` about `call` needs, and waits for
+/// the answer until `cancel` stops the sub-agent. Without an answer, or a Client that can give
+/// one, the question is closed.
 fn ask_client(
     ask: &Sender<Asked>,
     id: &str,
@@ -1264,7 +1270,7 @@ fn ask_client(
         Inquiry::Plan(plan) => Event::Plan(plan.clone(), reply),
     };
     if ask.send((id.to_owned(), event)).is_err() {
-        return Answer::No;
+        return Answer::Closed;
     }
     while !cancel.is_cancelled() {
         match answer.recv_timeout(ANSWER_STEP) {
@@ -1273,7 +1279,7 @@ fn ask_client(
             Err(RecvTimeoutError::Timeout) => {}
         }
     }
-    Answer::No
+    Answer::Closed
 }
 
 /// What print mode's sub-agents, started at their calls, run with: the `Outgoing` of the
