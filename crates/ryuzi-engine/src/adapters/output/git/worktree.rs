@@ -58,6 +58,7 @@ pub fn create(
     settings: &Settings,
     pid: u32,
 ) -> Result<worktree::Session, Refusal> {
+    let _entering = name.and_then(|name| cleanup_held_off(working, name));
     if let Some(name) = name {
         if let Some(there) = resuming::existing(working, name, pid)? {
             return Ok(there);
@@ -105,6 +106,7 @@ pub fn make_for_agent(
     pid: u32,
     stopped: &dyn Fn() -> bool,
 ) -> Result<worktree::Made, worktree::Unmade> {
+    let _entering = cleanup_held_off(working, name);
     if let Some(kept) = enter_kept(working, name, pid) {
         return Ok(kept);
     }
@@ -118,6 +120,13 @@ pub fn make_for_agent(
         stopped,
     )
     .map_err(unmade)
+}
+
+/// Holds the cleanup of old worktrees off the one of the name `name` until it is entered, or a new
+/// one is made while the old one goes, whose branch has the same name ([`cleanup::entering`]).
+fn cleanup_held_off(working: &Path, name: &str) -> Option<fs::File> {
+    let managed = files::repository_root(working)?.join(".ryuzi/worktrees");
+    cleanup::entering(&managed.join(worktree::folder(name)))
 }
 
 /// The worktree `name` that is already there, locked for the agent, as the reference enters an
@@ -138,7 +147,6 @@ fn enter_kept(working: &Path, name: &str, pid: u32) -> Option<worktree::Made> {
         .join("worktrees")
         .join(worktree::folder(name));
     let branch = worktree::branch(name);
-    let _entering = cleanup::entering(&path);
     let entry = git.registered(&path).ok()??;
     if !entry.managed || entry.branch.as_deref() != Some(&branch) {
         return None;
@@ -165,7 +173,6 @@ fn enter_kept(working: &Path, name: &str, pid: u32) -> Option<worktree::Made> {
     let target = path.to_string_lossy();
     git.run(&git.root, &["worktree", "lock", "--reason", &lock, &target])
         .ok()?;
-    cleanup::touch(&path);
     Some(worktree::Made {
         branch,
         repository: git.root,

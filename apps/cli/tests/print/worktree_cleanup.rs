@@ -125,7 +125,9 @@ impl Bench {
         format!("agent-a{:016x}", self.places.len() + 1)
     }
 
-    /// A worktree as Ryuzi makes one for an agent, after `change`, `days` old.
+    /// A worktree as Ryuzi makes one for an agent, after `change`, `days` old. The recording set
+    /// back the time of its folder alone, by which the comparator goes; Ryuzi keeps one in which
+    /// anything is younger, so all of it is set back here.
     fn seed(
         &mut self,
         label: &str,
@@ -232,6 +234,10 @@ impl Bench {
 
     /// A print run with a Provider that holds its reply; the cleanup starts at once.
     fn launch(&self, more: &[&str], env: &[(&str, &str)]) -> Launch<'_> {
+        self.launch_in(&self.dirs.workspace, more, env)
+    }
+
+    fn launch_in(&self, folder: &Path, more: &[&str], env: &[(&str, &str)]) -> Launch<'_> {
         static RUNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let run = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let dir = self.dirs.harness().join(format!("run-{run}"));
@@ -262,6 +268,7 @@ impl Bench {
         let child = self
             .dirs
             .command(&argv)
+            .current_dir(folder)
             .env("RYUZI_CONFIG_DIR", self.dirs.dir("config"))
             .env("ANTHROPIC_API_KEY", DUMMY_KEY)
             .env("ANTHROPIC_BASE_URL", mock.base_url())
@@ -286,14 +293,7 @@ impl Bench {
 
     /// A run whose reply comes once its cleanup is over: its debug lines of the cleanup.
     fn run(&self, more: &[&str], env: &[(&str, &str)]) -> Vec<String> {
-        let mut launch = self.launch(more, env);
-        launch.wait_for("the end of the cleanup", |launch| {
-            let lines = launch.lines();
-            (lines.iter()).any(|line| line == ENDED || line.starts_with(NONE))
-        });
-        let lines = launch.lines();
-        launch.end();
-        lines
+        self.launch(more, env).cleaned()
     }
 }
 
@@ -330,6 +330,16 @@ impl Launch<'_> {
             );
             thread::sleep(Duration::from_millis(20));
         }
+    }
+
+    fn cleaned(mut self) -> Vec<String> {
+        self.wait_for("the end of the cleanup", |launch| {
+            let lines = launch.lines();
+            (lines.iter()).any(|line| line == ENDED || line.starts_with(NONE))
+        });
+        let lines = self.lines();
+        self.end();
+        lines
     }
 
     /// Lets the reply come: the run ends with it and shows nothing else.
@@ -641,6 +651,23 @@ fn a_worktree_somebody_works_in_stays_whole() {
     assert!(b.last().is_some());
 }
 
+/// A person may go into a worktree that was kept for them and start there: print mode registers no
+/// Session, and its own cleanup leaves the folder it works in.
+#[test]
+fn a_run_in_an_agents_worktree_keeps_it() {
+    let mut b = Bench::new(true);
+    let path = b.agent("entered");
+    let before = b.left();
+    b.agent("old");
+    let log = b.launch_in(&path, &[], &[]).cleaned();
+    let after = b.left();
+    assert_eq!(after["entered"], before["entered"], "{log:#?}");
+    assert_eq!(after["old"]["folder"], json!(false), "{log:#?}");
+    let name = path.file_name().unwrap().to_string_lossy().into_owned();
+    let told = |line: &String| line.contains(&name) && line.ends_with("a Session works in it.");
+    assert!(log.iter().any(told), "{log:#?}");
+}
+
 /// At most once a day for each repository (swept-lately, swept-long-ago).
 #[test]
 fn a_repository_is_cleaned_up_once_a_day() {
@@ -668,6 +695,47 @@ fn a_repository_is_cleaned_up_once_a_day() {
         assert_eq!(b.left(), before);
         assert_eq!(log, [format!("{NONE}the last one is less than a day ago.")]);
     }
+}
+
+/// A record that cannot be read as one, or that names a time to come since the clock was wrong,
+/// tells of no cleanup and is written anew. One that cannot be written is told of, since every
+/// start has the cleanup to do again then.
+#[test]
+fn a_record_that_is_wrong_stops_no_cleanup() {
+    let mut b = Bench::pair();
+    let key = forward(&b.dirs.workspace);
+    let (day, now) = (24 * 60 * 60 * 1000, now_ms());
+    for (label, wrong) in [
+        ("old", "{\"".to_owned()),
+        ("later", json!({ &key: now + 10 * day }).to_string()),
+    ] {
+        fs::write(b.record(), wrong).unwrap();
+        let path = match label {
+            "old" => b.path(label),
+            _ => b.agent(label),
+        };
+        let log = b.run(&[], &[]);
+        assert!(!path.exists(), "{label}: {log:#?}");
+        assert!((now..=now_ms()).contains(&b.last().unwrap()), "{label}");
+    }
+
+    let last = now - 2 * day;
+    fs::write(b.record(), json!({ key: last }).to_string()).unwrap();
+    let record = b.record();
+    let fixed = |fixed| {
+        let mut permissions = fs::metadata(&record).unwrap().permissions();
+        permissions.set_readonly(fixed);
+        fs::set_permissions(&record, permissions).unwrap();
+    };
+    fixed(true);
+    let path = b.agent("older");
+    let log = b.run(&[], &[]);
+    fixed(false);
+    assert!(!path.exists(), "{log:#?}");
+    assert_eq!(b.last(), Some(last));
+    let told = |line: &&String| line.contains("could not be recorded");
+    assert_eq!(log.iter().filter(told).count(), 1, "{log:#?}");
+    assert_eq!(log.last().map(String::as_str), Some(ENDED));
 }
 
 /// `cleanupPeriodDays` says what is old (period-10); while it is no valid number, nothing is

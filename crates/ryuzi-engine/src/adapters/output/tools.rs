@@ -1857,14 +1857,20 @@ pub(super) mod job {
 
         /// Puts the suspended `child` in the job, then lets its threads run.
         pub fn start(&self, child: &Child) -> Result<(), String> {
+            self.join(child)?;
+            resume(child.id())
+        }
+
+        /// Puts `child` in the job, and with it what it starts from then on.
+        pub fn join(&self, child: &Child) -> Result<(), String> {
             if !self.0.is_null() {
-                // SAFETY: both handles are open: the job and the suspended child's.
+                // SAFETY: both handles are open: the job's and the child's.
                 let assigned = unsafe { AssignProcessToJobObject(self.0, child.as_raw_handle()) };
                 if assigned == 0 {
                     return Err(std::io::Error::last_os_error().to_string());
                 }
             }
-            resume(child.id())
+            Ok(())
         }
 
         /// Ends every process in the job.
