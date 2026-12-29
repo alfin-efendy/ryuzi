@@ -778,7 +778,9 @@ fn two_runs_at_once_clean_up_once() {
         });
     }
     let logs = runs.each_ref().map(Launch::lines);
-    runs.map(Launch::end);
+    for run in runs {
+        run.end();
+    }
     let after = b.left();
     assert_eq!(after["old"]["folder"], json!(false), "{logs:#?}");
     assert_eq!(after["old"]["branch"], json!(false));

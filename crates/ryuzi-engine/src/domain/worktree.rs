@@ -103,8 +103,10 @@ pub fn is_agents(name: &str) -> bool {
     if let Some(id) = name.strip_prefix("agent-a") {
         return digits(id, 16);
     }
-    let parts = name.strip_prefix("wf_").map(|run| run.split('-').collect());
-    match parts.unwrap_or_else(Vec::new)[..] {
+    let Some(run) = name.strip_prefix("wf_") else {
+        return false;
+    };
+    match run.split('-').collect::<Vec<_>>()[..] {
         [run, more, agent] => {
             let number = !agent.is_empty() && agent.bytes().all(|c| c.is_ascii_digit());
             digits(run, 8) && digits(more, 3) && number
