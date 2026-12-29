@@ -243,9 +243,7 @@ impl Conversation {
     /// Whether a sub-agent's question about a call is open, at which the stop chord works
     /// (agent-modes-120x40.json, the hint of bg-default-none-esc).
     pub(in super::super) fn agent_asks(&self) -> bool {
-        self.agents.asking.is_some()
-            && self.agents.deferred.is_none()
-            && matches!(self.panel, Some(Panel::Permission(_)))
+        self.agents.asks() && matches!(self.panel, Some(Panel::Permission(_)))
     }
 
     /// Whether a background agent runs: what `chat:killAgents` stops.
@@ -975,7 +973,7 @@ impl Agents {
     /// call waiting for it: its hint names the stop chord (agent-modes-120x40.json,
     /// bg-default-none-esc and fg-default-none-esc).
     pub(super) fn asks_in_background(&self) -> bool {
-        let asking = self.asking.as_ref().filter(|_| self.deferred.is_none());
+        let asking = self.asking.as_ref().filter(|_| self.asks());
         asking.is_some_and(|id| {
             self.active.iter().any(|task| task.task.id == *id) && !self.awaited.contains(id)
         })
