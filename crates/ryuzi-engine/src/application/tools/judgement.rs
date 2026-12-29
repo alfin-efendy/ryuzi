@@ -147,6 +147,9 @@ pub struct Judgement {
     /// Whether the shell the Bash tool runs is missing: a tool that needs it is then offered
     /// nowhere, ToolSearch's list of deferred tools included.
     shell_missing: bool,
+    /// Whether a command's result shows what it changed in the files of its repository; unset,
+    /// only in bypassPermissions ([`Judgement::diffs_commands`]).
+    command_diffs: Option<bool>,
     /// Whether the effects can run workflow scripts.
     workflows: bool,
     /// The workflow settings and variables in force.
@@ -205,6 +208,13 @@ impl Judgement {
 
     pub fn plan_path(&self) -> Option<&Path> {
         self.plan.file()
+    }
+
+    /// Whether the files a command changes are compared and shown. Without a setting it is so in
+    /// bypassPermissions alone (fixtures/extensions/bash-file-diff-print.json, bypass and off);
+    /// the comparator's automatic mode shows them too.
+    pub(super) fn diffs_commands(&self) -> bool {
+        (self.command_diffs).unwrap_or(self.policy.mode == Mode::BypassPermissions)
     }
 
     /// Whether a running command can move to the background: not with
@@ -867,6 +877,7 @@ impl<E: Effects> Actions<E> {
                 plan: Default::default(),
                 discovery: Default::default(),
                 shell_missing,
+                command_diffs: None,
                 workflows,
                 orchestration: Switches::default(),
                 structured: None,
@@ -953,6 +964,24 @@ impl<E: Effects> Actions<E> {
     /// The level of `--proactivity` the Session's conversations are told.
     pub fn with_proactivity(self, level: Option<proactivity::Level>) -> Self {
         self.judged().proactivity = level;
+        self
+    }
+
+    /// Shows what commands change in the files of their repository, or does not: as
+    /// `RYUZI_BASH_EDIT_DIFF` says, else as the settings say in `setting`.
+    pub fn with_command_diffs(
+        self,
+        setting: Option<bool>,
+        var: impl Fn(&str) -> Option<String>,
+    ) -> Self {
+        let said = var("RYUZI_BASH_EDIT_DIFF").and_then(|value| {
+            match value.trim().to_ascii_lowercase().as_str() {
+                "1" | "true" | "yes" | "on" => Some(true),
+                "0" | "false" | "no" | "off" => Some(false),
+                _ => None,
+            }
+        });
+        self.judged().command_diffs = said.or(setting);
         self
     }
 

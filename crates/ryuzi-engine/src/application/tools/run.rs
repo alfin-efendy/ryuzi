@@ -1,6 +1,9 @@
 //! Execution and result reporting for individual tool calls.
 
 use super::*;
+use crate::domain::action::Outcome;
+use crate::domain::permission::only_reads;
+use crate::domain::shell_diff::{self, ShellDiff};
 
 pub fn is_web_tool(name: &str) -> bool {
     matches!(name, "WebFetch" | "WebSearch")
@@ -191,6 +194,7 @@ impl<E: Effects> Actions<E> {
                             && bash::moves_at_timeout(command)
                     })
                     .cloned();
+                let before = self.files_before(command, &cwd, cancel);
                 let (run, forwarded) = match inbox {
                     Some(inbox) => {
                         inbox.while_running(&call.id, cancel, || self.effects.bash(&shell, cancel))
@@ -232,6 +236,9 @@ impl<E: Effects> Actions<E> {
                     Ok(mut run) => {
                         let result = self.shell_result(call, &shell, &mut run);
                         self.discard_long(&mut run);
+                        if result.outcome == Outcome::Ran(Some(false)) {
+                            run.diff = self.files_changed(before, command, cancel).map(Box::new);
+                        }
                         (
                             result,
                             Report::Ran {
@@ -323,6 +330,38 @@ impl<E: Effects> Actions<E> {
                 call.name
             )),
         }
+    }
+
+    /// The state of the repository's files before `command` runs in `cwd`, when its changes are
+    /// shown: not for a command that only reads, prints or waits, and not for a git command that
+    /// moves the working tree, whose files are not compared.
+    fn files_before(
+        &mut self,
+        command: &str,
+        cwd: &Path,
+        cancel: &Cancel,
+    ) -> Option<effects::FilesBefore> {
+        if !self.judged().diffs_commands() || shell_diff::moves_only(command) || only_reads(command)
+        {
+            return None;
+        }
+        self.effects.files_before(cwd, cancel)
+    }
+
+    /// What `command` changed since `before`, without the lines of the files a Read deny rule
+    /// keeps from the Model.
+    fn files_changed(
+        &mut self,
+        before: Option<effects::FilesBefore>,
+        command: &str,
+        cancel: &Cancel,
+    ) -> Option<ShellDiff> {
+        if shell_diff::moves_only(command) && self.judged().diffs_commands() {
+            return Some(ShellDiff::skipped());
+        }
+        let mut diff = self.effects.files_changed(before?, cancel);
+        diff.hide(|path| self.read_denied(Path::new(path)));
+        (!diff.is_empty()).then_some(diff)
     }
 
     /// The result of a command that ran: a timeout's error, exit code 143 and what it printed

@@ -167,7 +167,7 @@ pub(super) fn changed_lines(added: usize, removed: usize) -> String {
 
 /// A diff's gutter for `number` in a hunk whose widest number has `digits` digits: the number
 /// right-aligned in one more cell than that, and a space.
-fn gutter(number: Option<usize>, digits: usize) -> String {
+pub(in super::super) fn gutter(number: Option<usize>, digits: usize) -> String {
     match number {
         Some(number) => format!("{number:>width$} ", width = digits + 1),
         None => " ".repeat(digits + 2),
@@ -181,7 +181,11 @@ fn gutter(number: Option<usize>, digits: usize) -> String {
 /// line on. A line longer than `width` less the gutter and two cells wraps, its further rows with
 /// an empty gutter and the sign again; hunks are parted by a '...' row (static reading of the
 /// comparator's bundle).
-pub(super) fn diff_rows(hunks: &[Hunk], indent: usize, width: Option<usize>) -> Vec<String> {
+pub(in super::super) fn diff_rows(
+    hunks: &[Hunk],
+    indent: usize,
+    width: Option<usize>,
+) -> Vec<String> {
     let mut rows = Vec::new();
     for (index, hunk) in hunks.iter().enumerate() {
         if index > 0 {

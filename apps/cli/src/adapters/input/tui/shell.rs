@@ -36,8 +36,8 @@ use super::view::{self, DraftView, Entry, Frame};
 use super::wheel::{self, Wheel};
 use super::worktree_exit::{self, Parting};
 use super::{
-    draft, editor, export, fullscreen_offer, help, hooks_panel, plugin_panel, quit, reader, resume,
-    skill_panel, terminal_setup, wrap, yes_no, Ending,
+    diff_panel, draft, editor, export, fullscreen_offer, help, hooks_panel, plugin_panel, quit,
+    reader, resume, skill_panel, terminal_setup, wrap, yes_no, Ending,
 };
 use crate::adapters::input::cli;
 use crate::adapters::input::debug::command as debug_command;
@@ -187,6 +187,8 @@ pub(super) struct Shell<'a> {
     /// workflows whose names no command can have, under the composer for this launch
     /// ([`super::workflow_warning`]).
     pub(super) workflow_warnings: Vec<String>,
+    /// The open panel of /diff, above the composer.
+    pub(super) diff: Option<diff_panel::Panel>,
 }
 
 /// What the screen-reader mode keeps between frames: the digits typed into a numbered prompt,
@@ -330,6 +332,7 @@ pub(super) struct Shown {
     selection: Option<selection::Placement>,
     opened: Vec<usize>,
     hover: Hover,
+    diff: Option<diff_panel::Boxed>,
 }
 
 impl Shell<'_> {
@@ -634,6 +637,11 @@ impl Shell<'_> {
         }
         if !named && self.conversation.holds_back(&input, read) {
             return Vec::new();
+        }
+        if let Input::Key(key) = &input {
+            if self.diff_key(key, width, height) {
+                return Vec::new();
+            }
         }
         if input.paging() {
             let Input::Key(key) = input else {
@@ -969,6 +977,7 @@ impl Shell<'_> {
                 | Effect::PluginPanel(_)
                 | Effect::Hooks
                 | Effect::Tasks
+                | Effect::Diff(_)
                 | Effect::ListAgents(_)
                 | Effect::Subtask { .. }
                 | Effect::Background { .. }
@@ -1800,6 +1809,7 @@ impl Shell<'_> {
                     ))
                 }
                 Effect::Tasks => self.conversation.show_tasks(now),
+                Effect::Diff(line) => self.toggle_diff(line),
                 Effect::ListAgents(line) => {
                     self.conversation.list_agents(line, &mut self.transcript)
                 }
@@ -2087,7 +2097,7 @@ impl Shell<'_> {
     }
 
     /// The folder the Session works in: the worktree it is in, or else the launch's folder.
-    fn folder(&self) -> PathBuf {
+    pub(super) fn folder(&self) -> PathBuf {
         let entered = self.conversation.worktree();
         entered.map_or_else(|| self.workspace.clone(), |entered| entered.path)
     }
@@ -2449,6 +2459,7 @@ impl Shell<'_> {
         }
         self.tick_agents();
         self.tick_skills(now);
+        self.poll_diff();
         // The /powerup panel waits for its own chords (list-bindings-120x40.json).
         let panel_chord = self.conversation.powerup_open();
         if (self.conversation.modal() && !panel_chord)
@@ -2923,6 +2934,7 @@ impl Shell<'_> {
             self.spelling.deadline(Instant::now()),
             self.links.deadline(),
             self.expanded.deadline(),
+            self.diff_deadline(Instant::now()),
         ]
         .into_iter()
         .flatten()
@@ -3210,6 +3222,7 @@ impl Shell<'_> {
                         | Effect::Hooks
                         | Effect::Tasks
                         | Effect::Workflows
+                        | Effect::Diff(_)
                         | Effect::ListAgents(_)
                         | Effect::Subtask { .. }
                         | Effect::Background { .. }
@@ -3615,7 +3628,7 @@ impl Shell<'_> {
                 // Show the queued menu command without exposing login arguments
                 // or treating it as a prompt for the model.
                 Effect::Login { line, .. } if line == "/login" => line.clone(),
-                Effect::Background { line, .. } => line.clone(),
+                Effect::Background { line, .. } | Effect::Diff(line) => line.clone(),
                 // fixtures/background/batch-command-120x40.json, busy.
                 Effect::SubmitCommand(invocation) => invocation.line.clone(),
                 _ => continue,
@@ -3711,6 +3724,9 @@ impl Shell<'_> {
             let warning = printable::line(warning.clone());
             status_rows.extend(super::workflow_warning::rows(&warning, width));
         }
+        if let Some(attached) = &self.conversation.attached {
+            status_rows.push(view::cut(&attached.row(), width).into());
+        }
         // What a running Turn shows of tools and files passes the filter the transcript's
         // entries pass ([`printable`]).
         for rows in [&mut group, &mut agent_head].into_iter().flatten() {
@@ -3786,6 +3802,7 @@ impl Shell<'_> {
             selection: self.selection.placement(),
             opened: self.expanded.opened().to_vec(),
             hover: self.expanded.hover,
+            diff: None,
         };
         // Without a copy on release, the footer says how to copy a selection
         // (fixtures/terminal/mouse-selection-120x40.json, false).
@@ -3853,7 +3870,10 @@ impl Shell<'_> {
             opened: shown.opened.clone(),
             hover: shown.hover,
             layout: Some(&self.expanded.layout),
+            diff: None,
         };
+        shown.diff = self.diff_rows(&frame, width, height);
+        frame.diff.clone_from(&shown.diff);
         shown.mark = self.mark(&frame, width, height);
         frame.mark.clone_from(&shown.mark);
         (shown, frame)
@@ -3952,7 +3972,7 @@ impl Shell<'_> {
             self.conversation
                 .shell_footer(mode, empty, width, switching)
         };
-        if self.status_line.is_some() || mode != Mode::Default {
+        if self.status_line.is_some() || mode != Mode::Default || self.diff.is_some() {
             footer = footer.replacen(" · ? for shortcuts", "", 1);
         }
         if taken {

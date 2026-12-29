@@ -387,6 +387,10 @@ pub fn ran_record(command: &str, run: &super::ShellRun) -> Value {
         record["persistedOutputPath"] = serde_json::json!(file);
         record["persistedOutputSize"] = Value::from(*bytes);
     }
+    // fixtures/extensions/bash-file-diff-print.json.
+    if let Some(diff) = &run.diff {
+        record["bashEditDiff"] = diff.record();
+    }
     record
 }
 

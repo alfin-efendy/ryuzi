@@ -10,6 +10,7 @@ use super::*;
 use crate::application::tools::workflow::is_resume_prompt;
 use crate::domain::context::nested_path;
 use crate::domain::journal::{Kept, KeptResults};
+use crate::domain::shell_diff::ShellDiff;
 
 /// The records of a conversation, and what else gives its entries.
 pub(super) struct Source<'a> {
@@ -671,6 +672,20 @@ impl<'a> Replay<'a> {
                     record: None,
                     blocks: false,
                 };
+            }
+            "Bash" => {
+                let diff = used.map(|used| ShellDiff::from_record(&used["bashEditDiff"]));
+                if let Some(diff) = diff.flatten() {
+                    let run = tools::ShellRun {
+                        diff: Some(Box::new(diff)),
+                        ..tools::ShellRun::default()
+                    };
+                    return Report::Ran {
+                        grant,
+                        shell: Some(run),
+                        change: None,
+                    };
+                }
             }
             _ => {}
         }

@@ -12,8 +12,10 @@ use unicode_width::UnicodeWidthChar;
 
 use super::grouped;
 use super::own_colours;
-use super::view::{self, Entry};
+use super::view::{self, Entry, ShellChange};
 use crate::application::tools::team::Part;
+use crate::domain::patch::{Hunk, Line};
+use crate::domain::shell_diff::{FileDiff, ShellDiff};
 use crate::domain::turn::is_control_or_format;
 
 /// Whose text it is, and where it is read.
@@ -349,7 +351,7 @@ fn says_error(row: &str) -> bool {
 /// Calls `$each` with every string of `$entry` and its source, on `&Entry` and `&mut Entry`
 /// alike.
 macro_rules! strings {
-    ($entry:expr, $each:ident, $again:ident) => {
+    ($entry:expr, $each:ident, $again:ident, $pointed:path) => {
         match $entry {
             Entry::Summary(text)
             | Entry::Summarized(text)
@@ -459,6 +461,8 @@ macro_rules! strings {
                 full,
                 added: _,
                 removed: _,
+                // The panel of /diff passes them through the filter itself.
+                hunks: _,
             } => {
                 let source = match own_colours::change(rows) {
                     Some(own_colours::Kind::Diff) => Source::Diff,
@@ -471,6 +475,30 @@ macro_rules! strings {
                     $each(row, source);
                 }
                 $each(path, Source::Output);
+            }
+            Entry::ShellChange(change) => {
+                let ShellChange {
+                    title,
+                    result,
+                    diff,
+                    ..
+                } = $pointed(change);
+                $each(title, Source::Output);
+                for row in result {
+                    $each(row, Source::Output);
+                }
+                let ShellDiff { files, changed, .. } = diff;
+                for FileDiff { path, hunks, .. } in files {
+                    $each(path, Source::Output);
+                    for Hunk { lines, .. } in hunks {
+                        for Line { text, .. } in lines {
+                            $each(text, Source::Diff);
+                        }
+                    }
+                }
+                for path in changed {
+                    $each(path, Source::Output);
+                }
             }
             Entry::Tool {
                 summary,
@@ -590,11 +618,11 @@ macro_rules! strings {
 }
 
 fn read_strings(entry: &Entry, each: &mut dyn FnMut(&String, Source)) {
-    strings!(entry, each, read_strings)
+    strings!(entry, each, read_strings, Box::as_ref)
 }
 
 fn write_strings(entry: &mut Entry, each: &mut dyn FnMut(&mut String, Source)) {
-    strings!(entry, each, write_strings)
+    strings!(entry, each, write_strings, Box::as_mut)
 }
 
 /// `entry` for `place`: each of its strings without the control characters its source loses.

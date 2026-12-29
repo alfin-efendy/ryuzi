@@ -98,25 +98,30 @@ pub(super) fn encode_tool(
         ToolRecord::Bash {
             source,
             no_output_expected,
+            diff,
         } => {
-            let decision = if source == Source::CliArg {
-                json!({"decision":"accept","source":"config",
-                    "reasonType":"rule","ruleSource":"cliArg"})
-            } else if source == Source::Local {
-                json!({"decision":"accept","source":"user_permanent",
-                    "reasonCode":"bashMiss:no-rule-match"})
-            } else {
-                json!({"decision":"accept","source":"user_temporary","grantScope":"once",
-                    "reasonCode":"bashMiss:no-rule-match"})
-            };
-            object.insert("permissionDecision".into(), decision);
+            let decision = source.map(|source| match source {
+                Source::CliArg => json!({"decision":"accept","source":"config",
+                    "reasonType":"rule","ruleSource":"cliArg"}),
+                Source::Local => json!({"decision":"accept","source":"user_permanent",
+                    "reasonCode":"bashMiss:no-rule-match"}),
+                _ => json!({"decision":"accept","source":"user_temporary","grantScope":"once",
+                    "reasonCode":"bashMiss:no-rule-match"}),
+            });
+            if let Some(decision) = decision {
+                object.insert("permissionDecision".into(), decision);
+            }
             // Use the already masked result, without the empty-output placeholder.
             let stdout = match result.content.as_str() {
                 crate::application::tools::bash::NO_OUTPUT => "",
                 text => text,
             };
-            json!({"stdout":stdout,"stderr":"","interrupted":false,"isImage":false,
-                "noOutputExpected":no_output_expected})
+            let mut used = json!({"stdout":stdout,"stderr":"","interrupted":false,
+                "isImage":false,"noOutputExpected":no_output_expected});
+            if let Some(diff) = diff {
+                used["bashEditDiff"] = diff;
+            }
+            used
         }
         ToolRecord::Task { result, .. } => {
             object.insert(

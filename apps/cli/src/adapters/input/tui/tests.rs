@@ -556,6 +556,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         clipboard_text: || None,
         see_worktree: |_| panic!("a test would ask git"),
         workflow_warnings: Vec::new(),
+        diff: None,
     }
 }
 
@@ -15884,6 +15885,7 @@ fn classic_prints_a_joined_error_once() {
         path: "a.txt".into(),
         added: 1,
         removed: 0,
+        hunks: Default::default(),
     }];
     let mut drawing: Drawing = Drawing {
         screen: Screen::Classic(0),
@@ -16254,6 +16256,7 @@ fn every_kind_of_entry_loses_its_control_characters() {
             full: None,
             added: 1,
             removed: 0,
+            hunks: Default::default(),
         },
         view::Entry::Tool {
             summary: p(),

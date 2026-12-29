@@ -3,6 +3,7 @@
 //! nothing about running the command). It follows the reference's `isSearchOrReadCommand`
 //! (chunk-apeq4vjx.js `U9i`), with the shell lexer standing in for the reference's parser.
 
+use super::operands::read_free;
 use super::shell_lexing::{joined_lines, lex, split_command, without_comments, Read};
 
 /// Whether a command searches, reads or lists. A command that does none of these counts as a
@@ -47,6 +48,23 @@ fn known(word: &str) -> bool {
         || READ.contains(&word)
         || LIST.contains(&word)
         || NEUTRAL.contains(&word)
+}
+
+/// Whether `command` surely changes no file: it searches, reads, lists, prints its own words or
+/// waits, without a redirection or a command inside another. It saves comparing the files around
+/// it, so what is not sure is no such command.
+pub fn only_reads(command: &str) -> bool {
+    if command.contains(['>', '`', '$']) {
+        return false;
+    }
+    let parts = split_command(command);
+    let runs = |name: &str| parts.iter().any(|part| first_word(part) == Some(name));
+    let class = command_class(command);
+    match class.search || class.read || class.list {
+        // awk's programs write files too.
+        true => !runs("awk"),
+        false => !parts.is_empty() && parts.iter().all(|part| read_free(part)),
+    }
 }
 
 /// The class of `command`. Every part must be a search, read, list or neutral command and at
@@ -486,7 +504,7 @@ fn target(read: &[(char, Read)], from: usize) -> (Target, usize) {
 
 #[cfg(test)]
 mod tests {
-    use super::{command_class, CommandClass};
+    use super::{command_class, only_reads, CommandClass};
 
     fn class(command: &str) -> (bool, bool, bool) {
         let CommandClass { search, read, list } = command_class(command);
@@ -695,5 +713,27 @@ mod tests {
         assert_eq!(class(r"find . -okdir wc {} \;"), SEARCH);
         assert_eq!(class("find . -rm"), NONE);
         assert_eq!(class("find . -fls out"), NONE);
+    }
+
+    #[test]
+    fn a_command_only_reads_when_that_is_sure() {
+        for command in ["cat a | grep x", "ls; echo hi", "sleep 1"] {
+            assert!(only_reads(command), "{command}");
+        }
+        for command in [
+            "echo x > a",
+            "echo $(touch a)",
+            "echo `touch a`",
+            "ls && touch a",
+            "awk '{ print > \"b\" }' a",
+            "awk -f program a",
+            "git status",
+            "sort -o a a",
+            "find . -delete",
+            "make",
+            "",
+        ] {
+            assert!(!only_reads(command), "{command}");
+        }
     }
 }

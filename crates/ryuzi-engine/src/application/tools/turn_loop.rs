@@ -4,6 +4,7 @@ use super::super::session::ToolRecord;
 use super::*;
 use crate::domain::journal::push_message;
 use crate::domain::observer::Item;
+use crate::domain::shell_diff::ShellDiff;
 use crate::domain::turn::{self, Unfinished};
 use crate::domain::worktree::resuming::Stay;
 
@@ -1050,22 +1051,28 @@ pub fn run_with_hooks<E: Effects>(
                 };
                 if let (
                     Report::Ran {
-                        grant: Grant::Rule(source),
-                        shell: Some(_),
+                        grant,
+                        shell: Some(run),
                         ..
                     },
                     crate::domain::action::Outcome::Ran(Some(false)),
                 ) = (&outcome.1, outcome.0.outcome)
                 {
-                    if bash_rule_prompt
-                        || *source == Source::CliArg
-                            && actions.judged().entrypoint == Entrypoint::Shell
-                    {
+                    let told = bash_rule_prompt
+                        || matches!(grant, Grant::Rule(Source::CliArg))
+                            && actions.judged().entrypoint == Entrypoint::Shell;
+                    let source = match grant {
+                        Grant::Rule(source) if told => Some(*source),
+                        _ => None,
+                    };
+                    let diff = run.diff.as_deref().map(ShellDiff::record);
+                    if source.is_some() || diff.is_some() {
                         tool_record = Some(ToolRecord::Bash {
-                            source: *source,
+                            source,
                             no_output_expected: bash::no_output_expected(
                                 call.text("command").unwrap_or_default(),
                             ),
+                            diff,
                         });
                     }
                 }

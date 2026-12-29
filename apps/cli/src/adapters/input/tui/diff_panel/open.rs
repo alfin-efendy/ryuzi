@@ -1,0 +1,142 @@
+//! How the shell opens the panel of `/diff`, tells it what changed and asks it for its rows.
+
+use std::path::Path;
+use std::time::Instant;
+
+use super::{reader, Boxed, Look, Panel, Pressed, Turn, NO_REPOSITORY};
+use crate::adapters::input::tui::keys::Key;
+use crate::adapters::input::tui::shell::Shell;
+use crate::adapters::input::tui::view::{Entry, Frame};
+use crate::adapters::output::git;
+
+/// What `/diff` says when it closes the panel.
+const DISMISSED: &str = "Diff dialog dismissed";
+
+impl Shell<'_> {
+    /// `/diff`, typed as `line`: opens the panel or closes the open one.
+    pub(in crate::adapters::input::tui) fn toggle_diff(&mut self, line: String) {
+        let folder = self.folder();
+        let said = if self.diff.take().is_some() {
+            DISMISSED
+        } else if !git::in_repository(&folder) {
+            NO_REPOSITORY
+        } else {
+            let mut panel = Panel::new(reader(folder));
+            panel.tell(self.changing_turns());
+            self.diff = Some(panel);
+            self.tell_diff();
+            return;
+        };
+        self.scroll = 0;
+        let result = vec![said.to_owned()];
+        self.transcript.push(Entry::Submitted { line, result });
+    }
+
+    /// The Turns of the conversation that changed files with a file tool.
+    fn changing_turns(&self) -> Vec<Turn> {
+        let mut turns = Vec::new();
+        let points = self.conversation.prompt_points();
+        for (at, point) in points.iter().enumerate() {
+            let end = points
+                .get(at + 1)
+                .map_or(self.transcript.len(), |next| next.transcript);
+            let entries = self.transcript.get(point.transcript..end);
+            let changed = entries.unwrap_or_default().iter();
+            let changed = changed.filter_map(|entry| match entry {
+                Entry::FileChange { path, hunks, .. } => Some((path.as_str(), &hunks[..])),
+                _ => None,
+            });
+            turns.extend(Turn::new(point.index + 1, &point.line, changed));
+        }
+        turns
+    }
+
+    /// Tells the open panel of a Turn's new entries, and of its start and its end.
+    fn tell_diff(&mut self) {
+        let Some(panel) = &mut self.diff else {
+            return;
+        };
+        let now = Some((self.transcript.len(), self.conversation.busy()));
+        let before = std::mem::replace(&mut panel.seen, now);
+        if before.is_some() && before != now {
+            let turns = self.changing_turns();
+            if let Some(panel) = &mut self.diff {
+                panel.changed();
+                panel.tell(turns);
+            }
+        }
+    }
+
+    /// Takes the changes the panel waits for.
+    pub(in crate::adapters::input::tui) fn poll_diff(&mut self) {
+        if self.diff.is_none() {
+            return;
+        }
+        self.tell_diff();
+        let folder = self.folder();
+        let conversation = &self.conversation;
+        if let Some(panel) = &mut self.diff {
+            panel.poll(|path: &Path| conversation.read_denied(path), reader(folder));
+        }
+    }
+
+    pub(in crate::adapters::input::tui) fn diff_deadline(&self, now: Instant) -> Option<Instant> {
+        self.diff.as_ref().and_then(|panel| panel.deadline(now))
+    }
+
+    /// Whether the open panel took `key`. It stands above the composer, so what has the keys
+    /// before the composer, and a list or a search of the composer, has them before it too.
+    pub(in crate::adapters::input::tui) fn diff_key(
+        &mut self,
+        key: &Key,
+        width: usize,
+        height: usize,
+    ) -> bool {
+        let composer = &self.composer;
+        let empty = composer.draft().is_empty() && !composer.shell_mode();
+        if self.export.is_some()
+            || self.conversation.modal()
+            || self.conversation.detailed()
+            || composer.shortcuts
+            || composer.list_open()
+            || composer.searching()
+        {
+            return false;
+        }
+        let Some(panel) = &mut self.diff else {
+            return false;
+        };
+        match panel.key(key, empty, (width, height)) {
+            Pressed::Taken => {}
+            Pressed::Passed => return false,
+            Pressed::Closed => self.diff = None,
+            Pressed::Ask(path, attached) => {
+                let waiting = &mut self.conversation.attached;
+                *waiting = match waiting.as_ref().is_some_and(|waits| waits.path == path) {
+                    true => None,
+                    false => attached,
+                };
+            }
+        }
+        true
+    }
+
+    /// The open panel above the composer of `frame`, as high as the screen has room for.
+    pub(in crate::adapters::input::tui) fn diff_rows(
+        &self,
+        frame: &Frame<'_>,
+        width: usize,
+        height: usize,
+    ) -> Option<Boxed> {
+        let panel = self.diff.as_ref()?;
+        let most = frame.free_above(width, height)?;
+        let attached = self.conversation.attached.as_ref();
+        let look = Look {
+            colours: frame.colours,
+            plain: frame.plain_code,
+        };
+        let attached = attached.map(|attached| attached.path.as_str());
+        let boxed = panel.boxed((width, height), most, attached, look);
+        (!boxed.rows.is_empty()).then_some(boxed)
+    }
+}

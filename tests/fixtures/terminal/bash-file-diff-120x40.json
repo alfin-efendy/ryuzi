@@ -1,0 +1,621 @@
+{
+ "case": "bash-file-diff-120x40",
+ "family": "F08",
+ "status": "characterized",
+ "platform": "Windows",
+ "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+ "recording": {
+  "caseFile": "stock/tip-t-f08-04/driver/f08_04.py",
+  "command": "pwsh -NoProfile -File <orchestrator>/tmp/stock-run.ps1 -Dir <orchestrator>/stock/tip-t-f08-04 -File driver/f08_04.py -Case <case>",
+  "smokePin": "22c67de30d21ccd5",
+  "date": "2026-12-29"
+ },
+ "host": "conpty-capture 120x40; the screens are its emulator's rows",
+ "conditions": [
+  "Offline harness: fresh home, profile, app data and temporary directories; loopback mock Provider (pymock.py); proxy variables name a dead loopback port; no sign-in; one launch at a time.",
+  "The Workspace is <run>\\ws, a repository whose one commit holds the files of `files`; `core.autocrlf` is false and .claude/ is excluded. The allow rules cover every call.",
+  "Each prompt \"Run it.\" makes the Model run the next of `commands`, then reply."
+ ],
+ "files": {
+  "a.txt": "line 1 to line 12, a line each",
+  "gone.txt": "bye\n",
+  "src/lib.rs": "fn main() {\n    let x = 1;\n    println!(\"{x}\");\n}\n"
+ },
+ "summary": "What a Bash call shows of the files it changed. Each file has a block of its own after the output: Updated, Created or Deleted with its counts, then its lines as an Edit's, up to forty; further files are counted and named. The first such diff of a process ends with a note, and so does each in the detailed view, which names whole paths and shows all lines. A git command that only moves the working tree says that the diff is skipped; another command with such a step names the files without their lines. A command of the user's `!` has none, and so has every command without the setting, the variable or bypassPermissions.",
+ "coverage": "Recorded once each. t<n> is the call of the n-th prompt from the prompt to the reply, t<n>-detail the same after Ctrl+O; a call longer than the screen has its last rows only. Colours are as an Edit's: the removed and added lines on their backgrounds, the line numbers of the context dim, everything else plain. The note's unavailable forms are not recorded.",
+ "normalizations": [
+  "<run> stands for the run's folder. The clock and Model row of the detailed view is left out."
+ ],
+ "cases": [
+  {
+   "name": "setting",
+   "argv": [
+    "--permission-mode",
+    "default"
+   ],
+   "env": {},
+   "userSettings": {
+    "theme": "auto",
+    "tui": "default",
+    "bashEditDiffEnabled": true
+   },
+   "commands": [
+    "sed -i 's/line 3$/line three/' a.txt && echo hello > new.txt && rm gone.txt",
+    "for i in 1 2 3 4 5 6 7 8; do echo n$i > many$i.txt; done",
+    "for i in $(seq 1 80); do echo row $i; done > big.txt",
+    "printf '\\0\\1\\2\\3' > data.bin",
+    "touch a.txt; mkdir -p e",
+    "git stash -q",
+    "echo x >> a.txt; false",
+    "git status --short"
+   ],
+   "screens": {
+    "t1": [
+     "❯ Run it.",
+     "",
+     "● Bash(sed -i 's/line 3$/line three/' a.txt && echo hello > new.txt && rm gone.txt)",
+     "  ⎿  Updated a.txt +1 -1",
+     "      1  line 1",
+     "      2  line 2",
+     "      3 -line 3",
+     "      3 +line three",
+     "      4  line 4",
+     "      5  line 5",
+     "      6  line 6",
+     "  ⎿  Deleted gone.txt -1",
+     "      1 -bye",
+     "  ⎿  Created new.txt +1",
+     "      1 +hello",
+     "  ⎿  (files that changed while this command ran, by the command or by another process; a convenience view, not a",
+     "     review or audit of the command)"
+    ],
+    "t1-detail": [
+     "❯ Run it.",
+     "",
+     "● Bash(sed -i 's/line 3$/line three/' a.txt && echo hello > new.txt && rm gone.txt)",
+     "  ⎿  Updated <run>\\ws\\a.txt +1 -1",
+     "      1  line 1",
+     "      2  line 2",
+     "      3 -line 3",
+     "      3 +line three",
+     "      4  line 4",
+     "      5  line 5",
+     "      6  line 6",
+     "  ⎿  Deleted <run>\\ws\\gone.txt -1",
+     "      1 -bye",
+     "  ⎿  Created <run>\\ws\\new.txt +1",
+     "      1 +hello",
+     "  ⎿  (files that changed while this command ran, by the command or by another process; a convenience view, not a",
+     "     review or audit of the command)"
+    ],
+    "t2": [
+     "❯ Run it.",
+     "",
+     "● Bash(for i in 1 2 3 4 5 6 7 8; do echo n$i > many$i.txt; done)",
+     "  ⎿  Created many1.txt +1",
+     "      1 +n1",
+     "  ⎿  Created many2.txt +1",
+     "      1 +n2",
+     "  ⎿  Created many3.txt +1",
+     "      1 +n3",
+     "  ⎿  Created many4.txt +1",
+     "      1 +n4",
+     "  ⎿  Created many5.txt +1",
+     "      1 +n5",
+     "  ⎿  … +3 files changed",
+     "     many6.txt",
+     "     many7.txt",
+     "     many8.txt"
+    ],
+    "t2-detail": [
+     "❯ Run it.",
+     "",
+     "● Bash(for i in 1 2 3 4 5 6 7 8; do echo n$i > many$i.txt; done)",
+     "  ⎿  Created <run>\\ws\\many1.txt +1",
+     "      1 +n1",
+     "  ⎿  Created <run>\\ws\\many2.txt +1",
+     "      1 +n2",
+     "  ⎿  Created <run>\\ws\\many3.txt +1",
+     "      1 +n3",
+     "  ⎿  Created <run>\\ws\\many4.txt +1",
+     "      1 +n4",
+     "  ⎿  Created <run>\\ws\\many5.txt +1",
+     "      1 +n5",
+     "  ⎿  … +3 files changed",
+     "     <run>\\ws\\many6.txt",
+     "     <run>\\ws\\many7.txt",
+     "     <run>\\ws\\many8.txt",
+     "  ⎿  (files that changed while this command ran, by the command or by another process; a convenience view, not a",
+     "     review or audit of the command)"
+    ],
+    "t3": [
+     "      12 +row 12",
+     "      13 +row 13",
+     "      14 +row 14",
+     "      15 +row 15",
+     "      16 +row 16",
+     "      17 +row 17",
+     "      18 +row 18",
+     "      19 +row 19",
+     "      20 +row 20",
+     "      21 +row 21",
+     "      22 +row 22",
+     "      23 +row 23",
+     "      24 +row 24",
+     "      25 +row 25",
+     "      26 +row 26",
+     "      27 +row 27",
+     "      28 +row 28",
+     "      29 +row 29",
+     "      30 +row 30",
+     "      31 +row 31",
+     "      32 +row 32",
+     "      33 +row 33",
+     "      34 +row 34",
+     "      35 +row 35",
+     "      36 +row 36",
+     "      37 +row 37",
+     "      38 +row 38",
+     "      39 +row 39",
+     "      40 +row 40",
+     "     … +40 lines (ctrl+o to expand)"
+    ],
+    "t3-detail": [
+     "      52 +row 52",
+     "      53 +row 53",
+     "      54 +row 54",
+     "      55 +row 55",
+     "      56 +row 56",
+     "      57 +row 57",
+     "      58 +row 58",
+     "      59 +row 59",
+     "      60 +row 60",
+     "      61 +row 61",
+     "      62 +row 62",
+     "      63 +row 63",
+     "      64 +row 64",
+     "      65 +row 65",
+     "      66 +row 66",
+     "      67 +row 67",
+     "      68 +row 68",
+     "      69 +row 69",
+     "      70 +row 70",
+     "      71 +row 71",
+     "      72 +row 72",
+     "      73 +row 73",
+     "      74 +row 74",
+     "      75 +row 75",
+     "      76 +row 76",
+     "      77 +row 77",
+     "      78 +row 78",
+     "      79 +row 79",
+     "      80 +row 80",
+     "  ⎿  (files that changed while this command ran, by the command or by another process; a convenience view, not a",
+     "     review or audit of the command)"
+    ],
+    "t4": [
+     "❯ Run it.",
+     "",
+     "● Bash(printf '\\0\\1\\2\\3' > data.bin)",
+     "  ⎿  1 file changed (binary, mode only, too large, or hidden by a Read rule)",
+     "     data.bin"
+    ],
+    "t5": [
+     "❯ Run it.",
+     "",
+     "● Bash(touch a.txt; mkdir -p e)",
+     "  ⎿  Done"
+    ],
+    "t6": [
+     "❯ Run it.",
+     "",
+     "● Bash(git stash -q)",
+     "  ⎿  Updated a.txt +1 -1",
+     "  ⎿  Created gone.txt +1",
+     "  ⎿  (a git step in this command can move the working tree, so these may be its changes, not edits) (ctrl+o to",
+     "     expand)"
+    ],
+    "t7": [
+     "❯ Run it.",
+     "",
+     "● Bash(echo x >> a.txt; false)",
+     "  ⎿  Error: Exit code 1",
+     "",
+     "",
+     "     (Bash returned no output)"
+    ],
+    "t8": [
+     "❯ Run it.",
+     "",
+     "● Bash(git status --short)",
+     "  ⎿   M a.txt",
+     "     ?? big.txt",
+     "     ?? data.bin",
+     "     … +9 lines (ctrl+o to expand)"
+    ]
+   }
+  },
+  {
+   "name": "setting-full",
+   "argv": [
+    "--permission-mode",
+    "default"
+   ],
+   "env": {},
+   "userSettings": {
+    "theme": "auto",
+    "tui": "fullscreen",
+    "bashEditDiffEnabled": true
+   },
+   "commands": [
+    "sed -i 's/line 3$/line three/' a.txt && echo hello > new.txt && rm gone.txt",
+    "for i in 1 2 3 4 5 6 7 8; do echo n$i > many$i.txt; done",
+    "for i in $(seq 1 80); do echo row $i; done > big.txt"
+   ],
+   "screens": {
+    "t1": [
+     "❯ Run it.",
+     "",
+     "● Bash(sed -i 's/line 3$/line three/' a.txt && echo hello > new.txt && rm gone.txt)",
+     "  ⎿  Updated a.txt +1 -1",
+     "      1  line 1",
+     "      2  line 2",
+     "      3 -line 3",
+     "      3 +line three",
+     "      4  line 4",
+     "      5  line 5",
+     "      6  line 6",
+     "  ⎿  Deleted gone.txt -1",
+     "      1 -bye",
+     "  ⎿  Created new.txt +1",
+     "      1 +hello",
+     "  ⎿  (files that changed while this command ran, by the command or by another process; a convenience view, not a",
+     "     review or audit of the command)"
+    ],
+    "t2": [
+     "❯ Run it.",
+     "",
+     "● Bash(for i in 1 2 3 4 5 6 7 8; do echo n$i > many$i.txt; done)",
+     "  ⎿  Created many1.txt +1",
+     "      1 +n1",
+     "  ⎿  Created many2.txt +1",
+     "      1 +n2",
+     "  ⎿  Created many3.txt +1",
+     "      1 +n3",
+     "  ⎿  Created many4.txt +1",
+     "      1 +n4",
+     "  ⎿  Created many5.txt +1",
+     "      1 +n5",
+     "  ⎿  … +3 files changed",
+     "     many6.txt",
+     "     many7.txt",
+     "     many8.txt"
+    ],
+    "t3": [
+     "      11 +row 11",
+     "      12 +row 12",
+     "      13 +row 13",
+     "      14 +row 14",
+     "      15 +row 15",
+     "      16 +row 16",
+     "      17 +row 17",
+     "      18 +row 18",
+     "      19 +row 19",
+     "      20 +row 20",
+     "      21 +row 21",
+     "      22 +row 22",
+     "      23 +row 23",
+     "      24 +row 24",
+     "      25 +row 25",
+     "      26 +row 26",
+     "      27 +row 27",
+     "      28 +row 28",
+     "      29 +row 29",
+     "      30 +row 30",
+     "      31 +row 31",
+     "      32 +row 32",
+     "      33 +row 33",
+     "      34 +row 34",
+     "      35 +row 35",
+     "      36 +row 36",
+     "      37 +row 37",
+     "      38 +row 38",
+     "      39 +row 39",
+     "      40 +row 40",
+     "     … +40 lines"
+    ]
+   }
+  },
+  {
+   "name": "env",
+   "argv": [
+    "--permission-mode",
+    "default"
+   ],
+   "env": {
+    "CLAUDE_CODE_BASH_EDIT_DIFF": "1"
+   },
+   "userSettings": {
+    "theme": "auto",
+    "tui": "default"
+   },
+   "commands": [
+    "sed -i 's/line 3$/line three/' a.txt && echo hello > new.txt && rm gone.txt"
+   ],
+   "screens": {
+    "t1": [
+     "❯ Run it.",
+     "",
+     "● Bash(sed -i 's/line 3$/line three/' a.txt && echo hello > new.txt && rm gone.txt)",
+     "  ⎿  Updated a.txt +1 -1",
+     "      1  line 1",
+     "      2  line 2",
+     "      3 -line 3",
+     "      3 +line three",
+     "      4  line 4",
+     "      5  line 5",
+     "      6  line 6",
+     "  ⎿  Deleted gone.txt -1",
+     "      1 -bye",
+     "  ⎿  Created new.txt +1",
+     "      1 +hello",
+     "  ⎿  (files that changed while this command ran, by the command or by another process; a convenience view, not a",
+     "     review or audit of the command)"
+    ]
+   }
+  },
+  {
+   "name": "off",
+   "argv": [
+    "--permission-mode",
+    "default"
+   ],
+   "env": {},
+   "userSettings": {
+    "theme": "auto",
+    "tui": "default"
+   },
+   "commands": [
+    "sed -i 's/line 3$/line three/' a.txt && echo hello > new.txt && rm gone.txt"
+   ],
+   "screens": {
+    "t1": [
+     "❯ Run it.",
+     "",
+     "● Bash(sed -i 's/line 3$/line three/' a.txt && echo hello > new.txt && rm gone.txt)",
+     "  ⎿  (No output)"
+    ]
+   }
+  },
+  {
+   "name": "bypass",
+   "argv": [
+    "--permission-mode",
+    "bypassPermissions"
+   ],
+   "env": {},
+   "userSettings": {
+    "theme": "auto",
+    "tui": "default"
+   },
+   "commands": [
+    "sed -i 's/line 3$/line three/' a.txt && echo hello > new.txt && rm gone.txt"
+   ],
+   "screens": {
+    "t1": [
+     "❯ Run it.",
+     "",
+     "● Bash(sed -i 's/line 3$/line three/' a.txt && echo hello > new.txt && rm gone.txt)",
+     "  ⎿  Updated a.txt +1 -1",
+     "      1  line 1",
+     "      2  line 2",
+     "      3 -line 3",
+     "      3 +line three",
+     "      4  line 4",
+     "      5  line 5",
+     "      6  line 6",
+     "  ⎿  Deleted gone.txt -1",
+     "      1 -bye",
+     "  ⎿  Created new.txt +1",
+     "      1 +hello",
+     "  ⎿  (files that changed while this command ran, by the command or by another process; a convenience view, not a",
+     "     review or audit of the command)"
+    ]
+   }
+  },
+  {
+   "name": "git",
+   "argv": [
+    "--permission-mode",
+    "default"
+   ],
+   "env": {},
+   "userSettings": {
+    "theme": "auto",
+    "tui": "default",
+    "bashEditDiffEnabled": true
+   },
+   "commands": [
+    "git checkout topic",
+    "echo x >> a.txt",
+    "git restore a.txt",
+    "echo x >> a.txt; rm -f gone.txt",
+    "git stash",
+    "git stash pop",
+    "git checkout a.txt",
+    "git checkout . && echo y >> a.txt",
+    "git merge topic"
+   ],
+   "screens": {
+    "t1": [
+     "❯ Run it.",
+     "",
+     "● Bash(git checkout topic)",
+     "  ⎿  Switched to branch 'topic'",
+     "  ⎿  (file diff skipped for this git command)"
+    ],
+    "t2": [
+     "❯ Run it.",
+     "",
+     "● Bash(echo x >> a.txt)",
+     "  ⎿  Updated a.txt +1",
+     "      10  line 10",
+     "      11  line 11",
+     "      12  line 12",
+     "      13 +x",
+     "  ⎿  (files that changed while this command ran, by the command or by another process; a convenience view, not a",
+     "     review or audit of the command)"
+    ],
+    "t3": [
+     "❯ Run it.",
+     "",
+     "● Bash(git restore a.txt)",
+     "  ⎿  (file diff skipped for this git command)"
+    ],
+    "t4": [
+     "❯ Run it.",
+     "",
+     "● Bash(echo x >> a.txt; rm -f gone.txt)",
+     "  ⎿  Updated a.txt +1",
+     "      10  line 10",
+     "      11  line 11",
+     "      12  line 12",
+     "      13 +x",
+     "  ⎿  Deleted gone.txt -1",
+     "      1 -bye"
+    ],
+    "t5": [
+     "❯ Run it.",
+     "",
+     "● Bash(git stash)",
+     "  ⎿  Saved working directory and index state WIP on topic: 4d2e920 topic",
+     "  ⎿  (file diff skipped for this git command)"
+    ],
+    "t6": [
+     "❯ Run it.",
+     "",
+     "● Bash(git stash pop)",
+     "  ⎿  On branch topic",
+     "     Changes not staged for commit:",
+     "       (use \"git add/rm <file>...\" to update what will be committed)",
+     "     … +10 lines (ctrl+o to expand)",
+     "  ⎿  (file diff skipped for this git command)"
+    ],
+    "t7": [
+     "❯ Run it.",
+     "",
+     "● Bash(git checkout a.txt)",
+     "  ⎿  Updated 1 path from the index",
+     "  ⎿  (file diff skipped for this git command)"
+    ],
+    "t8": [
+     "❯ Run it.",
+     "",
+     "● Bash(git checkout . && echo y >> a.txt)",
+     "  ⎿  Updated 1 path from the index",
+     "  ⎿  Updated a.txt +1",
+     "  ⎿  Created gone.txt +1",
+     "  ⎿  (a git step in this command can move the working tree, so these may be its changes, not edits) (ctrl+o to",
+     "     expand)"
+    ],
+    "t9": [
+     "❯ Run it.",
+     "",
+     "● Bash(git merge topic)",
+     "  ⎿  Already up to date.",
+     "  ⎿  (file diff skipped for this git command)"
+    ],
+    "detail": [
+     "❯ Run it.",
+     "",
+     "● Bash(git merge topic)",
+     "  ⎿  Already up to date.",
+     "  ⎿  (file diff skipped for this git command)"
+    ]
+   },
+   "workspace": "The branch topic has a commit that changes line 5 of a.txt; main is checked out, with an untracked b.txt."
+  },
+  {
+   "name": "user",
+   "argv": [
+    "--permission-mode",
+    "default"
+   ],
+   "env": {},
+   "userSettings": {
+    "theme": "auto",
+    "tui": "default",
+    "bashEditDiffEnabled": true
+   },
+   "commands": [
+    "! echo hi > bang.txt"
+   ],
+   "screens": {
+    "bang": [
+     "! echo hi > bang.txt",
+     "  ⎿  Running…"
+    ],
+    "bang-detail": [
+     "! echo hi > bang.txt",
+     "  ⎿  Running…"
+    ]
+   }
+  },
+  {
+   "name": "reader",
+   "argv": [
+    "--permission-mode",
+    "default",
+    "--ax-screen-reader"
+   ],
+   "env": {},
+   "userSettings": {
+    "theme": "auto",
+    "tui": "default",
+    "bashEditDiffEnabled": true
+   },
+   "commands": [
+    "sed -i 's/line 3$/line three/' a.txt && echo hello > new.txt && rm gone.txt",
+    "for i in 1 2 3 4 5 6 7 8; do echo n$i > many$i.txt; done"
+   ],
+   "screens": {
+    "t1": [
+     "you: Run it.",
+     "tool: Bash (sed -i 's/line 3$/line three/' a.txt && echo hello > new.txt && rm gone.txt)",
+     "Updated a.txt +1 -1",
+     " 1   line 1",
+     " 2   line 2",
+     " 3 - line 3",
+     " 3 + line three",
+     " 4   line 4",
+     " 5   line 5",
+     " 6   line 6",
+     "Deleted gone.txt -1",
+     " 1 - bye",
+     "Created new.txt +1",
+     " 0 + hello",
+     "(files that changed while this command ran, by the command or by another process; a convenience view, not a review or",
+     "audit of the command)"
+    ],
+    "t2": [
+     "you: Run it.",
+     "tool: Bash (for i in 1 2 3 4 5 6 7 8; do echo n$i > many$i.txt; done)",
+     "Created many1.txt +1",
+     " 0 + n1",
+     "Created many2.txt +1",
+     " 0 + n2",
+     "Created many3.txt +1",
+     " 0 + n3",
+     "Created many4.txt +1",
+     " 0 + n4",
+     "Created many5.txt +1",
+     " 0 + n5",
+     "… +3 files changed",
+     "many6.txt",
+     "many7.txt",
+     "many8.txt"
+    ]
+   }
+  }
+ ]
+}

@@ -33,6 +33,7 @@ pub(super) fn expandable(entry: &Entry, width: usize) -> bool {
                 .sum::<usize>()
                 > PREVIEW_ROWS
         }
+        Entry::ShellChange(change) => change.expandable(),
         Entry::FileError { error, .. } => error.matches('\n').count() >= 10,
         _ => false,
     }

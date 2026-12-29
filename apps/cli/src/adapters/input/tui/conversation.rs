@@ -112,11 +112,12 @@ use crate::domain::turn::{self, is_blank, Connection, TurnError, Unfinished};
 use at_work::{AtWork, Whose, Working};
 use panels::{status_account_kind, PanelHost};
 use permission_rows::{
-    changed_lines, content_rows, denied_rows, diff_rows, from_root, permission_rows_from,
-    preview_hunks, prompt_cursor, quoted, search_summary, unnumbered_rows, written_rows,
-    CHOICE_INDENT,
+    changed_lines, content_rows, denied_rows, from_root, permission_rows_from, preview_hunks,
+    prompt_cursor, quoted, search_summary, unnumbered_rows, written_rows, CHOICE_INDENT,
 };
-pub(super) use permission_rows::{command_rows, web_permission_text, DIFF_INDENT};
+pub(super) use permission_rows::{
+    command_rows, diff_rows, gutter, web_permission_text, DIFF_INDENT,
+};
 #[cfg(test)]
 pub(super) use replay::preview;
 pub(super) use replay::previewed;
@@ -242,6 +243,8 @@ pub struct Conversation {
     pub(super) service: Service,
     /// What this background Session asks about itself after its Turns.
     job_reports: job::JobReports,
+    /// The diff of a file that goes with the next prompt, attached in the panel of /diff.
+    pub(super) attached: Option<super::diff_panel::Attached>,
     /// The launch options a handed-over Session takes.
     pub(super) relaunch: Vec<String>,
     /// The rules of the launch options, which the person can take back.
@@ -1266,6 +1269,23 @@ impl Conversation {
         self.panel = Some(Panel::Rewind(Picker::new(self.previous.clone(), changes)));
     }
 
+    /// The Session's prompts in the transcript, the oldest first.
+    pub(super) fn prompt_points(&self) -> &[Point] {
+        &self.points
+    }
+
+    /// Whether a Read deny rule refuses `path`.
+    pub(super) fn read_denied(&self, path: &std::path::Path) -> bool {
+        let judged = tools::judged(&self.judgement);
+        let decided = judged
+            .policy
+            .decide(permission::Call::Read(path), &judged.places);
+        matches!(
+            decided,
+            permission::Decision::Deny(permission::Denial::Path)
+        )
+    }
+
     /// The prompts a restore can go back to: the line, the entries above it, and its number.
     #[cfg(test)]
     pub(super) fn shown_points(&self) -> Vec<(String, usize, usize)> {
@@ -1765,6 +1785,7 @@ impl Conversation {
                 Ok(Box::new(move |carried: &Carried| held.leave(carried)))
             },
             job_reports: Default::default(),
+            attached: None,
             relaunch: Vec::new(),
             launch_rules: Rules::new(),
             settings_folders: Vec::new(),

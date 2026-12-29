@@ -260,6 +260,7 @@ impl Composer {
                 Effect::Tasks
             }
             ("workflows", _) => Effect::Workflows,
+            ("diff", _) => Effect::Diff(line.clone()),
             ("list-agents", _) => Effect::ListAgents(line.clone()),
             // Another process takes the prompt, so it goes with its pasted text, not the
             // placeholders that stand for it here.

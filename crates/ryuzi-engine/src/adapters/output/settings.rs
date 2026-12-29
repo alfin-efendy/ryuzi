@@ -1422,6 +1422,26 @@ pub fn bg_isolation(workspace: &Path) -> bool {
         .unwrap_or(true)
 }
 
+/// Whether a command's result shows what it changed in the files of its repository, as
+/// `bashEditDiffEnabled` says; none leaves it to the permission mode. The first of the
+/// `--settings` source and the local, project and user files that sets it switches it off, but
+/// only the `--settings` source and the user's own file switch it on: a repository does not
+/// (fixtures/extensions/bash-file-diff-print.json, local-setting and local-false). Managed
+/// settings have no source yet.
+pub fn command_diffs(workspace: &Path) -> Option<bool> {
+    let said = |settings: &Value| settings["bashEditDiffEnabled"].as_bool();
+    let file = |file: Option<PathBuf>| said(&read_settings(file.as_deref())?);
+    let flag = flag_settings().and_then(said);
+    let user = file(user_settings_file());
+    let shared = || {
+        file(Some(workspace.join(LOCAL_FILE))).or_else(|| file(Some(workspace.join(PROJECT_FILE))))
+    };
+    match flag.or_else(shared).or(user)? {
+        false => Some(false),
+        true => (flag == Some(true) || user == Some(true)).then_some(true),
+    }
+}
+
 /// The `worktree` settings `symlinkDirectories`, `sparsePaths` and `baseRef`, each from the
 /// first of the local, project and user settings files that sets it as the comparator's schema
 /// allows: a list of strings, or `fresh` or `head` (chunk-w5hzhzjk.js, `worktree`;

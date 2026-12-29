@@ -29,10 +29,12 @@ pub enum SkillDecision {
 
 /// Additional fields on ordinary user records. Replay needs only the original message blocks.
 pub enum ToolRecord<'a> {
-    /// A foreground command approved at a Bash rule prompt or by --allowedTools.
+    /// A foreground command approved at a Bash rule prompt or by --allowedTools, with that
+    /// `source`, or one whose changes to files are shown: its `bashEditDiff`.
     Bash {
-        source: Source,
+        source: Option<Source>,
         no_output_expected: bool,
+        diff: Option<serde_json::Value>,
     },
     /// A tool server's call: its grant, its tool use result, and whether that is the blocks the
     /// Model got, which the result in the message then holds too.
@@ -77,6 +79,9 @@ impl ToolRecord<'_> {
             ToolRecord::Refused(Refused::HookBlocked) => kept.hook = true,
             ToolRecord::Refused(Refused::Redirection(source)) => kept.redirection = Some(*source),
             ToolRecord::Used(value) => kept.used = Some(value.clone()),
+            ToolRecord::Bash {
+                diff: Some(diff), ..
+            } => kept.used = Some(serde_json::json!({"bashEditDiff": diff})),
             _ => {}
         }
         kept
@@ -860,6 +865,18 @@ impl Recorder {
             ToolRecord::Used(mut value) => {
                 self.mask.redact_json(None, &mut value);
                 ToolRecord::Used(value)
+            }
+            ToolRecord::Bash {
+                source,
+                no_output_expected,
+                diff: Some(mut diff),
+            } => {
+                self.mask.redact_json(None, &mut diff);
+                ToolRecord::Bash {
+                    source,
+                    no_output_expected,
+                    diff: Some(diff),
+                }
             }
             ToolRecord::Loaded(skill, decision) => {
                 name = self.mask.redact(skill);

@@ -200,6 +200,11 @@ impl Counts {
         self.failed += calls.filter(|m| m.failed).count();
     }
 
+    /// Counts one more shell command.
+    pub fn command(&mut self) {
+        self.commands += 1;
+    }
+
     /// Whether thinking is among them.
     pub fn thinks(&self) -> bool {
         self.thought.is_some() || self.untimed

@@ -237,6 +237,8 @@ pub struct Inputs<'a, A = Box<dyn FnOnce() -> Result<ProviderAccess, Failure> + 
     pub sources: Vec<(Source, SourceSettings)>,
     /// What the settings say of workflows.
     pub workflows: orchestration::Settings,
+    /// What the settings say of showing the files a command changes.
+    pub command_diffs: Option<bool>,
     /// Whether a trust record trusts the Workspace.
     pub trusted: bool,
     /// What the Workspace's project settings file sets.
@@ -482,6 +484,7 @@ pub fn open<E: Effects + Send + 'static, A: Access>(
         provider_access,
         journal,
         workflows,
+        command_diffs,
     } = inputs;
     let mut notices = Vec::new();
     let ignored_local = sources
@@ -531,6 +534,7 @@ pub fn open<E: Effects + Send + 'static, A: Access>(
         environment,
     )
     .with_web_search(web_search)
+    .with_command_diffs(command_diffs, environment)
     .for_client(capabilities, entrypoint);
     if !tool_servers.strict {
         notices.extend(

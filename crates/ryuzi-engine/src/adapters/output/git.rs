@@ -9,9 +9,11 @@ use std::process::{Command, Stdio};
 use super::files;
 use crate::domain::context::GitStatus;
 
+pub(super) mod changes;
 mod local;
 pub(super) mod unattended;
 pub mod worktree;
+pub use changes::working::{in_repository, working_diff};
 pub use local::local_settings_tracked;
 
 /// The picker also works in a new repository with no commits or git executable. In a linked

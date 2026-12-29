@@ -116,6 +116,8 @@ pub enum Effect {
     Tasks,
     /// /workflows: opens the panel of the Session's workflow runs at once.
     Workflows,
+    /// /diff: its line.
+    Diff(String),
     /// /list-agents: its line.
     ListAgents(String),
     /// /background: its line and its prompt, empty when none was given.

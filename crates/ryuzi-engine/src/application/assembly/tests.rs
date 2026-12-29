@@ -194,6 +194,7 @@ fn print_inputs(trusted: bool, plugins: &Inventory) -> Inputs<'_> {
         provider_access: Box::new(|| Ok(access(Vec::new()))),
         journal: None,
         workflows: Default::default(),
+        command_diffs: None,
     }
 }
 
@@ -825,6 +826,7 @@ fn shell_inputs(plugins: &Inventory) -> Inputs<'_, Selecting<'static>> {
         ),
         journal: None,
         workflows: Default::default(),
+        command_diffs: None,
     }
 }
 

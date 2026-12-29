@@ -2,7 +2,7 @@
 id: f08-actions-and-tools/04
 type: story
 title: "The Bash file diff and /diff show what the reference shows"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R6, R44]
 areas: [diffs]
@@ -43,10 +43,10 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 The reference is recorded as fixtures, by the measuring rules of `AGENTS.md`: (a) a Bash command that edits a file in a git repository, with `bashEditDiffEnabled` true, with `CLAUDE_CODE_BASH_EDIT_DIFF` set, with neither in the default mode and with neither in bypassPermissions, in the shell and in print mode, with a PostToolUse hook that records its input; (b) `/diff` inline and in the panel with uncommitted changes and two Turns that edited files, with the keys that move between sources and files, open the details, go back and dismiss. A Bash command cannot run inside the harness sandbox (`TASK-HEADER.md`, the section on cases in which the comparator starts a shell), so the pull request names the run made outside it. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
-- [ ] AC2 Given the setting or `RYUZI_BASH_EDIT_DIFF` and a command that changes a file, then the diff the Bash tool shows and the changed-file list in the PostToolUse hook's input equal the recording, and with neither the diff is shown where the recording shows it. Given `CLAUDE_CODE_BASH_EDIT_DIFF` and `RYUZI_BASH_EDIT_DIFF` unset, then no diff is shown. Verify: a test at the shell seam compares the fixture of the diff, and a test at the print seam compares the hook's input.
-- [ ] AC3 Given uncommitted changes and two Turns that edited files, when `/diff` runs inline and in the panel, then the grid equals the recordings. Given the panel is open and each recorded key is pressed, then the source, the file, the details, the return and the dismissal follow the recording. Verify: a test at the shell seam compares the fixtures.
-- [ ] AC4 The ledger row of R6 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. The row of R44 has the state `partial`, with the new tests as proof and the gap that `CLAUDE_CODE_DIFF_COPY_ROOT` has no counterpart until Ryuzi has remote Sessions, with the reason above. Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [x] AC1 The reference is recorded as fixtures, by the measuring rules of `AGENTS.md`: (a) a Bash command that edits a file in a git repository, with `bashEditDiffEnabled` true, with `CLAUDE_CODE_BASH_EDIT_DIFF` set, with neither in the default mode and with neither in bypassPermissions, in the shell and in print mode, with a PostToolUse hook that records its input; (b) `/diff` inline and in the panel with uncommitted changes and two Turns that edited files, with the keys that move between sources and files, open the details, go back and dismiss. A Bash command cannot run inside the harness sandbox (`TASK-HEADER.md`, the section on cases in which the comparator starts a shell), so the pull request names the run made outside it. Verify: manual: the fixtures exist, and the pull request names the recording steps and the reference build used.
+- [x] AC2 Given the setting or `RYUZI_BASH_EDIT_DIFF` and a command that changes a file, then the diff the Bash tool shows and the changed-file list in the PostToolUse hook's input equal the recording, and with neither the diff is shown where the recording shows it. Given `CLAUDE_CODE_BASH_EDIT_DIFF` and `RYUZI_BASH_EDIT_DIFF` unset, then no diff is shown. Verify: a test at the shell seam compares the fixture of the diff, and a test at the print seam compares the hook's input.
+- [x] AC3 Given uncommitted changes and two Turns that edited files, when `/diff` runs inline and in the panel, then the grid equals the recordings. Given the panel is open and each recorded key is pressed, then the source, the file, the details, the return and the dismissal follow the recording. Verify: a test at the shell seam compares the fixtures.
+- [x] AC4 The ledger row of R6 in `ledger.md` has the state `delivered` with the new tests as proof and no gap. The row of R44 has the state `partial`, with the new tests as proof and the gap that `CLAUDE_CODE_DIFF_COPY_ROOT` has no counterpart until Ryuzi has remote Sessions, with the reason above. Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 

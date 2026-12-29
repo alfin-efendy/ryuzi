@@ -5,7 +5,8 @@
 //! whether an Action may run, of what an observer is told of the conversation it watches,
 //! of where a background job stands and what to call it,
 //! of the context a request carries and the instruction files' text,
-//! of a file change's line diff, of checking structured output against its JSON Schema, of
+//! of a file change's line diff, of what a shell command changed and of a repository's uncommitted
+//! changes, of checking structured output against its JSON Schema, of
 //! reading a Session back from its journal, of what a shell command did to a Git repository, and
 //! of the terminal the shell runs in and what `/terminal-setup` does there, of naming a
 //! Session's git worktree, of launching a background Session and of what it may write, of what
@@ -49,6 +50,7 @@ pub mod retry;
 pub mod rewind;
 pub mod secret;
 pub mod session;
+pub mod shell_diff;
 pub mod statusline;
 pub mod teammate;
 pub mod terminal;
@@ -56,5 +58,6 @@ pub mod turn;
 pub mod vcs;
 pub mod wakeup;
 pub mod workflow_command;
+pub mod working_diff;
 pub mod workspace;
 pub mod worktree;

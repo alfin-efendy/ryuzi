@@ -551,6 +551,7 @@ pub(super) fn session<P: Profile>(
         approved: added.clone(),
         sources,
         workflows: settings::workflow_settings(&workspace),
+        command_diffs: settings::command_diffs(&workspace),
         trusted: true,
         project_values: ProjectValues::default(),
         web_search,
@@ -937,6 +938,7 @@ pub(super) fn session<P: Profile>(
         clipboard_text: clipboard::text,
         see_worktree: crate::adapters::output::git::worktree::leaving::see,
         workflow_warnings: Vec::new(),
+        diff: None,
     };
     if shell.reader.is_some() {
         shell.conversation.read_flat();

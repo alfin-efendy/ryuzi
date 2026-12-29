@@ -224,11 +224,16 @@ pub(super) fn keep_result(
     let by_user = (object.get("toolUseResult")).is_some_and(|used| used == REJECTED_USE);
     let before_run = set("toolDenialBeforeRun");
     let kept = Kept {
-        // A command's object and a tool server's blocks say what the text says, and that of a
-        // refused call that it was refused.
+        // A command's object says what the text says, but for the files it changed; so do a tool
+        // server's blocks, and that of a refused call that it was refused.
         used: (object.get("toolUseResult"))
-            .filter(|used| !by_user && !used.is_array() && used.get("stdout").is_none())
-            .cloned(),
+            .filter(|used| !by_user && !used.is_array())
+            .and_then(|used| match used.get("stdout") {
+                Some(_) => used
+                    .get("bashEditDiff")
+                    .map(|diff| serde_json::json!({"bashEditDiff": diff})),
+                None => Some(used.clone()),
+            }),
         rejected: by_user && before_run,
         stopped: by_user && !before_run,
         hook: refused.is_some_and(|decision| decision["source"] == "hook"),

@@ -573,6 +573,7 @@ fn draws_call(entry: &Transcript) -> bool {
             | Transcript::FileChange { .. }
             | Transcript::FileError { .. }
             | Transcript::Tool { .. }
+            | Transcript::ShellChange(_)
             | Transcript::Workflow { .. }
             | Transcript::Agent { .. }
             | Transcript::ApprovedPlan { .. }

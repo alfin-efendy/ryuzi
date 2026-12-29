@@ -266,6 +266,9 @@ pub(super) fn lines(
             lines.push(super::typing::WAITING.trim_start().to_owned());
         }
         lines.extend(frame.tip.as_deref().and_then(flat));
+        if let Some(panel) = &frame.diff {
+            lines.extend(panel.read.iter().cloned());
+        }
         let footers = frame.footer.iter().flat_map(|text| text.lines());
         lines.extend(footers.filter_map(|row| under_footer(row).or_else(|| footer(row))));
         lines.extend(frame.notice.as_deref().and_then(notice));
@@ -409,6 +412,16 @@ fn entry_lines(
                 false => view::shortened(title),
             };
             call_lines(&title, result, summary.ends_with(" failed"))
+        }
+        Entry::ShellChange(change) => {
+            let title = match detailed || verbose {
+                true => change.title.as_str().into(),
+                false => view::shortened(&change.title),
+            };
+            let mut lines = vec![format!("{} {}", label(false), call(&title))];
+            lines.extend(change.result.iter().cloned());
+            lines.extend(change.read(detailed, signed));
+            lines
         }
         Entry::Tool { title, .. } => vec![format!("tool: {}", call(title)), "Done".into()],
         Entry::SuccessfulCall(rows) => {
@@ -1802,6 +1815,7 @@ mod tests {
             full,
             added: 0,
             removed: 0,
+            hunks: Default::default(),
         }
     }
 
@@ -1853,6 +1867,7 @@ mod tests {
             full: Some(all),
             added: 12,
             removed: 0,
+            hunks: Default::default(),
         };
         let short = entry(&long, false);
         assert_eq!(short.len(), 13, "{short:?}");

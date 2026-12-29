@@ -156,6 +156,10 @@ impl Conversation {
         }
         self.take_up_agent_files();
         let (mut request, mut recorded) = (submission.request.clone(), submission.recorded.clone());
+        if let Some(attached) = &self.attached {
+            request = behind(attached.text.clone(), request);
+            recorded = behind(attached.text.clone(), recorded);
+        }
         if let Some(notice) = &self.job_reports.passed {
             request = behind(notice.clone(), request);
             recorded = behind(notice.clone(), recorded);
@@ -167,6 +171,7 @@ impl Conversation {
         let result = match (submitted, &self.launch_error) {
             (Ok(outgoing), _) => {
                 let passed = self.job_reports.passed.take();
+                self.attached = None;
                 let asks_title = self.generate_titles
                     && invocation.is_none()
                     && !self.named()

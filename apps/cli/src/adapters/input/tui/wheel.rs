@@ -622,6 +622,7 @@ pub(super) fn messages(transcript: &[super::view::Entry]) -> usize {
             | Entry::FileChange { .. }
             | Entry::FileError { .. }
             | Entry::Tool { .. }
+            | Entry::ShellChange(_)
             | Entry::Workflow { .. }
             | Entry::Agent { .. } => 2,
             _ => 0,

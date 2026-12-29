@@ -634,8 +634,26 @@ fn whole_graphemes<'a>(leaves: &[(&str, Option<&'a str>)]) -> Vec<(usize, Option
 
 /// The result line immediately before the numbered rows of a file change.
 pub(in crate::adapters::input::tui) fn result_header(row: &str) -> bool {
-    row.strip_prefix("  ⎿ \u{a0}")
-        .is_some_and(|rest| rest.starts_with("Added ") || rest.starts_with("Removed "))
+    row.strip_prefix("  ⎿ \u{a0}").is_some_and(|rest| {
+        rest.starts_with("Added ") || rest.starts_with("Removed ") || shell_file(row).is_some()
+    })
+}
+
+/// The file whose lines a command changed, as its result names it: 'Updated a.txt +1 -1'
+/// (fixtures/terminal/bash-file-diff-120x40.json).
+fn shell_file(row: &str) -> Option<&str> {
+    let named = row.strip_prefix("  ⎿ \u{a0}")?;
+    let file = ["Updated ", "Created ", "Deleted "]
+        .iter()
+        .find_map(|change| named.strip_prefix(change))?;
+    let count = |file: &str, sign: char| {
+        let (name, count) = file.rsplit_once(' ')?;
+        let digits = count.strip_prefix(sign)?;
+        digits.parse::<usize>().is_ok().then_some(name.len())
+    };
+    let removed = count(file, '-').map_or(file, |end| &file[..end]);
+    let added = count(removed, '+').map_or(removed, |end| &removed[..end]);
+    (added.len() < file.len()).then_some(added)
 }
 
 /// The style runs of the Edit results among a transcript entry's `rows`, row by row, on a screen
@@ -662,6 +680,7 @@ pub(in crate::adapters::input::tui) fn runs(
         let file = at
             .checked_sub(1)
             .and_then(|above| updated_file(&rows[above]))
+            .or_else(|| shell_file(&rows[at]))
             .unwrap_or_default();
         at += 1;
         // The first line belongs to the file. Each hunk starts its own tokenizer state.

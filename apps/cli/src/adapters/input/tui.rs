@@ -16,6 +16,7 @@ mod connect;
 mod conversation;
 mod departure;
 mod dialogs;
+mod diff_panel;
 mod draft;
 mod editor;
 mod effort_panel;

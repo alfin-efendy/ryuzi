@@ -3,6 +3,9 @@ use super::{feed, forward, state_file, trust_record, FreshDirs, MockProvider, DU
 use serde_json::{json, Value};
 use std::fs;
 
+#[cfg(windows)]
+#[path = "bash_diff.rs"]
+mod bash_diff;
 #[path = "post_tool.rs"]
 mod post_tool;
 #[path = "pre_tool.rs"]

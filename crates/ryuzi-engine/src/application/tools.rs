@@ -12,8 +12,8 @@ pub mod cron;
 mod effects;
 use effects::Worker;
 pub use effects::{
-    Answer, Attachments, Cancel, Change, Check, Effects, Inquiry, Long, Offer, Question, Report,
-    ShellCommand, ShellRun, Task, Work,
+    Answer, Attachments, Cancel, Change, Check, Effects, FilesBefore, Inquiry, Long, Offer,
+    Question, Report, ShellCommand, ShellRun, Task, Work,
 };
 #[cfg(any(test, feature = "testing"))]
 pub use effects::{FilePause, ToolStep};

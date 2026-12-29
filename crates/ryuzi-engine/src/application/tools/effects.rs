@@ -21,6 +21,7 @@ use crate::domain::isolation::Place;
 use crate::domain::journal::PlanFileId;
 use crate::domain::notebook::{CellChange, Operation};
 use crate::domain::permission::{Ask, Grant, Mode, Rule, Source};
+use crate::domain::shell_diff::ShellDiff;
 use crate::domain::turn::TurnError;
 use crate::domain::worktree;
 
@@ -296,6 +297,8 @@ pub struct ShellRun {
     pub interrupted: bool,
     pub timed_out: bool,
     pub saved: Option<(PathBuf, usize)>,
+    /// What the command changed in the files of its repository, when that was asked for.
+    pub diff: Option<Box<ShellDiff>>,
 }
 
 /// What tells of an output too long to hold: the file that has all of it, unless it could not be
@@ -333,6 +336,9 @@ pub struct Task {
     pub file: PathBuf,
 }
 
+/// The state of a repository's files before a command, for [`Effects::files_changed`].
+pub type FilesBefore = Box<dyn Any + Send>;
+
 /// The effects of Actions, behind a port: the shell and the files.
 pub trait Effects {
     /// Whether the shell the Bash tool runs is available.
@@ -340,6 +346,15 @@ pub trait Effects {
     /// The explicit HOME the shell will start with, if known.
     fn shell_home(&self) -> Option<&str> {
         None
+    }
+    /// Reads which files of the repository around `cwd` differ from what it keeps, before a
+    /// command runs there: none outside a repository, and without a file system.
+    fn files_before(&mut self, _cwd: &Path, _cancel: &Cancel) -> Option<FilesBefore> {
+        None
+    }
+    /// What changed in the repository's files since `before`.
+    fn files_changed(&mut self, _before: FilesBefore, _cancel: &Cancel) -> ShellDiff {
+        ShellDiff::default()
     }
     /// Runs `command` until it ends, times out or is cancelled, ending its process tree.
     /// A manual move instead returns the task that now owns the live process tree.
@@ -963,6 +978,13 @@ impl Effects for Box<dyn Effects + Send> {
 
     fn shell_home(&self) -> Option<&str> {
         (**self).shell_home()
+    }
+
+    fn files_before(&mut self, cwd: &Path, cancel: &Cancel) -> Option<FilesBefore> {
+        (**self).files_before(cwd, cancel)
+    }
+    fn files_changed(&mut self, before: FilesBefore, cancel: &Cancel) -> ShellDiff {
+        (**self).files_changed(before, cancel)
     }
 
     fn bash(&mut self, command: &ShellCommand<'_>, cancel: &Cancel) -> Result<ShellRun, String> {

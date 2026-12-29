@@ -27,6 +27,12 @@ fn git_folder() -> PathBuf {
         .expect("git on PATH")
 }
 
+/// A PATH with git and what Windows has.
+pub fn git_path() -> String {
+    let system = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    format!(r"{system}\System32;{system};{}", git_folder().display())
+}
+
 /// Has the folder at `path`, all that is in it and what git keeps about it count as last changed
 /// `days` days ago. What a link in it leads to stays as it is.
 pub fn age(path: &Path, days: u64) {
@@ -113,10 +119,8 @@ impl Bench {
     /// git on the PATH behind the recording's egress guard: file remotes only, no prompt, an ssh
     /// command that fails, and no machine-wide settings.
     pub fn environment(&self) -> Vec<(&'static str, String)> {
-        let system = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
-        let path = format!(r"{system}\System32;{system};{}", git_folder().display());
         vec![
-            ("PATH", path),
+            ("PATH", git_path()),
             ("GIT_ALLOW_PROTOCOL", "file".into()),
             ("GIT_TERMINAL_PROMPT", "0".into()),
             ("GIT_SSH_COMMAND", "false".into()),

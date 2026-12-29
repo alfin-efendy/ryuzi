@@ -15,15 +15,18 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use super::git::changes::{Before, Repositories};
 use super::{search, temporary, web_fetch::Pages};
 use crate::application::retry::Interrupt;
 use crate::application::tools::search::{FileHits, FileQuery, Found, LineQuery, SearchResult};
 use crate::application::tools::web_fetch::{Fetch, Fetched};
 use crate::application::tools::web_search::{Hit, Search};
 use crate::application::tools::{
-    agent, bash, board, monitor, Cancel, Effects, PlanEntry, ShellCommand, ShellRun, Task, Work,
+    agent, bash, board, monitor, Cancel, Effects, FilesBefore, PlanEntry, ShellCommand, ShellRun,
+    Task, Work,
 };
 use crate::domain::journal::PlanFileId;
+use crate::domain::shell_diff::ShellDiff;
 use crate::domain::worktree;
 
 mod printed;
@@ -83,6 +86,8 @@ pub struct Local {
     move_at_timeout: Option<String>,
     /// The lock file taken with [`Effects::hold_lock`], here or by the work beside.
     held: Arc<Mutex<Option<super::journal::Held>>>,
+    /// The repositories whose files were compared around a command.
+    repositories: Repositories,
     /// The thread that does the work given to [`Effects::beside`], from the first one on.
     beside: Option<(Sender<Work>, JoinHandle<()>)>,
     /// What that thread waits for before the first work, as on a drive that does not answer.
@@ -193,6 +198,7 @@ impl Local {
             transient: None,
             move_at_timeout: None,
             held: Arc::default(),
+            repositories: Repositories::default(),
             beside: None,
             #[cfg(any(test, feature = "testing"))]
             hold_beside: None,
@@ -1199,6 +1205,19 @@ impl Effects for Local {
 
     fn has_shell(&self) -> bool {
         self.bash.is_some()
+    }
+
+    fn files_before(&mut self, cwd: &Path, cancel: &Cancel) -> Option<FilesBefore> {
+        let temporary = self.temporary.as_deref()?;
+        let before = (self.repositories).before(cwd, temporary, &|| cancel.is_cancelled())?;
+        Some(Box::new(before))
+    }
+
+    fn files_changed(&mut self, before: FilesBefore, cancel: &Cancel) -> ShellDiff {
+        match before.downcast::<Option<Before>>().map(|before| *before) {
+            Ok(Some(before)) => self.repositories.since(&before, &|| cancel.is_cancelled()),
+            _ => ShellDiff::unavailable(),
+        }
     }
 
     /// Runs `command` in its folder through `bash -c`, in a job it joins before it starts (see

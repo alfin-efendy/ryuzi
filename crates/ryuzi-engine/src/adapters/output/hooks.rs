@@ -603,34 +603,9 @@ fn change_response(call: &ToolUse, change: &Change) -> Value {
 }
 
 fn patch(before: &str, after: &str) -> Vec<Value> {
-    use crate::domain::patch::{hunks, Kind};
+    use crate::domain::{patch, shell_diff};
 
-    let mut added = 0;
-    let mut removed = 0;
-    let mut patch = Vec::new();
-    for hunk in hunks(before, after) {
-        let new_start = hunk.old_start + added - removed;
-        let mut old_lines = 0;
-        let mut new_lines = 0;
-        let mut lines = Vec::new();
-        for line in hunk.lines {
-            old_lines += usize::from(line.kind != Kind::Added);
-            new_lines += usize::from(line.kind != Kind::Removed);
-            let prefix = match line.kind {
-                Kind::Added => '+',
-                Kind::Removed => '-',
-                Kind::Context => ' ',
-            };
-            lines.push(format!("{prefix}{}", line.text));
-        }
-        patch.push(json!({
-            "oldStart":hunk.old_start,"oldLines":old_lines,
-            "newStart":new_start,"newLines":new_lines,"lines":lines
-        }));
-        added += new_lines;
-        removed += old_lines;
-    }
-    patch
+    shell_diff::structured(&patch::hunks(before, after))
 }
 
 /// The members a Stop hook's input adds (fixtures/extensions/stop-hook-print.json,

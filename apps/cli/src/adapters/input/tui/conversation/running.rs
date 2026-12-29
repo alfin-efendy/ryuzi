@@ -1,7 +1,12 @@
+use std::borrow::Cow;
+
 use super::super::grouped::Folded;
 use super::super::highlight::edit::cut_hunks;
+use super::super::view::ShellChange;
 use super::super::{markdown, printable};
 use super::*;
+use crate::application::tools::ShellRun;
+use crate::domain::shell_diff::{self, ShellDiff};
 
 #[derive(Clone, Copy)]
 pub(super) enum Stop {
@@ -1098,6 +1103,19 @@ impl Calls {
                 return;
             }
         }
+        // A command whose changes to files are shown stands by itself, with them.
+        if let Report::Ran {
+            shell: Some(ShellRun {
+                diff: Some(diff), ..
+            }),
+            ..
+        } = report
+        {
+            let change = call.changed_files(content, diff, transcript);
+            transcript.push(Entry::ShellChange(Box::new(change)));
+            self.call = None;
+            return;
+        }
         let header = call.header();
         match (report, header) {
             (Report::Ran { change, grant, .. }, Some(header)) => {
@@ -1493,6 +1511,8 @@ pub(super) struct Call {
     pub(super) tool: String,
     skill: Option<String>,
     command: Option<String>,
+    /// The Workspace a command ran in, which the files it changed are named from.
+    root: Option<std::path::PathBuf>,
     description: Option<String>,
     file: Option<String>,
     detail_target: Option<String>,
@@ -1642,6 +1662,7 @@ impl Call {
             tool,
             skill: None,
             command: None,
+            root: None,
             description: None,
             file: None,
             detail_target: None,
@@ -1692,6 +1713,7 @@ impl Call {
         self.own = own_calls::title(&call.name, &call.input);
         self.skill = call.text("skill").map(str::to_owned);
         self.command = call.text("command").map(str::to_owned);
+        self.root = places.and_then(Places::root).map(|root| root.to_path_buf());
         self.description = call.text("description").map(str::to_owned);
         self.file = call.file_path().map(|path| shown_file(path, places));
         if call.name == "Read" {
@@ -2305,6 +2327,18 @@ impl Call {
         ))
     }
 
+    /// What `change` made of the file's text, worked out before for the call's own change.
+    fn told_hunks(&self, change: &tools::Change) -> Cow<'_, [Hunk]> {
+        if change.before.is_some() && self.change.as_ref() == Some(change) {
+            return Cow::Borrowed(&self.hunks);
+        }
+        let before = String::from_utf8_lossy(change.before.as_deref().unwrap_or_default());
+        Cow::Owned(patch::hunks(
+            &before,
+            &String::from_utf8_lossy(&change.after),
+        ))
+    }
+
     /// The preview and any remaining full body for expansion. The preview shows lines added and removed
     /// and every row of its hunks, or for a new file how many lines it wrote and its first lines
     /// ([`written_rows`]) (fixtures/authorization/write-over-and-edit-failures-120x40.json: 'Added
@@ -2330,15 +2364,8 @@ impl Call {
         let after = String::from_utf8_lossy(&change.after);
         let file = self.file.as_deref().unwrap_or_default();
         match &change.before {
-            Some(before) => {
-                let worked_out;
-                let hunks = match self.change.as_ref() == Some(change) {
-                    true => &self.hunks,
-                    false => {
-                        worked_out = patch::hunks(&String::from_utf8_lossy(before), &after);
-                        &worked_out
-                    }
-                };
+            Some(_) => {
+                let hunks = &self.told_hunks(change)[..];
                 let (added, removed) = patch::counts(hunks);
                 let mut rows = vec![format!("  ⎿ \u{a0}{}", changed_lines(added, removed))];
                 let diff = match self.unplaced {
@@ -2404,6 +2431,10 @@ impl Call {
             path,
             added,
             removed,
+            hunks: match &change.cell {
+                Some(_) => Default::default(),
+                None => self.told_hunks(change).into_owned().into(),
+            },
         }
     }
 
@@ -2529,6 +2560,32 @@ impl Call {
             });
         } else {
             transcript.push(Entry::Row(self.ran()));
+        }
+    }
+
+    /// The entry of a command that printed `content` and changed the files of `diff`, which
+    /// comes after `transcript`.
+    fn changed_files(
+        &mut self,
+        content: &str,
+        diff: &ShellDiff,
+        transcript: &[Entry],
+    ) -> ShellChange {
+        self.keep_result(content);
+        let (title, result) = self.expanded_result().unwrap_or_default();
+        let result = match result.as_slice() {
+            [only] if only == tools::bash::NO_OUTPUT => Vec::new(),
+            _ => result,
+        };
+        let command = self.command.as_deref().unwrap_or_default();
+        let told = |entry: &Entry| matches!(entry, Entry::ShellChange(change) if change.first);
+        ShellChange {
+            title,
+            result,
+            diff: diff.clone(),
+            root: self.root.clone(),
+            step: shell_diff::moves_tree(command),
+            first: !diff.files.is_empty() && !transcript.iter().any(told),
         }
     }
 

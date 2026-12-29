@@ -516,6 +516,7 @@ fn launch() -> ExitCode {
                 approved: Vec::new(),
                 sources: tool_sources,
                 workflows: settings::workflow_settings(&workspace),
+                command_diffs: settings::command_diffs(&workspace),
                 trusted,
                 project_values,
                 web_search,

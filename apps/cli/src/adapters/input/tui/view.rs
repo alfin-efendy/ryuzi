@@ -5,11 +5,13 @@
 
 mod laid;
 mod results;
+mod shell_change;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -33,9 +35,11 @@ use super::wrap;
 use crate::application::chat::{Billing, CredentialMask};
 use crate::application::tools::team::Part;
 use crate::domain::cross_session;
+use crate::domain::patch::Hunk;
 use crate::domain::workspace::{SettingsError, TrustRoot};
 pub(super) use laid::Laid;
 pub(super) use results::shell_preview;
+pub use shell_change::ShellChange;
 
 pub use crate::identity::{COMMAND, PRODUCT, VERSION};
 
@@ -882,12 +886,16 @@ pub enum Entry {
         /// The lines the call's input adds and removes, which the focus view counts.
         added: usize,
         removed: usize,
+        /// What it changed, which the panel of /diff shows; none for a notebook's cell.
+        hunks: Arc<[Hunk]>,
     },
     Tool {
         summary: String,
         title: String,
         result: Vec<String>,
     },
+    /// A command that changed files, and what it changed.
+    ShellChange(Box<ShellChange>),
     /// A Workflow call (F12 R66): its row, the row the detailed transcript shows in its place,
     /// the Task whose run its result rows follow while that run is listed, and those rows.
     Workflow {
@@ -1096,6 +1104,7 @@ impl Entry {
                     vec![summary.clone()].into()
                 }
             }
+            Entry::ShellChange(change) => change.laid(width, verbose, classic, alone != Alone::No),
             Entry::Row(row) => vec![row.clone()].into(),
             Entry::Waiting {
                 row,
@@ -1544,6 +1553,10 @@ fn sum(entry: &Entry, counts: &mut grouped::Counts) -> Option<usize> {
     if matches!(entry, Entry::Refusal(row) if grouped::is_loaded(row)) {
         return Some(0);
     }
+    if matches!(entry, Entry::ShellChange(_)) {
+        counts.command();
+        return Some(1);
+    }
     if let Some((added, removed)) = changed_lines(entry) {
         counts.edits += 1;
         counts.added += added;
@@ -1635,6 +1648,7 @@ fn entry_roles(
             }
         }
         Entry::Tool { .. }
+        | Entry::ShellChange(_)
         | Entry::Group(_)
         | Entry::Row(_)
         | Entry::Waiting { .. }
@@ -1715,7 +1729,7 @@ pub fn export(
                 Entry::Refusal(redact(text))
             }
             Entry::Pasted(text) => Entry::Pasted(redact(text)),
-            Entry::Tool { .. } | Entry::Group(_) => {
+            Entry::Tool { .. } | Entry::Group(_) | Entry::ShellChange(_) => {
                 Entry::Rows(entry.rows(WIDTH).iter().map(|row| redact(row)).collect())
             }
             Entry::Row(row) => Entry::Row(redact(row)),
@@ -2341,6 +2355,8 @@ pub struct Frame<'a> {
     pub(super) opened: Vec<usize>,
     pub(super) hover: Hover,
     pub(super) layout: Option<&'a LayoutCache>,
+    /// The panel of /diff, which stands above the composer with a blank row after it.
+    pub(super) diff: Option<super::diff_panel::Boxed>,
 }
 
 /// The numbered rows of /scroll-speed's scroll test (chunk-95501bc6.js `wR`).
@@ -2667,6 +2683,13 @@ impl Frame<'_> {
             put(row, super::typing::WAITING, Role::Notice);
         }
         let top_above = self.top_above(top);
+        if let Some(panel) = &self.diff {
+            // The last of its rows, and a blank one, stand on the upper rule.
+            let first = top_above.saturating_sub(1);
+            for (index, text) in panel.rows.iter().enumerate() {
+                put(first + index, text, Role::Plain);
+            }
+        }
         // The open list, ending on the notice row, and its first row.
         let list = match (self.menu.as_ref(), top_above.checked_sub(2)) {
             (Some(menu), Some(bottom)) => {
@@ -2769,6 +2792,21 @@ impl Frame<'_> {
                 Role::Plain
             };
             put(lower + status + 1 + index, text, role);
+        }
+        if let Some(panel) = &self.diff {
+            let first = top_above.saturating_sub(1);
+            let inverse = Style::new().add_modifier(Modifier::REVERSED);
+            let inverse = panel
+                .inverse
+                .map(|(row, from, to)| (row, from, to, inverse));
+            for (row, from, to, style) in panel.styles.iter().copied().chain(inverse) {
+                for x in from..to.min(width) {
+                    let at = (area.x + x as u16, area.y + (first + row) as u16);
+                    if let Some(cell) = buf.cell_mut(at) {
+                        cell.set_style(style);
+                    }
+                }
+            }
         }
         for (index, line) in self.status_rows.iter().take(status).enumerate() {
             buf.set_line(
@@ -3330,7 +3368,9 @@ impl Frame<'_> {
                     };
                     let lay = |entry: &Entry| {
                         // Only the classic detailed transcript names a group's Task calls.
-                        let named = classic && matches!(entry, Entry::Group(_));
+                        // Only the classic transcript names the key that shows a diff's rest.
+                        let named =
+                            classic && matches!(entry, Entry::Group(_) | Entry::ShellChange(_));
                         // The fullscreen renderer groups no call in its detailed transcript, and
                         // draws a call shown in place as its group's.
                         let alone = match (classic, self.detailed) {
@@ -3563,7 +3603,15 @@ impl Frame<'_> {
     /// The row over which the notice and what is above it stand, with the composer's first row at
     /// `top`: two rows higher while a question waits.
     fn top_above(&self, top: usize) -> usize {
-        top.saturating_sub(2 * usize::from(self.waiting))
+        let panel = self.diff.as_ref().map_or(0, |panel| panel.rows.len() + 1);
+        top.saturating_sub(2 * usize::from(self.waiting) + panel)
+    }
+
+    /// How many rows a panel above the composer can have on a screen `width` x `height`, with a
+    /// blank row after it and one row above it; none where the composer is not shown.
+    pub(super) fn free_above(&self, width: usize, height: usize) -> Option<usize> {
+        let (top, _) = self.room(width, height)?;
+        Some(self.top_above(top).saturating_sub(3))
     }
 
     /// Once new entries arrive, measuring from the bottom would move the text
@@ -4263,6 +4311,17 @@ pub fn classic_frame(width: usize, height: usize, frame: &Frame) -> Vec<String> 
     }
     if frame.waiting {
         rows.extend([String::new(), super::typing::WAITING.to_owned()]);
+    }
+    if let Some(panel) = &frame.diff {
+        for (index, text) in panel.rows.iter().enumerate() {
+            rows.push(match panel.inverse {
+                Some((row, from, to)) if row == index => {
+                    inverse_runs(text, &[(index, from, to - from)], index)
+                }
+                _ => text.clone(),
+            });
+        }
+        rows.push(String::new());
     }
     rows.push(frame.draft.upper_rule(width, None));
     let (cursor_row, cursor_column) = frame.draft.cursor;
@@ -4991,6 +5050,7 @@ pub(super) mod tests {
             full: None,
             added: 1,
             removed: 1,
+            hunks: Default::default(),
         };
         // The backgrounds of the last '+' row on the screen, at the changed word, the line's end
         // and past it; none when no '+' row is drawn.
