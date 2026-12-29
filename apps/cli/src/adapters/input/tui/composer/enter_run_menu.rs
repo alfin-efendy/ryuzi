@@ -223,7 +223,10 @@ impl Composer {
         }
         let effect = match (command.name.as_str(), args) {
             _ if command.file.is_some()
-                || matches!(command.name.as_str(), "batch" | "debug" | "loop") =>
+                || matches!(
+                    command.name.as_str(),
+                    "batch" | "debug" | "loop" | "statusline"
+                ) =>
             {
                 // The Model reads the arguments, so they hold a pasted text itself, not the
                 // placeholder that stands for it here.

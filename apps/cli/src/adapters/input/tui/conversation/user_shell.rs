@@ -271,6 +271,7 @@ impl Conversation {
             self.fallback.as_ref(),
             None,
             (message, mode, false),
+            (&self.judgement, Vec::new()),
             Vec::new(),
             hooks,
             now,

@@ -879,6 +879,7 @@ fn rule_source(source: permission::Source) -> &'static str {
         permission::Source::Project => "project settings",
         permission::Source::Local => "project local settings",
         permission::Source::Session => "the Session",
+        permission::Source::Command => "the running command",
     }
 }
 

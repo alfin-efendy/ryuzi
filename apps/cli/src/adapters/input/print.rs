@@ -59,6 +59,7 @@ use crate::domain::permission::SourceSettings;
 use crate::domain::plugin::{Inventory, Plugin, Scope};
 use crate::domain::retry::js_integer;
 use crate::domain::session::{Denied, Entrypoint, Message};
+use crate::domain::statusline;
 pub(super) use crate::domain::turn::is_blank;
 use crate::domain::turn::{self, Event, Reply, TurnError, Unfinished, Usage};
 use crate::domain::workspace::PrintValues;
@@ -702,7 +703,8 @@ impl<E: Effects + Send + 'static> Priced for Handle<E> {
     }
 }
 
-const ADD_DIR_UNAVAILABLE: &str = "/add-dir isn't available in this environment.";
+/// The shell's commands that text output answers without a request.
+const SHELL_ONLY: [&str; 2] = ["/add-dir", statusline::LINE];
 
 /// The message `prompt` sends: the bundled `/batch` as the shell sends a command, its tags and
 /// then its prompt, which depends on whether the working directory `cwd` is in a git repository
@@ -757,13 +759,11 @@ fn workflow_command(prompt: &str, catalog: Option<&Catalog>) -> Option<Message> 
     })
 }
 
-/// Whether `prompt` is the /add-dir command, with or without a path.
-fn is_add_dir(options: &PrintOptions, prompt: &str) -> bool {
-    options.output == OutputFormat::Text
-        && prompt
-            .trim()
-            .strip_prefix("/add-dir")
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
+/// The command of [`SHELL_ONLY`] that `prompt` starts, with or without arguments.
+fn shell_only(options: &PrintOptions, prompt: &str) -> Option<&'static str> {
+    let name = prompt.split_whitespace().next()?;
+    let mut commands = SHELL_ONLY.into_iter();
+    commands.find(|command| options.output == OutputFormat::Text && *command == name)
 }
 
 /// Whether `prompt` is the /list-agents command, with or without arguments, which it ignores.
@@ -823,7 +823,7 @@ impl Launch {
         let session = prompts.as_ref().and_then(|input| {
             let (prompts, _) = input.as_ref().ok()?;
             if input_error(&options, prompts).is_some()
-                || is_add_dir(&options, &prompts.first()?.text)
+                || shell_only(&options, &prompts.first()?.text).is_some()
             {
                 return None;
             }
@@ -966,14 +966,15 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         Ok(prices) => prices,
         Err(reason) => return cli::refuse(reason, 1),
     };
-    // /add-dir is the shell's: print mode answers it on stdout and sends nothing
-    // (fixtures/settings/add-dir-120x40-and-print.json, print-slash and print-slash-noarg), after
+    // /add-dir and /statusline are the shell's: print mode answers them on stdout and sends nothing
+    // (fixtures/settings/add-dir-120x40-and-print.json, print-slash and print-slash-noarg;
+    // fixtures/terminal/statusline-setup-120x40.json, print-text), after
     // creating the temporary directory as the comparator does (evidence
     // 2536c73b-9e09-4414-b880-6b397057026d). A reader that has gone ends it quietly, as a root
     // query's does.
-    if is_add_dir(&options, prompt) {
+    if let Some(command) = shell_only(&options, prompt) {
         temporary::create_directory();
-        return cli::answer(&format!("{ADD_DIR_UNAVAILABLE}\n"));
+        return cli::answer(&format!("{command} isn't available in this environment.\n"));
     }
     // /list-agents prints this Session's name and its reachable agents, none in a print run, on
     // stdout and sends nothing (fixtures/background/list-agents-command-print.json).

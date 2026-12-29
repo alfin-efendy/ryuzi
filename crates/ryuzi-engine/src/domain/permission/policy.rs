@@ -203,6 +203,14 @@ impl Policy {
         rules.len() != before
     }
 
+    /// Replaces what the last Turn's command could do unasked by the allow rules `rules` of the
+    /// command that starts this one, none for any other Turn.
+    pub fn grant_command(&mut self, rules: Vec<Rule>) {
+        self.allow.retain(|(_, from)| *from != Source::Command);
+        let rules = rules.into_iter();
+        self.allow.extend(rules.map(|rule| (rule, Source::Command)));
+    }
+
     /// Whether a deny rule without content removes `tool` from the tools offered.
     pub fn disables(&self, tool: &str, server: Option<McpServer<'_>>) -> bool {
         self.deny
@@ -1248,6 +1256,40 @@ mod tests {
         FILE_COMMANDS,
     };
     use super::*;
+
+    /// Fixtures/terminal/statusline-setup-120x40.json: the command's leave ends with the next
+    /// grant, the person's own rule stays, and a deny rule, an ask rule and an edit are as before.
+    #[test]
+    fn a_commands_leave_holds_until_the_next_and_widens_nothing_else() {
+        let home = Path::new(r"D:\p\.bashrc");
+        let edit = Call::Edit {
+            tool: "Edit",
+            path: home,
+        };
+        let allowed = |policy: &Policy, call: Call<'_>| {
+            matches!(policy.decide(call, &places()), Decision::Allow(_))
+        };
+        for mode in [Mode::Default, Mode::Plan, Mode::DontAsk, Mode::AcceptEdits] {
+            let mut policy = Policy {
+                mode,
+                ..Policy::default()
+            };
+            policy.add(Kind::Allow, rule("Read(~/own/**)"), Source::Session);
+            assert!(!allowed(&policy, Call::Read(home)), "{mode:?}");
+            policy.grant_command(vec![rule("Read(~/**)")]);
+            assert!(allowed(&policy, Call::Read(home)), "{mode:?}");
+            assert!(!allowed(&policy, edit), "{mode:?}");
+            for kind in [Kind::Deny, Kind::Ask] {
+                let mut limited = policy.clone();
+                limited.add(kind, rule("Read(~/.bashrc)"), Source::User);
+                assert!(!allowed(&limited, Call::Read(home)), "{mode:?} {kind:?}");
+            }
+            policy.grant_command(Vec::new());
+            assert!(!allowed(&policy, Call::Read(home)), "{mode:?}");
+            let own = Path::new(r"D:\p\own\a.txt");
+            assert!(allowed(&policy, Call::Read(own)), "{mode:?}");
+        }
+    }
 
     #[test]
     fn hook_shell_measured_forms() {

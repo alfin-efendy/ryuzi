@@ -1960,7 +1960,7 @@ fn with_origin(members: &mut Vec<(&'static str, String)>, origin: Option<String>
 fn decision(grant: Grant) -> String {
     let (source, reason) = match grant {
         Grant::Rule(Source::User | Source::Project | Source::Local) => ("user_permanent", "rule"),
-        Grant::Rule(Source::CliArg) => ("config", "rule"),
+        Grant::Rule(Source::CliArg | Source::Command) => ("config", "rule"),
         Grant::Rule(Source::Session) => ("user_temporary", "rule"),
         Grant::Mode | Grant::PlanFile | Grant::Workspace => ("config", "mode"),
         Grant::SavedScript => ("config", "other"),

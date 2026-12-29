@@ -1579,6 +1579,28 @@ fn test_root_refuses_a_drive_root() {
     common::vetted_root(drive);
 }
 
+/// /statusline is the shell's: text output says so and sends nothing
+/// (terminal/statusline-setup-120x40.json, print-text). A longer name is a prompt.
+#[test]
+fn print_refuses_the_statusline_command() {
+    let fixture = common::fixture("terminal/statusline-setup-120x40.json");
+    let recorded = &fixture["cases"]["print-text"];
+    let prompt = recorded["argv"].array()[1].str().to_owned();
+    for prompt in [prompt, "/statusline".to_owned()] {
+        let run = Run::with(&["-p".to_owned(), prompt], "", Some("claude-opus-5-5"));
+        assert_eq!(run.stdout(), recorded["stdout"].str());
+        assert_eq!(run.stderr(), "");
+        assert_eq!(run.output.status.code(), Some(0));
+        run.assert_no_request();
+    }
+    let run = Run::with(
+        &["-p".to_owned(), "/statuslines".to_owned()],
+        "",
+        Some("claude-opus-5-5"),
+    );
+    assert_ne!(run.stdout(), recorded["stdout"].str());
+}
+
 /// fixtures/settings/add-dir-120x40-and-print.json, print-slash and print-slash-noarg: a prompt
 /// that is the /add-dir command, with or without a path, is refused on stdout with exit status 0
 /// and sends nothing.

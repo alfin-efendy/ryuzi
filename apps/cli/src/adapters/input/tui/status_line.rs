@@ -3,12 +3,13 @@ use super::shell::Shell;
 use super::{printable, theme::Colours, wrap};
 use crate::adapters::output::{hooks, journal, settings};
 use crate::application::retry::Interrupt;
-use crate::domain::permission::Mode;
+use crate::domain::permission::{Mode, Source};
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 use serde_json::json;
+use std::path::{Path, PathBuf};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use unicode_segmentation::UnicodeSegmentation;
 
 #[derive(PartialEq)]
@@ -37,6 +38,55 @@ pub(super) struct StatusLine {
     output: String,
 }
 
+/// How long the settings files rest before the shell reads them again, so that a file another
+/// program is still writing is not read.
+const SETTLED: Duration = Duration::from_millis(500);
+
+/// The settings files a status line comes from, as the shell last saw them: a line set while the
+/// shell is open shows at once (fixtures/terminal/statusline-setup-120x40.json, default).
+pub(super) struct Files {
+    paths: Vec<PathBuf>,
+    seen: Vec<Option<(SystemTime, u64)>>,
+    due: Option<Instant>,
+}
+
+impl Files {
+    pub fn of(workspace: &Path) -> Self {
+        let sources = [Source::User, Source::Project, Source::Local];
+        let paths = sources.map(|source| settings::source_file(workspace, source));
+        let mut files = Self {
+            paths: paths.into_iter().flatten().collect(),
+            seen: Vec::new(),
+            due: None,
+        };
+        files.seen = files.stamps();
+        files
+    }
+
+    fn stamps(&self) -> Vec<Option<(SystemTime, u64)>> {
+        let stamp = |path: &PathBuf| {
+            let stat = std::fs::metadata(path).ok()?;
+            Some((stat.modified().ok()?, stat.len()))
+        };
+        self.paths.iter().map(stamp).collect()
+    }
+
+    /// Whether a file has changed since the last look and has rested since.
+    pub fn changed(&mut self, now: Instant) -> bool {
+        let stamps = self.stamps();
+        if stamps != self.seen {
+            self.seen = stamps;
+            self.due = now.checked_add(SETTLED);
+        }
+        self.due.take_if(|due| now >= *due).is_some()
+    }
+
+    /// When to look again although nothing happens.
+    pub fn deadline(&self) -> Option<Instant> {
+        self.due
+    }
+}
+
 impl Drop for StatusLine {
     fn drop(&mut self) {
         if let Some(run) = self.running.take() {
@@ -56,6 +106,14 @@ impl StatusLine {
             refresh,
             running: None,
             output: String::new(),
+        }
+    }
+
+    /// The line `config` gives in place of `line`, which goes on when it is the same.
+    pub fn renewed(line: Option<Self>, config: Option<settings::StatusLine>) -> Option<Self> {
+        match (line, config) {
+            (Some(line), Some(config)) if line.config == config => Some(line),
+            (_, config) => config.map(Self::new),
         }
     }
 
@@ -239,6 +297,50 @@ pub fn classic(line: &Line<'_>) -> String {
         }
     }
     row
+}
+
+#[test]
+fn a_changed_settings_file_is_read_once_it_has_rested() {
+    let folder = std::env::temp_dir().join(format!("status-files-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("settings.json");
+    let mut files = Files {
+        paths: vec![file.clone()],
+        seen: vec![None],
+        due: None,
+    };
+    let start = Instant::now();
+    assert!(!files.changed(start) && files.deadline().is_none());
+    std::fs::write(&file, "{}").unwrap();
+    assert!(!files.changed(start));
+    assert_eq!(files.deadline(), Some(start + SETTLED));
+    // Written again before it rested: it waits anew.
+    let again = start + SETTLED / 2;
+    std::fs::write(&file, r#"{"theme": "auto"}"#).unwrap();
+    assert!(!files.changed(again) && !files.changed(start + SETTLED));
+    assert!(files.changed(again + SETTLED));
+    assert!(!files.changed(again + SETTLED * 2) && files.deadline().is_none());
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn only_a_changed_line_starts_anew() {
+    let config = |command: &str| settings::StatusLine {
+        command: command.into(),
+        padding: 0,
+        refresh: None,
+        hide_vim: false,
+    };
+    let mut line = StatusLine::new(config("one"));
+    line.output = "ONE".into();
+    let same = StatusLine::renewed(Some(line), Some(config("one"))).unwrap();
+    assert_eq!(same.output, "ONE");
+    let other = StatusLine::renewed(Some(same), Some(config("two"))).unwrap();
+    assert_eq!(
+        (other.output.as_str(), other.config.command.as_str()),
+        ("", "two")
+    );
+    assert!(StatusLine::renewed(Some(other), None).is_none());
 }
 
 #[test]

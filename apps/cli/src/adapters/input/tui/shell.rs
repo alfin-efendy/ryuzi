@@ -28,7 +28,7 @@ use super::result_clicks::{Hover, Target};
 use super::selection::{self, Cell, Selection};
 use super::skills::{Invocation, Refusal as CommandRefusal, Skills, Update};
 use super::spelling::Spelling;
-use super::status_line::StatusLine;
+use super::status_line::{self, StatusLine};
 use super::subagent_line::SubagentLine;
 use super::terminal::{self, Console, Event};
 use super::theme;
@@ -55,6 +55,7 @@ use crate::domain::looping;
 use crate::domain::permission::{self, Mode, Source};
 use crate::domain::renderer::{self, Renderer};
 use crate::domain::session::Entrypoint;
+use crate::domain::statusline;
 use crate::domain::worktree::{self, leaving::Leaving};
 
 /// How long 'Pending wakeup cancelled' stands: it still showed 7.2 s after the key and was gone
@@ -152,6 +153,8 @@ pub(super) struct Shell<'a> {
     /// The terminal title and progress state, written once the composer runs.
     pub(super) status: Option<terminal::Status>,
     pub(super) status_line: Option<StatusLine>,
+    /// Where the status line comes from, while the shell runs.
+    pub(super) status_files: Option<status_line::Files>,
     /// The screen-reader mode's state, when it is on.
     pub(super) reader: Option<Reader>,
     /// Where the decorated renderer shows the caret.
@@ -1798,7 +1801,9 @@ impl Shell<'_> {
                 // The bundled prompt commands, which have no file.
                 Effect::SubmitCommand(invocation) if invocation.command.file.is_none() => {
                     match invocation.command.name.as_str() {
-                        batch::NAME | looping::NAME => self.run_bundled(invocation, now),
+                        batch::NAME | looping::NAME | statusline::NAME => {
+                            self.run_bundled(invocation, now)
+                        }
                         _ => self.debug(invocation, now),
                     }
                 }
@@ -2141,7 +2146,7 @@ impl Shell<'_> {
     /// The bundled /loop, whose instruction its arguments and the user's loop.md choose
     /// (fixtures/background/loop-120x40.json, loop-lifetime-print.json), and /batch, whose
     /// prompt depends on whether the folder the Session works in is in a git repository
-    /// (batch-command-120x40.json).
+    /// (batch-command-120x40.json), and /statusline (terminal/statusline-setup-120x40.json).
     fn run_bundled(&mut self, invocation: Invocation, now: Instant) {
         let body = match invocation.command.name.as_str() {
             batch::NAME => {
@@ -2149,6 +2154,7 @@ impl Shell<'_> {
                 let folder = folder.as_deref().unwrap_or(&self.workspace);
                 batch::expansion(&invocation.args, files::repository_root(folder).is_some())
             }
+            statusline::NAME => statusline::prompt(&invocation.args),
             _ => {
                 let persistent = self.conversation.persistent_loops();
                 let tasks = || self.conversation.loop_tasks();
@@ -2879,6 +2885,7 @@ impl Shell<'_> {
             self.departure_due(),
             self.status.as_ref().and_then(terminal::Status::deadline),
             self.status_line.as_ref().and_then(StatusLine::deadline),
+            (self.status_files.as_ref()).and_then(status_line::Files::deadline),
             self.reader.as_ref().and_then(|reader| reader.deadline),
             self.subagent_line.as_ref().and_then(SubagentLine::deadline),
             self.spelling.deadline(Instant::now()),
@@ -2998,6 +3005,7 @@ impl Shell<'_> {
         // Shell::run starts only after the Workspace trust dialog has been accepted.
         self.composer.keybindings =
             profile::data_dir().map(|dir| Profile::open(dir.join("keybindings.json")));
+        self.status_files = Some(status_line::Files::of(&self.workspace));
         self.status_line = terminal_settings.status_line.map(StatusLine::new);
         let kept = (self.skills.as_ref())
             .and_then(|s| super::workflow_warning::take_names(s.catalog.kept_from_workflows()));
@@ -3991,6 +3999,10 @@ impl Shell<'_> {
         } else if self.first_composer {
             self.first_composer = false;
             self.composer.post_effort(self.conversation.effort_notice());
+        }
+        if (self.status_files.as_mut()).is_some_and(|files| files.changed(Instant::now())) {
+            let config = settings::terminal_settings(&self.workspace).status_line;
+            self.status_line = StatusLine::renewed(self.status_line.take(), config);
         }
         if let Some(mut line) = self.status_line.take() {
             line.update(self, (width, height));

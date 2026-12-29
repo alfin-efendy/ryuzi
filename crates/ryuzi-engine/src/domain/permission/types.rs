@@ -91,6 +91,9 @@ pub enum Source {
     Local,
     /// A grant the user gave at a prompt for the rest of the Session.
     Session,
+    /// What the command that started the Turn may do unasked, until the next Turn starts
+    /// (fixtures/terminal/statusline-setup-120x40.json).
+    Command,
 }
 
 /// The list a rule belongs to.

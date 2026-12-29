@@ -114,6 +114,7 @@ mod skill_panel;
 mod skill_tool;
 mod slash_recordings;
 mod status;
+mod statusline_command;
 mod subagent_recordings;
 mod table_wraps;
 mod thinking_count;
@@ -534,6 +535,7 @@ fn shell(boot: &mut Boot, conversation: Conversation) -> Shell<'_> {
         boot,
         status: None,
         status_line: None,
+        status_files: None,
         reader: None,
         caret: super::reader::Caret::Drawn,
         subagent_line: None,
