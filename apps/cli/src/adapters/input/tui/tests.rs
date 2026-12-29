@@ -101,6 +101,7 @@ mod pointer;
 mod powerup;
 mod project_mcp;
 mod question_recordings;
+mod question_while_typing;
 mod reader_agents;
 mod replayed_results;
 mod replies;
@@ -621,6 +622,13 @@ impl Shell<'_> {
         for c in text.chars() {
             effects.extend(self.key(Key::Char(c)));
         }
+        // Enter comes after a pause: right after the last character, a question of the Turn would
+        // wait (tests/question_while_typing.rs).
+        self.conversation.typing = Default::default();
+        let draft: Vec<char> = text.chars().collect();
+        self.conversation
+            .typing
+            .follow(&draft, Instant::now() - Duration::from_secs(2));
         effects.extend(self.key(Key::Enter));
         effects
     }
@@ -9082,12 +9090,14 @@ fn publish_plan(shell: &mut Shell, height: usize) -> Vec<String> {
 }
 
 fn publish_plan_at(shell: &mut Shell, height: usize, frame: u64) -> Vec<String> {
-    shell.conversation.show_waiting_prompt();
+    shell.conversation.reopen_prompt();
     assert!(shell.conversation.undrawn_prompt());
     let mut rows = Vec::new();
     shell
         .publish_prompt(|shell| {
             rows = shell.screen_at(WIDTH, height);
+            // The person has had the time to read the plan.
+            (shell.conversation).drawn_at(frame, Instant::now() - Duration::from_secs(1));
             Ok(Some(frame))
         })
         .unwrap();
@@ -9159,7 +9169,7 @@ fn a_waiting_agents_prompt_needs_a_frame_of_the_new_renderer() {
     shell.conversation.drawn();
     shell.conversation.defer_prompt();
     shell.conversation.renderer_changed();
-    shell.conversation.show_waiting_prompt();
+    shell.conversation.reopen_prompt();
     assert!(shell.conversation.undrawn_prompt());
 }
 
@@ -9830,7 +9840,7 @@ fn screen_reader_keeps_early_digits_out_of_the_answer() {
     shell.take_until(|s| s.conversation.undrawn_prompt());
     shell.key(Key::Char('1'));
     assert_eq!(shell.composer.draft().text(), "1");
-    shell.conversation.show_waiting_prompt();
+    shell.conversation.reopen_prompt();
     shell.conversation.drawn();
     shell.key(Key::Enter);
     assert!(shell.conversation.asking());
@@ -9855,7 +9865,7 @@ fn screen_reader_answer_in_one_go_with_an_early_key_allows_nothing() {
     let early = Input::Key(Key::Char('x'));
     shell.read_input(Some(0), early, start, WIDTH, HEIGHT);
     assert_eq!(shell.composer.draft().text(), "x");
-    shell.conversation.show_waiting_prompt();
+    shell.conversation.reopen_prompt();
     for (after, asking) in [(600, true), (2200, false)] {
         for key in [Key::Char('1'), Key::Enter] {
             let at = start + Duration::from_millis(after);
@@ -9884,7 +9894,7 @@ fn screen_reader_permission_words_keep_a_typed_digit() {
         ));
         shell.enter("Ping it.");
         shell.take_until(|s| s.conversation.undrawn_prompt());
-        shell.conversation.show_waiting_prompt();
+        shell.conversation.reopen_prompt();
         shell.conversation.drawn();
         for &key in keys {
             shell.key(key);
@@ -9915,7 +9925,7 @@ fn screen_reader_permission_words_take_backspace_and_enter() {
     ));
     shell.enter("Ping it.");
     shell.take_until(|s| s.conversation.undrawn_prompt());
-    shell.conversation.show_waiting_prompt();
+    shell.conversation.reopen_prompt();
     shell.conversation.drawn();
     shell.key(Key::Up);
     shell.key(Key::Tab);
@@ -10041,6 +10051,9 @@ fn keys_before_the_prompt_is_drawn_do_not_answer_it() {
     assert!(record.rules().is_empty(), "nothing is saved");
     assert!(shell.conversation.busy());
     assert_eq!(shell.composer.draft().text(), "231");
+    // It waits for the draft, and shows once that is left alone.
+    assert_eq!(shell.screen()[35], "  Waiting for permission…");
+    shell.conversation.reopen_prompt();
     let screen = shell.screen();
     assert_eq!(
         screen[35..=37],

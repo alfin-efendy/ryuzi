@@ -1,6 +1,16 @@
 use super::*;
 use crate::application::assembly::servers_started;
 
+/// Opens the question `asked` of the running Turn, or has it wait while another panel is open or
+/// while questions are `held` back.
+fn place(asked: Panel, panel: &mut Option<Panel>, running: &mut Running, held: bool) {
+    if panel.is_some() || held {
+        running.waiting = Some(asked);
+    } else {
+        *panel = Some(asked);
+    }
+}
+
 impl Conversation {
     /// Takes the events the running Turn's thread sent: a text block's end adds the reply, unless
     /// it holds only whitespace, and the Turn's end adds the completion row. A reply with no
@@ -43,9 +53,9 @@ impl Conversation {
             self.poll_sign_in(transcript);
         }
         self.poll_operation(transcript);
-        self.show_waiting_prompt();
+        self.show_waiting_prompt(now);
         self.refresh_background(now);
-        let brought = self.receive_peers(transcript);
+        let brought = self.receive_peers(now, transcript);
         let mut took = self.poll_user_shell(now, transcript) || brought;
         took |= self.poll_catalogs();
         took |= self.follow_account_moves(transcript);
@@ -111,6 +121,7 @@ impl Conversation {
         if self.running.is_none() {
             self.record_title();
         }
+        let held = self.typing.holds(now);
         let Some(running) = &mut self.running else {
             // Another Session's messages wait for the person's own queued input.
             let sent = queue.is_empty() && self.send_resumes(now, transcript)
@@ -225,10 +236,12 @@ impl Conversation {
                     // What the dialog leaves comes after the calls before it
                     // (reopened-call-kinds-120x100.json, loaded).
                     running.calls.collapse_call(transcript);
-                    match self.panel.is_some() {
-                        true => running.waiting = Some(Panel::Collect(Box::new(dialog))),
-                        false => self.panel = Some(Panel::Collect(Box::new(dialog))),
-                    }
+                    place(
+                        Panel::Collect(Box::new(dialog)),
+                        &mut self.panel,
+                        running,
+                        held,
+                    );
                 }
                 Event::Plan(approval, reply) => {
                     if approval.mode_revision != tools::judged(&self.judgement).mode_revision {
@@ -238,10 +251,7 @@ impl Conversation {
                     running.calls.collapse_call(transcript);
                     let mut dialog = PlanDialog::new(approval, self.places.as_ref(), reply);
                     dialog.bypass = tools::judged(&self.judgement).policy.bypass_available;
-                    match self.panel.is_some() {
-                        true => running.waiting = Some(Panel::Plan(dialog)),
-                        false => self.panel = Some(Panel::Plan(dialog)),
-                    }
+                    place(Panel::Plan(dialog), &mut self.panel, running, held);
                 }
                 Event::Ask(call, question, reply) => {
                     if question.mode_revision != tools::judged(&self.judgement).mode_revision {
@@ -294,10 +304,7 @@ impl Conversation {
                     });
                     // A panel the user opened during the Turn, such as /login's, keeps what was
                     // typed into it and the keys meant for it; the prompt waits for it to close.
-                    match self.panel.is_some() {
-                        true => running.waiting = Some(Panel::Permission(prompt)),
-                        false => self.panel = Some(Panel::Permission(prompt)),
-                    }
+                    place(Panel::Permission(prompt), &mut self.panel, running, held);
                 }
                 // A Session being left sends no further request here.
                 Event::TakePrompts(reply)

@@ -2,7 +2,7 @@
 id: f08-actions-and-tools/17
 type: story
 title: "Pending prompts, sub-agent calls and the waiting notice match the reference"
-status: ready-for-agent
+status: done
 blocked_by: []
 covers: [R38, R41, R42]
 areas: [permission/pending]
@@ -34,8 +34,8 @@ Produces:
 
 ## Acceptance criteria
 
-- [ ] AC1 Given the `draft` outcome of `tests/fixtures/authorization/keys-before-question-120x40.json`, when the key is sent before the question is drawn, then rows 8 and 35 at `KEY_SENT` equal the recording (`● Write(race.txt)` and `  Waiting for permission…`), the question is drawn after it as the recording's `RACE_DECISION` and `AFTER_DRAW` show, and the rows of the recording's `question` screen replace the frame. Verify: a test at the shell seam compares the fixture, including the step `KEY_SENT` of that outcome.
-- [ ] AC2 The ledger rows of R38 and R41 in `ledger.md` keep the state `delivered`, and the row of R42 has the state `partial` with a gap that names the two parts of R42 that other rows own: `CLAUDE_CODE_USER_DIALOG_TIMEOUT_MS` (R43) and the reminder that the user has not heard from the Model (f05-turns-and-streaming 22). Verify: `make docs-check` prints no failure for the family folder's ledger.
+- [x] AC1 Given the `draft` outcome of `tests/fixtures/authorization/keys-before-question-120x40.json`, when the key is sent before the question is drawn, then rows 8 and 35 at `KEY_SENT` equal the recording (`● Write(race.txt)` and `  Waiting for permission…`), the question is drawn after it as the recording's `RACE_DECISION` and `AFTER_DRAW` show, and the rows of the recording's `question` screen replace the frame. Verify: a test at the shell seam compares the fixture, including the step `KEY_SENT` of that outcome.
+- [x] AC2 The ledger rows of R38 and R41 in `ledger.md` keep the state `delivered`, and the row of R42 has the state `partial` with a gap that names the two parts of R42 that other rows own: `CLAUDE_CODE_USER_DIALOG_TIMEOUT_MS` (R43) and the reminder that the user has not heard from the Model (f05-turns-and-streaming 22). Verify: `make docs-check` prints no failure for the family folder's ledger.
 
 ## Test seam
 

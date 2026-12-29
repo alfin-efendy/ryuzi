@@ -69,6 +69,7 @@ mod terminal_setup;
 mod theme;
 mod tmux;
 mod tool_hooks;
+mod typing;
 mod view;
 mod wheel;
 mod workflow_warning;

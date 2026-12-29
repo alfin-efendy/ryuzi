@@ -310,6 +310,7 @@ pub(super) struct Shown {
     startup: Option<String>,
     spinner: Option<String>,
     tip: Option<String>,
+    waiting: bool,
     pub(super) panel: Option<Vec<String>>,
     panel_cursor: Option<(usize, usize)>,
     panel_inverse: Option<(usize, usize, usize)>,
@@ -403,7 +404,10 @@ impl Shell<'_> {
         let testing = self.conversation.scroll_test().is_some();
         let detailed = self.conversation.detailed();
         let viewed = self.conversation.viewed_agent().map(str::to_owned);
+        // The person typed a key when it was read, however late the shell comes to it.
+        let read = self.composer.key_read.unwrap_or(now) + self.conversation.read_late;
         let effects = self.dispatch(before_prompt, input, now, width, height);
+        self.follow_draft(read);
         self.follow_agent_view(viewed.as_deref());
         if dialog != self.dismissal() {
             self.cancellation = Cancellation::default();
@@ -429,6 +433,12 @@ impl Shell<'_> {
             self.anchor = None;
         }
         effects
+    }
+
+    /// Notes at `now` whether the draft changed, by a key or by what came back into it.
+    fn follow_draft(&mut self, now: Instant) {
+        let draft = self.composer.draft().chars();
+        self.conversation.typing.follow(draft, now);
     }
 
     /// Lays the viewed sub-agent's conversation out again if it changed, and, when another view
@@ -761,6 +771,9 @@ impl Shell<'_> {
             }
             Input::Key(Key::BackTab) => {
                 self.conversation.cycle_mode();
+                self.conversation
+                    .typing
+                    .hold(read + self.conversation.read_late);
                 return Vec::new();
             }
             Input::Paste(text) if self.conversation.modal() => {
@@ -2841,7 +2854,9 @@ impl Shell<'_> {
         // Keys read in one batch, such as text typed in one write, are drawn once, after the
         // last: the menu a '/' would open is not drawn for a whole command line, and a
         // permission prompt the Turn opens during the batch takes none of its keys.
-        self.conversation.show_waiting_prompt();
+        let now = Instant::now();
+        self.follow_draft(now);
+        self.conversation.show_waiting_prompt(now);
         self.conversation.question_bindings(&mut self.composer);
         if self.conversation.modal() {
             if !self.conversation.powerup_open() {
@@ -2887,11 +2902,13 @@ impl Shell<'_> {
         // After the frame: the title follows the Session's name and the running Turn.
         if let Some(status) = &mut self.status {
             let name = self.conversation.session_title.as_deref();
+            let now = Instant::now();
             status.update(
                 name.unwrap_or(view::PRODUCT),
                 self.conversation.busy(),
                 self.conversation.asking(),
-                Instant::now(),
+                self.conversation.asks_in_view(now),
+                now,
             )?;
         }
         let deadline = [
@@ -3665,6 +3682,10 @@ impl Shell<'_> {
                 }
             }
         }
+        let waiting = panel.is_none() && self.conversation.question_waits(now);
+        if waiting {
+            (spinner, tip) = (None, None);
+        }
         let colours = self.conversation.colours();
         let (misspelled, misspelled_style) = match colours.error() {
             Some(error) => {
@@ -3742,6 +3763,7 @@ impl Shell<'_> {
             startup: self.conversation.startup().map(printable::line),
             spinner,
             tip,
+            waiting,
             scroll: if panel.is_some() && scroll_test.is_none() {
                 self.panel_scroll
             } else {
@@ -3806,6 +3828,7 @@ impl Shell<'_> {
                 .collect(),
             spinner: shown.spinner.clone(),
             tip: shown.tip.clone(),
+            waiting: shown.waiting,
             panel: shown.panel.clone(),
             plan,
             panel_cursor: shown.panel_cursor,

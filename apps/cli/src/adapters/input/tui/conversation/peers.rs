@@ -333,7 +333,7 @@ impl Conversation {
     /// Takes what the inbox brought: each message goes to the Model, waits or is dropped; held
     /// messages a change of setting or mode now decides are settled; and a review opens when
     /// one waits for it. Reports whether the screen changed.
-    pub(super) fn receive_peers(&mut self, transcript: &mut Vec<Entry>) -> bool {
+    pub(super) fn receive_peers(&mut self, now: Instant, transcript: &mut Vec<Entry>) -> bool {
         if self.peers.is_none() {
             return false;
         }
@@ -343,7 +343,7 @@ impl Conversation {
         changed |= self.admit_messages(class, transcript);
         changed |= self.admit_notices(class, transcript);
         changed |= self.admit_receipts(transcript);
-        changed |= self.open_review();
+        changed |= self.open_review(now);
         if let Some(desk) = &mut self.peers {
             desk.class = class;
             desk.inbox.set_class(class);
@@ -548,23 +548,32 @@ impl Conversation {
         changed
     }
 
-    /// Opens the review of the oldest held message that asks for one, once no panel is open.
-    fn open_review(&mut self) -> bool {
-        if self.panel.is_some() {
+    /// The oldest held message that asks for a review, and why.
+    fn next_review(&self) -> Option<(&Held, &'static str)> {
+        let held = self.peers.iter().flat_map(|desk| &desk.held);
+        let mut asking = held.filter(|held| !held.queued);
+        asking.find_map(|held| Some((held, review_reason(held.cause)?)))
+    }
+
+    /// Whether a held message asks for a review.
+    pub(super) fn review_waits(&self) -> bool {
+        self.next_review().is_some()
+    }
+
+    /// Opens the review of the oldest held message that asks for one, once no panel is open and
+    /// the draft is not being edited at `now`.
+    fn open_review(&mut self, now: Instant) -> bool {
+        if self.panel.is_some() || self.typing.holds(now) {
             return false;
         }
-        let Some(desk) = &self.peers else {
-            return false;
-        };
-        let mut asking = desk.held.iter().filter(|held| !held.queued);
-        let review = asking.find_map(|held| {
-            let reason = review_reason(held.cause)?;
+        let review = self.next_review().map(|(held, reason)| {
             let body = preview(&held.message.content).1;
-            Some(Review::new(held.id, shown_sender(held), reason, body))
+            Review::new(held.id, shown_sender(held), reason, body)
         });
         match review {
             Some(review) => {
                 self.panel = Some(Panel::PeerReview(Box::new(review)));
+                self.typing.release(now);
                 true
             }
             None => false,

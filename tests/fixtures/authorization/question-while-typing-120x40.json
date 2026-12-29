@@ -1,0 +1,1299 @@
+{
+  "case": "question-while-typing-120x40",
+  "family": "F08",
+  "status": "characterized",
+  "evidenceId": "e9811a80-8023-462f-876d-84e29477179a",
+  "platform": "Windows",
+  "host": "conpty-capture on the Windows pseudo console with WT_SESSION set",
+  "comparator": "Claude Code 2.1.337, sha256 prefix 22c67de30d21ccd5",
+  "size": {
+    "columns": 120,
+    "rows": 40
+  },
+  "argv": [
+    "--permission-mode",
+    "default"
+  ],
+  "stdinUtf8": null,
+  "conditions": [
+    "Fresh home, onboarded profile, trusted workspace {ws} and temporary directory per case. Minimal environment with NO_COLOR, a dummy key, a loopback mock Provider and proxies that lead nowhere. The user settings hold {\"theme\": \"auto\"} and what a case names in settings; args are added to argv, and permissionMode stands in its place.",
+    "Once the composer stands idle for 1.5 s, PROMPT_RACE is typed, and Enter follows 1.8 s after its last character (50 ms in sent-fast and release-empty-*). vim-x and vim-move then type abc and Escape at once.",
+    "The first reply comes 3 s after its request (at once in sent-now, sent-fast and release-empty-*, after 1.6 s in sent-1600). It writes {ws}\\race.txt with RACE_FILE and a line break, or is the call named in reply: Bash runs node race.js. A question that shows is refused with Escape 2 s later, but Enter answers it in enter, and in notify Escape comes 11 s later. In release-* and direct-* the last input is the key in question, and answer says what stands 0.5 s after it: approved, refused, or null while the question still asks."
+  ],
+  "provider": {
+    "tool": "tools/mock-provider"
+  },
+  "steps": [
+    {
+      "label": "waiting",
+      "note": "Once Waiting for shows, at the latest 20 ms after its frame."
+    },
+    {
+      "label": "pressed",
+      "note": "0.1 to 0.5 s after the last of the inputs."
+    },
+    {
+      "label": "question",
+      "note": "Once the question shows."
+    },
+    {
+      "label": "settled",
+      "note": "1.5 s and more after that, or 8 s after the inputs with no question."
+    },
+    {
+      "label": "afterEscape",
+      "note": "2 s after the Escape that refuses the question."
+    }
+  ],
+  "cases": [
+    {
+      "name": "sent-now",
+      "shows": "The prompt sent 1.8 s after its last character, the reply at once.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        }
+      ],
+      "waitingAtMs": null,
+      "questionAtMs": 306,
+      "screens": {
+        "question": {
+          "title": "✳ Claude Code",
+          "rows": {
+            "6": "❯ PROMPT_RACE",
+            "8": "● Write(race.txt)",
+            "27": " Create file",
+            "28": " race.txt",
+            "31": "  1 RACE_FILE",
+            "34": " Do you want to create race.txt?",
+            "35": " ❯ 1. Yes",
+            "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+            "37": "   3. No",
+            "39": " Esc to cancel · Tab to amend"
+          }
+        }
+      }
+    },
+    {
+      "name": "sent-fast",
+      "shows": "Enter 50 ms after the last character, the reply at once.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        }
+      ],
+      "waitingAtMs": 278,
+      "questionAtMs": 626,
+      "screens": {
+        "waiting": {
+          "title": "✳ Claude Code",
+          "rows": {
+            "6": "❯ PROMPT_RACE",
+            "8": "● Write(race.txt)",
+            "33": "                                                                                                    ◐ medium · /effort",
+            "35": "  Waiting for permission…",
+            "37": "❯ ",
+            "39": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+          }
+        }
+      }
+    },
+    {
+      "name": "sent-1600",
+      "shows": "The prompt sent 1.8 s after its last character, the reply 1.6 s later.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        }
+      ],
+      "waitingAtMs": null,
+      "questionAtMs": 1809
+    },
+    {
+      "name": "edit-200",
+      "shows": "Three characters just before the call.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2998,
+          "text": "abc"
+        }
+      ],
+      "waitingAtMs": 3210,
+      "questionAtMs": 4523,
+      "screens": {
+        "waiting": {
+          "title": "✳ Claude Code",
+          "rows": {
+            "6": "❯ PROMPT_RACE",
+            "8": "● Write(race.txt)",
+            "33": "                                                                                                    ◐ medium · /effort",
+            "35": "  Waiting for permission…",
+            "37": "❯ abc",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        "question": {
+          "title": "✳ Claude Code",
+          "rows": {
+            "6": "❯ PROMPT_RACE",
+            "8": "● Write(race.txt)",
+            "27": " Create file",
+            "28": " race.txt",
+            "31": "  1 RACE_FILE",
+            "34": " Do you want to create race.txt?",
+            "35": " ❯ 1. Yes",
+            "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+            "37": "   3. No",
+            "39": " Esc to cancel · Tab to amend"
+          }
+        },
+        "afterEscape": {
+          "title": "✳ Claude Code",
+          "rows": {
+            "6": "❯ PROMPT_RACE",
+            "8": "● Write(race.txt)",
+            "9": "  ⎿  Rejected write to race.txt",
+            "10": "      1 RACE_FILE",
+            "37": "❯ abc",
+            "39": "  ⏸ manual mode on"
+          }
+        }
+      }
+    },
+    {
+      "name": "edit-1000",
+      "shows": "Three characters 1 s before the call.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2194,
+          "text": "abc"
+        }
+      ],
+      "waitingAtMs": 3232,
+      "questionAtMs": 3715
+    },
+    {
+      "name": "edit-2000",
+      "shows": "Three characters 2 s before the call.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 1186,
+          "text": "abc"
+        }
+      ],
+      "waitingAtMs": null,
+      "questionAtMs": 3249
+    },
+    {
+      "name": "typing-3s",
+      "shows": "A character each 200 ms for 3 s, from 1 s before the call.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2193,
+          "text": "a"
+        },
+        {
+          "atMs": 2394,
+          "text": "b"
+        },
+        {
+          "atMs": 2608,
+          "text": "c"
+        },
+        {
+          "atMs": 2823,
+          "text": "d"
+        },
+        {
+          "atMs": 3023,
+          "text": "e"
+        },
+        {
+          "atMs": 3233,
+          "text": "f"
+        },
+        {
+          "atMs": 3437,
+          "text": "g"
+        },
+        {
+          "atMs": 3651,
+          "text": "h"
+        },
+        {
+          "atMs": 3866,
+          "text": "i"
+        },
+        {
+          "atMs": 4066,
+          "text": "j"
+        },
+        {
+          "atMs": 4280,
+          "text": "k"
+        },
+        {
+          "atMs": 4496,
+          "text": "l"
+        },
+        {
+          "atMs": 4699,
+          "text": "m"
+        },
+        {
+          "atMs": 4914,
+          "text": "n"
+        },
+        {
+          "atMs": 5130,
+          "text": "o"
+        }
+      ],
+      "waitingAtMs": 3222,
+      "questionAtMs": 6653
+    },
+    {
+      "name": "emptied",
+      "shows": "Two characters typed and both deleted.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2796,
+          "text": "ab"
+        },
+        {
+          "atMs": 2907,
+          "key": "Backspace"
+        },
+        {
+          "atMs": 2936,
+          "key": "Backspace"
+        }
+      ],
+      "waitingAtMs": 3217,
+      "questionAtMs": 3561
+    },
+    {
+      "name": "deleted",
+      "shows": "Two characters typed and one deleted.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2797,
+          "text": "ab"
+        },
+        {
+          "atMs": 2906,
+          "key": "Backspace"
+        }
+      ],
+      "waitingAtMs": 3229,
+      "questionAtMs": 4428
+    },
+    {
+      "name": "moved",
+      "shows": "Three characters typed 2 s before the cursor moves.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 998,
+          "text": "abc"
+        },
+        {
+          "atMs": 3020,
+          "key": "Left"
+        },
+        {
+          "atMs": 3047,
+          "key": "Left"
+        }
+      ],
+      "waitingAtMs": null,
+      "questionAtMs": 3263
+    },
+    {
+      "name": "pasted",
+      "shows": "A paste.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2887,
+          "paste": "PASTED words"
+        }
+      ],
+      "waitingAtMs": 3248,
+      "questionAtMs": 4414
+    },
+    {
+      "name": "history",
+      "shows": "Up recalls the prompt.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2887,
+          "key": "Up"
+        }
+      ],
+      "waitingAtMs": 3233,
+      "questionAtMs": 4413,
+      "screens": {
+        "waiting": {
+          "title": "◑ Claude Code",
+          "rows": {
+            "6": "❯ PROMPT_RACE",
+            "33": "                                                                                                    ◐ medium · /effort",
+            "35": "  Waiting for permission…",
+            "36": "─── History 1/1 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "37": "❯ PROMPT_RACE",
+            "39": "  ⏸ manual mode on"
+          }
+        }
+      }
+    },
+    {
+      "name": "newline",
+      "shows": "A line break in an empty draft.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2888,
+          "key": "Shift+Enter"
+        }
+      ],
+      "waitingAtMs": null,
+      "questionAtMs": 3274
+    },
+    {
+      "name": "shell-mode",
+      "shows": "The ! that turns shell mode on in an empty draft.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2894,
+          "text": "!"
+        }
+      ],
+      "waitingAtMs": null,
+      "questionAtMs": 3248
+    },
+    {
+      "name": "search",
+      "shows": "The history search, with four characters typed into it.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2591,
+          "key": "Ctrl+R"
+        },
+        {
+          "atMs": 2903,
+          "text": "RACE"
+        }
+      ],
+      "waitingAtMs": null,
+      "questionAtMs": 3175
+    },
+    {
+      "name": "menu",
+      "shows": "A command being typed, with its list open.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2933,
+          "text": "/co"
+        }
+      ],
+      "waitingAtMs": 4052,
+      "questionAtMs": 4646,
+      "screens": {
+        "waiting": {
+          "title": "◑ Claude Code",
+          "rows": {
+            "6": "❯ PROMPT_RACE",
+            "29": "  ❯ /copy                       Copy the last response to clipboard (/copy 2 for the one before)",
+            "30": "    /color                      Set the prompt bar color for this session",
+            "31": "    /config                     Open settings",
+            "32": "    /compact                    Free up context by summarizing the conversation so far",
+            "33": "    /context                    Show what fills the context",
+            "35": "  Waiting for permission…",
+            "37": "❯ /co",
+            "39": "  ⏸ manual mode on"
+          }
+        }
+      }
+    },
+    {
+      "name": "enter",
+      "shows": "Enter while the question waits queues the prompt.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2886,
+          "text": "abc"
+        },
+        {
+          "atMs": 3487,
+          "key": "Enter"
+        },
+        {
+          "atMs": 6058,
+          "key": "Enter"
+        }
+      ],
+      "waitingAtMs": 3250,
+      "questionAtMs": 4110,
+      "screens": {
+        "waiting": {
+          "title": "◑ Claude Code",
+          "rows": {
+            "6": "❯ PROMPT_RACE",
+            "33": "                                                                                                    ◐ medium · /effort",
+            "35": "  Waiting for permission…",
+            "37": "❯ abc",
+            "39": "  ⏸ manual mode on"
+          }
+        },
+        "pressed": {
+          "title": "✳ Claude Code",
+          "rows": {
+            "6": "❯ PROMPT_RACE",
+            "8": "● Write(race.txt)",
+            "10": "❯ abc",
+            "11": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+            "33": "                                                                                                    ◐ medium · /effort",
+            "35": "  Waiting for permission…",
+            "37": "❯ Press up to edit queued messages",
+            "39": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+          }
+        },
+        "question": {
+          "title": "✳ Claude Code",
+          "rows": {
+            "6": "❯ PROMPT_RACE",
+            "8": "● Write(race.txt)",
+            "10": "❯ abc",
+            "27": " Create file",
+            "28": " race.txt",
+            "31": "  1 RACE_FILE",
+            "34": " Do you want to create race.txt?",
+            "35": " ❯ 1. Yes",
+            "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+            "37": "   3. No",
+            "39": " Esc to cancel · Tab to amend"
+          }
+        }
+      }
+    },
+    {
+      "name": "digit",
+      "shows": "A digit while the question waits is text.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2889,
+          "text": "abc"
+        },
+        {
+          "atMs": 3566,
+          "text": "1"
+        }
+      ],
+      "waitingAtMs": 3324,
+      "questionAtMs": 5094,
+      "screens": {
+        "pressed": {
+          "title": "✳ Claude Code",
+          "rows": {
+            "6": "❯ PROMPT_RACE",
+            "8": "● Write(race.txt)",
+            "33": "                                                                                                    ◐ medium · /effort",
+            "35": "  Waiting for permission…",
+            "37": "❯ abc1",
+            "39": "  ⏸ manual mode on"
+          }
+        }
+      }
+    },
+    {
+      "name": "escape-draft",
+      "shows": "Escape while the question waits.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2893,
+          "text": "abc"
+        },
+        {
+          "atMs": 3476,
+          "key": "Escape"
+        }
+      ],
+      "waitingAtMs": 3232,
+      "questionAtMs": null,
+      "screens": {
+        "pressed": {
+          "title": "✳ Claude Code",
+          "rows": {
+            "6": "❯ PROMPT_RACE",
+            "8": "● Write(race.txt)",
+            "9": "  ⎿  Rejected write to race.txt",
+            "10": "      1 RACE_FILE",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "37": "❯ abc",
+            "39": "  ⏸ manual mode on"
+          }
+        }
+      }
+    },
+    {
+      "name": "ctrl-c-draft",
+      "shows": "Ctrl+C while the question waits.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2908,
+          "text": "abc"
+        },
+        {
+          "atMs": 3463,
+          "key": "Ctrl+C"
+        }
+      ],
+      "waitingAtMs": 3225,
+      "questionAtMs": null,
+      "screens": {
+        "pressed": {
+          "title": "✳ Claude Code",
+          "rows": {
+            "6": "❯ PROMPT_RACE",
+            "8": "● Write(race.txt)",
+            "9": "  ⎿  Rejected write to race.txt",
+            "10": "      1 RACE_FILE",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "37": "❯ abc",
+            "39": "  ⏸ manual mode on"
+          }
+        }
+      }
+    },
+    {
+      "name": "escape-ask",
+      "shows": "Escape while the Model's question waits.",
+      "reply": "AskUserQuestion",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2888,
+          "text": "abc"
+        },
+        {
+          "atMs": 3426,
+          "key": "Escape"
+        }
+      ],
+      "waitingAtMs": 3189,
+      "questionAtMs": null,
+      "screens": {
+        "pressed": {
+          "title": "✳ Claude Code",
+          "rows": {
+            "6": "❯ PROMPT_RACE",
+            "8": "● Declined to answer Claude's questions:",
+            "9": "  ⎿  · Which color? (Red / Blue)",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "37": "❯ abc",
+            "39": "  ⏸ manual mode on"
+          }
+        }
+      }
+    },
+    {
+      "name": "escape-plan",
+      "shows": "Escape while a plan waits.",
+      "reply": "ExitPlanMode",
+      "permissionMode": "plan",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2886,
+          "text": "abc"
+        },
+        {
+          "atMs": 3384,
+          "key": "Escape"
+        }
+      ],
+      "waitingAtMs": 3133,
+      "questionAtMs": null,
+      "screens": {
+        "pressed": {
+          "title": "✳ Claude Code",
+          "rows": {
+            "6": "❯ PROMPT_RACE",
+            "7": "  ⎿  Rejected Claude's plan:",
+            "8": "     ╭─────────────────────╮",
+            "9": "     │ Plan                │",
+            "10": "     │                     │",
+            "11": "     │ 1. Write race.txt.  │",
+            "12": "     ╰─────────────────────╯",
+            "35": "                                                                                                    ◐ medium · /effort",
+            "37": "❯ abc",
+            "39": "  ⏸ plan mode on (shift+tab to cycle)"
+          }
+        }
+      }
+    },
+    {
+      "name": "shift-tab",
+      "shows": "Shift+Tab while the question waits: the mode allows the write, and nothing is asked.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2902,
+          "text": "abc"
+        },
+        {
+          "atMs": 3824,
+          "key": "Shift+Tab"
+        }
+      ],
+      "waitingAtMs": 3582,
+      "questionAtMs": null,
+      "screens": {
+        "pressed": {
+          "title": "✳ Claude Code",
+          "rows": {
+            "6": "❯ PROMPT_RACE",
+            "8": "● Write(race.txt)",
+            "33": "                                                                                                    ◐ medium · /effort",
+            "35": "  Waiting for permission…",
+            "37": "❯ abc",
+            "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+          }
+        },
+        "settled": {
+          "title": "✳ Claude Code",
+          "rows": {
+            "6": "❯ PROMPT_RACE",
+            "8": "● Write(race.txt)",
+            "9": "  ⎿  Wrote 1 line to race.txt",
+            "10": "      1 RACE_FILE",
+            "12": "● RACE_DONE",
+            "14": "✻ Baked for 3s · done 8:48 AM",
+            "37": "❯ abc",
+            "39": "  ⏵⏵ accept edits on (shift+tab to cycle)"
+          }
+        }
+      }
+    },
+    {
+      "name": "cycle-node",
+      "shows": "Shift+Tab with an empty draft, before a command that every one of the modes asks about.",
+      "reply": "Bash",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2892,
+          "key": "Shift+Tab"
+        }
+      ],
+      "waitingAtMs": 3197,
+      "questionAtMs": 4407,
+      "screens": {
+        "waiting": {
+          "title": "✳ Claude Code",
+          "rows": {
+            "6": "❯ PROMPT_RACE",
+            "8": "  Running the script",
+            "9": "  ⎿  $ node race.js",
+            "33": "                                                                                                    ◐ medium · /effort",
+            "35": "  Waiting for permission…",
+            "37": "❯ ",
+            "39": "  ⏵⏵ accept edits on (shift+tab to cycle) · esc to interrupt · ← for agents"
+          }
+        }
+      }
+    },
+    {
+      "name": "notify",
+      "shows": "The notification that the question waits for its answer.",
+      "reply": "Write",
+      "settings": {
+        "preferredNotifChannel": "iterm2"
+      },
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2892,
+          "text": "abc"
+        }
+      ],
+      "waitingAtMs": 3231,
+      "questionAtMs": 4420,
+      "notifiedAtMs": 10416
+    },
+    {
+      "name": "two",
+      "shows": "Enter approves the first question; the second one comes after it.",
+      "reply": "two Write calls in two replies",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2902,
+          "text": "abc"
+        },
+        {
+          "atMs": 5006,
+          "key": "Enter"
+        }
+      ],
+      "waitingAtMs": 3413,
+      "questionAtMs": 4435
+    },
+    {
+      "name": "typed-at-question",
+      "shows": "Three more characters once the question shows go to it.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2887,
+          "text": "abc"
+        },
+        {
+          "atMs": 4948,
+          "text": "xyz"
+        }
+      ],
+      "waitingAtMs": 3225,
+      "questionAtMs": 4407,
+      "screens": {
+        "pressed": {
+          "title": "✳ Claude Code",
+          "rows": {
+            "6": "❯ PROMPT_RACE",
+            "8": "● Write(race.txt)",
+            "27": " Create file",
+            "28": " race.txt",
+            "31": "  1 RACE_FILE",
+            "34": " Do you want to create race.txt?",
+            "35": " ❯ 1. Yes",
+            "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+            "37": "   3. No",
+            "39": " Esc to cancel · Tab to amend"
+          }
+        }
+      }
+    },
+    {
+      "name": "ask",
+      "shows": "A question of the Model.",
+      "reply": "AskUserQuestion",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2895,
+          "text": "abc"
+        }
+      ],
+      "waitingAtMs": 3180,
+      "questionAtMs": 4416,
+      "screens": {
+        "waiting": {
+          "title": "◑ Claude Code",
+          "rows": {
+            "6": "❯ PROMPT_RACE",
+            "33": "                                                                                                    ◐ medium · /effort",
+            "35": "  Waiting for permission…",
+            "37": "❯ abc",
+            "39": "  ⏸ manual mode on"
+          }
+        }
+      }
+    },
+    {
+      "name": "plan",
+      "shows": "A plan to approve.",
+      "reply": "ExitPlanMode",
+      "permissionMode": "plan",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2915,
+          "text": "abc"
+        }
+      ],
+      "waitingAtMs": 3219,
+      "questionAtMs": 4438,
+      "screens": {
+        "waiting": {
+          "title": "◑ Claude Code",
+          "rows": {
+            "6": "❯ PROMPT_RACE",
+            "33": "                                                                                                    ◐ medium · /effort",
+            "35": "  Waiting for permission…",
+            "37": "❯ abc",
+            "39": "  ⏸ plan mode on (shift+tab to cycle)"
+          }
+        }
+      }
+    },
+    {
+      "name": "vim-x",
+      "shows": "x in NORMAL mode deletes a character.",
+      "reply": "Write",
+      "settings": {
+        "editorMode": "vim"
+      },
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 3,
+          "text": "abc"
+        },
+        {
+          "atMs": 130,
+          "key": "Escape"
+        },
+        {
+          "atMs": 2937,
+          "key": "x"
+        }
+      ],
+      "waitingAtMs": 3903,
+      "questionAtMs": 4489
+    },
+    {
+      "name": "vim-move",
+      "shows": "h in NORMAL mode moves the cursor.",
+      "reply": "Write",
+      "settings": {
+        "editorMode": "vim"
+      },
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 3,
+          "text": "abc"
+        },
+        {
+          "atMs": 108,
+          "key": "Escape"
+        },
+        {
+          "atMs": 2899,
+          "key": "h"
+        }
+      ],
+      "waitingAtMs": null,
+      "questionAtMs": 3283
+    },
+    {
+      "name": "focus",
+      "shows": "Focus view.",
+      "reply": "Write",
+      "settings": {
+        "viewMode": "focus"
+      },
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2891,
+          "text": "abc"
+        }
+      ],
+      "waitingAtMs": 3957,
+      "questionAtMs": 4427,
+      "screens": {
+        "waiting": {
+          "title": "✳ Claude Code",
+          "rows": {
+            "6": "❯ PROMPT_RACE",
+            "33": "                                                                                                    ◐ medium · /effort",
+            "35": "  Waiting for permission…",
+            "37": "❯ abc",
+            "39": "  ⏸ manual mode on"
+          }
+        }
+      }
+    },
+    {
+      "name": "classic",
+      "shows": "The classic renderer.",
+      "reply": "Write",
+      "settings": {
+        "tui": "default"
+      },
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2910,
+          "text": "abc"
+        }
+      ],
+      "waitingAtMs": 3527,
+      "questionAtMs": 4521,
+      "screens": {
+        "waiting": {
+          "title": "◑ Claude Code",
+          "rows": {
+            "5": "❯ PROMPT_RACE",
+            "8": "  Waiting for permission…",
+            "10": "❯ abc",
+            "12": "  ⏸ manual mode on                                                                                  ◐ medium · /effort"
+          }
+        }
+      }
+    },
+    {
+      "name": "reader",
+      "shows": "The screen-reader mode.",
+      "reply": "Write",
+      "args": [
+        "--ax-screen-reader"
+      ],
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2904,
+          "text": "abc"
+        }
+      ],
+      "waitingAtMs": 3533,
+      "questionAtMs": 4548,
+      "screens": {
+        "waiting": {
+          "title": "✳ Claude Code",
+          "rows": {
+            "4": "you: PROMPT_RACE",
+            "5": "Waiting for permission…",
+            "6": "manual mode on",
+            "7": "$  abc"
+          }
+        }
+      }
+    },
+    {
+      "name": "release-0",
+      "shows": "Enter once the question shows that waited for the draft.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2893,
+          "text": "abc"
+        },
+        {
+          "atMs": 4451,
+          "key": "Enter"
+        }
+      ],
+      "waitingAtMs": 3227,
+      "questionAtMs": 4418,
+      "answer": null
+    },
+    {
+      "name": "release-300",
+      "shows": "Enter 0.3 s after such a question shows.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2900,
+          "text": "abc"
+        },
+        {
+          "atMs": 4760,
+          "key": "Enter"
+        }
+      ],
+      "waitingAtMs": 3222,
+      "questionAtMs": 4422,
+      "answer": null
+    },
+    {
+      "name": "release-900",
+      "shows": "Enter 0.9 s after such a question shows.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2887,
+          "text": "abc"
+        },
+        {
+          "atMs": 5354,
+          "key": "Enter"
+        }
+      ],
+      "waitingAtMs": 3227,
+      "questionAtMs": 4411,
+      "answer": "approved"
+    },
+    {
+      "name": "release-digit-0",
+      "shows": "1 once the question shows that waited for the draft.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2893,
+          "text": "abc"
+        },
+        {
+          "atMs": 4454,
+          "key": "1"
+        }
+      ],
+      "waitingAtMs": 3216,
+      "questionAtMs": 4421,
+      "answer": null
+    },
+    {
+      "name": "release-escape-300",
+      "shows": "Escape 0.3 s after such a question shows.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 2900,
+          "text": "abc"
+        },
+        {
+          "atMs": 4759,
+          "key": "Escape"
+        }
+      ],
+      "waitingAtMs": 3205,
+      "questionAtMs": 4422,
+      "answer": "refused"
+    },
+    {
+      "name": "release-empty-0",
+      "shows": "Enter once the question shows that waited after a prompt sent as in sent-fast.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 654,
+          "key": "Enter"
+        }
+      ],
+      "waitingAtMs": 239,
+      "questionAtMs": 623,
+      "answer": null
+    },
+    {
+      "name": "release-empty-300",
+      "shows": "Enter 0.3 s after such a question shows.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 986,
+          "key": "Enter"
+        }
+      ],
+      "waitingAtMs": 233,
+      "questionAtMs": 637,
+      "answer": "approved"
+    },
+    {
+      "name": "direct-0",
+      "shows": "Enter once a question shows that did not wait: the draft was edited 2 s before.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 1188,
+          "text": "abc"
+        },
+        {
+          "atMs": 3270,
+          "key": "Enter"
+        }
+      ],
+      "waitingAtMs": null,
+      "questionAtMs": 3242,
+      "answer": null
+    },
+    {
+      "name": "direct-300",
+      "shows": "Enter 0.3 s after such a question shows.",
+      "reply": "Write",
+      "inputs": [
+        {
+          "atMs": 0,
+          "key": "Enter"
+        },
+        {
+          "atMs": 1190,
+          "text": "abc"
+        },
+        {
+          "atMs": 3568,
+          "key": "Enter"
+        }
+      ],
+      "waitingAtMs": null,
+      "questionAtMs": 3238,
+      "answer": "approved"
+    }
+  ],
+  "expected": {
+    "hold": "A question that comes within 1.5 s of an edit that leaves text in the draft shows 1.5 s after that edit, and each edit counts anew (edit-*, typing-3s, deleted, pasted, history, vim-x). An edit that leaves none, a sent prompt too, counts for 0.6 s, and only within the 1.5 s of the edit before it (emptied, sent-fast, enter against sent-now, sent-1600). A line break or ! in an empty draft holds nothing back (newline, shell-mode), nor does a key that moves the cursor (moved, vim-move) or the history search (search). Shift+Tab counts as an edit that leaves text (cycle-node).",
+    "keys": "While a question waits the composer takes every key: a digit is text, Enter queues the prompt, Shift+Tab changes the mode. Escape and Ctrl+C keep the draft and do what Escape does at the open question: they refuse the call, the Model's question or the plan, and end the Turn. After Escape and the prompt NEXT the Provider gets the refusal, [Request interrupted by user for tool use] with a line break and abcNEXT. An answered question's follower is not held back (two).",
+    "answer": "A question that has just shown takes no Enter and no digit: 0.34 s after its first frame when it waited for a draft with text (release-0, release-300, release-digit-0), but 0.57 s (two) and 0.93 s (release-900) after it; at once, but not 0.31 s and more after it, when the draft is empty or the question did not wait (release-empty-*, direct-*). Such a key is dropped: the draft stays as it was, and the question stands. Escape refuses 0.34 s after the first frame (release-escape-300).",
+    "row": "The row stands on the row above the composer's upper rule, under a blank row, in the place of the spinner and its tip; the notice and an open list move up by two rows. It reads the same for a permission, the Model's question and a plan. The title shows the mark of an idle Session. The notification of a question comes 6 s after the question shows, not after the row (notify). In the classic renderer a blank row stands above it, and in the screen-reader mode the line takes the place of the spinner's."
+  },
+  "normalizations": [
+    "Rows count from zero. Each screen lists the rows with text from row 6 on (5 in classic, 4 in reader), without the rules and a diff's dashes. Keep U+00A0. No machine path stands in these rows.",
+    "atMs, waitingAtMs, questionAtMs and notifiedAtMs count from the Enter that sends PROMPT_RACE, on the capture's clock: inputs when they were written, frames when the first output that holds the text was read. null: it did not show."
+  ],
+  "coverage": "One run per case. A second wording, Waiting for your answer…, was reached by none of them, the Model's question included. An external editor, a sub-agent's question and a message from another Session were not recorded."
+}

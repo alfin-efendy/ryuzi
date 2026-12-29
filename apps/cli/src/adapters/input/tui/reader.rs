@@ -262,6 +262,9 @@ pub(super) fn lines(
         if let Some(spinner) = &frame.spinner {
             lines.extend(spinner_line(spinner));
         }
+        if frame.waiting {
+            lines.push(super::typing::WAITING.trim_start().to_owned());
+        }
         lines.extend(frame.tip.as_deref().and_then(flat));
         let footers = frame.footer.iter().flat_map(|text| text.lines());
         lines.extend(footers.filter_map(|row| under_footer(row).or_else(|| footer(row))));
