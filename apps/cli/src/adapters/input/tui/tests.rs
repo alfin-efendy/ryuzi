@@ -15885,7 +15885,7 @@ fn classic_prints_a_joined_error_once() {
         path: "a.txt".into(),
         added: 1,
         removed: 0,
-        hunks: Default::default(),
+        edited: Default::default(),
     }];
     let mut drawing: Drawing = Drawing {
         screen: Screen::Classic(0),
@@ -16256,7 +16256,7 @@ fn every_kind_of_entry_loses_its_control_characters() {
             full: None,
             added: 1,
             removed: 0,
-            hunks: Default::default(),
+            edited: Default::default(),
         },
         view::Entry::Tool {
             summary: p(),

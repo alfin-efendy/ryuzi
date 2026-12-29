@@ -328,7 +328,7 @@ fn hover_lifts_the_dimming_of_a_truncated_write_result() {
         ),
         added: 25,
         removed: 0,
-        hunks: Default::default(),
+        edited: Default::default(),
     };
     report(&mut shell, "\x1b[<35;11;10M", Instant::now());
     let buf = painted(&shell);
@@ -412,7 +412,7 @@ fn pointer_open_write_colours_the_numbered_lines_and_padding() {
         ),
         added: 25,
         removed: 0,
-        hunks: Default::default(),
+        edited: Default::default(),
     };
     let now = Instant::now();
     report(&mut shell, "\x1b[<0;5;9M\x1b[<0;5;9m", now);

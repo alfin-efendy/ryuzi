@@ -7,8 +7,10 @@
 //! many of those rows as fit. Neither asks git: the changes are read on a thread of their own and
 //! told to the panel when they are there.
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::conversation::{gutter, DIFF_INDENT};
@@ -18,9 +20,10 @@ use super::markdown::Mark;
 use super::theme::{edit_marks, Colours, Span};
 use super::view::cut_path;
 use super::{printable, wrap};
-use crate::domain::patch::{counts, Hunk, Kind};
+use crate::application::hooks::escape;
+use crate::domain::patch::{Hunk, Kind};
 use crate::domain::working_diff::{
-    cut, placed, unified, Body, ChangedFile, Changes, Placed, WorkingDiff,
+    cut, unified, Body, ChangedFile, Changes, Edited, Placed, WorkingDiff,
 };
 
 /// How many files the list shows at a time, and how many rows above the chosen one stay in it.
@@ -37,6 +40,9 @@ const LEFT_FREE: usize = 13;
 const MOST_ATTACHED: usize = 32_000;
 /// How often the shell looks whether the changes were read.
 const LOOK: Duration = Duration::from_millis(30);
+/// How long the changes stand before they are read again, which a Turn at work asks for with each
+/// of its calls.
+const PAUSE: Duration = Duration::from_secs(1);
 
 const LOADING: &str = "Loading diff…";
 const EMPTY: &str = "No changes yet";
@@ -60,28 +66,30 @@ pub struct Turn {
 }
 
 impl Turn {
-    /// The Turn with the prompt `prompt`, whose changes are `changed`: the path of each and its
-    /// hunks. The changes of one file stand together. None when there are none.
+    /// The Turn with the prompt `prompt`, whose changes are `changed`: the path of each and what
+    /// it changed. The changes of one file stand together. None when there are none.
     pub fn new<'a>(
         number: usize,
         prompt: &str,
-        changed: impl Iterator<Item = (&'a str, &'a [Hunk])>,
+        changed: impl Iterator<Item = (&'a str, &'a Edited)>,
     ) -> Option<Turn> {
-        let mut files: Vec<(&str, Vec<Placed>)> = Vec::new();
-        for (path, hunks) in changed {
-            let hunks = placed(hunks.to_vec());
+        let mut files: Vec<(&str, Edited)> = Vec::new();
+        for (path, edited) in changed {
             match files.iter_mut().find(|(known, _)| *known == path) {
-                Some((_, held)) => held.extend(hunks),
-                None => files.push((path, hunks)),
+                Some((_, held)) => {
+                    held.added += edited.added;
+                    held.removed += edited.removed;
+                    held.hunks.extend(edited.hunks.iter().cloned());
+                    held.cut |= edited.cut;
+                }
+                None => files.push((path, edited.clone())),
             }
         }
         let files: Vec<ChangedFile> = files
             .into_iter()
-            .map(|(path, hunks)| {
-                let (added, removed) = (hunks.iter())
-                    .map(|placed| counts(std::slice::from_ref(&placed.hunk)))
-                    .fold((0, 0), |sum, one| (sum.0 + one.0, sum.1 + one.1));
-                let (hunks, cut) = cut(hunks);
+            .map(|(path, edited)| {
+                let (hunks, more) = cut(edited.hunks);
+                let cut = more || edited.cut;
                 let body = match hunks.is_empty() {
                     true => Body::Empty,
                     false => Body::Lines { hunks, cut },
@@ -89,8 +97,8 @@ impl Turn {
                 ChangedFile {
                     path: path.to_owned(),
                     before: None,
-                    added,
-                    removed,
+                    added: edited.added,
+                    removed: edited.removed,
                     body,
                 }
             })
@@ -129,10 +137,11 @@ impl Attached {
         } else {
             ""
         };
-        let text = format!(
-            "<system-reminder>\nThe person attached the uncommitted diff of {path} to this \
-             prompt{part}:\n{diff}</system-reminder>\n"
-        );
+        // Neither the file's name nor its lines can end the reminder.
+        let told = escape(&format!(
+            "The person attached the uncommitted diff of {path} to this prompt{part}:\n{diff}"
+        ));
+        let text = format!("<system-reminder>\n{told}</system-reminder>\n");
         Some(Self {
             path: path.to_owned(),
             text,
@@ -216,21 +225,39 @@ pub struct Boxed {
 }
 
 /// How a diff's lines are coloured.
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Look {
     pub colours: Colours,
     pub plain: bool,
 }
 
+/// What the rows of the open file's lines were laid out for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Drawn {
+    told: usize,
+    source: Source,
+    chosen: usize,
+    width: usize,
+    look: Option<Look>,
+}
+
 #[derive(Debug)]
 pub struct Panel {
     read: Option<WorkingDiff>,
+    /// When that was.
+    read_at: Option<Instant>,
     /// How many of its files a Read rule hides.
     hidden: usize,
-    /// The reader at work, and whether something changed since it started.
+    /// The reader at work, and whether something changed since it started. It ends early once the
+    /// panel, and `open_yet` with it, is gone.
     reading: Option<Receiver<WorkingDiff>>,
     stale: bool,
+    open_yet: Arc<()>,
     turns: Vec<Turn>,
+    /// How often other files were told, and the rows of the open file's lines as they were last
+    /// laid out: that takes the highlighter some time, and a key and a frame both ask for them.
+    told: usize,
+    drawn: RefCell<Option<(Drawn, Vec<Row>)>>,
     source: Source,
     /// Whether one file's lines are shown in the place of the list.
     detail: bool,
@@ -249,13 +276,17 @@ pub struct Panel {
 
 impl Panel {
     /// The panel, which starts to read the changes with `read`, called on a thread of its own.
-    pub fn new(read: impl FnOnce() -> WorkingDiff + Send + 'static) -> Self {
+    pub fn new(read: impl FnOnce(Stopped<'_>) -> WorkingDiff + Send + 'static) -> Self {
         let mut panel = Self {
             read: None,
+            read_at: None,
             hidden: 0,
             reading: None,
             stale: false,
+            open_yet: Arc::new(()),
             turns: Vec::new(),
+            told: 0,
+            drawn: RefCell::default(),
             source: Source::Current,
             detail: false,
             chosen: 0,
@@ -269,11 +300,13 @@ impl Panel {
         panel
     }
 
-    fn start(&mut self, read: impl FnOnce() -> WorkingDiff + Send + 'static) {
+    fn start(&mut self, read: impl FnOnce(Stopped<'_>) -> WorkingDiff + Send + 'static) {
         let (sender, receiver) = channel();
         self.stale = false;
         self.reading = Some(receiver);
-        std::thread::spawn(move || sender.send(read()));
+        let open_yet = Arc::downgrade(&self.open_yet);
+        let closed = move || open_yet.strong_count() == 0;
+        std::thread::spawn(move || sender.send(read(&closed)));
     }
 
     /// Files may have changed: they are read again.
@@ -286,7 +319,7 @@ impl Panel {
     pub fn poll(
         &mut self,
         denied: impl Fn(&Path) -> bool,
-        read: impl FnOnce() -> WorkingDiff + Send + 'static,
+        read: impl FnOnce(Stopped<'_>) -> WorkingDiff + Send + 'static,
     ) {
         if let Some(reading) = &self.reading {
             let mut diff = match reading.try_recv() {
@@ -295,12 +328,16 @@ impl Panel {
                 Err(TryRecvError::Disconnected) => WorkingDiff::Unavailable,
             };
             self.reading = None;
+            self.read_at = Some(Instant::now());
             self.hidden = 0;
             if let WorkingDiff::Read(changes) = &mut diff {
                 let listed = changes.listed.len();
-                changes
-                    .listed
-                    .retain(|file| !denied(&changes.root.join(&file.path)));
+                let root = &changes.root;
+                // The lines of a renamed file are its old name's too.
+                changes.listed.retain(|file| {
+                    let mut names = [Some(&file.path), file.before.as_ref()].into_iter();
+                    !names.any(|name| name.is_some_and(|name| denied(&root.join(name))))
+                });
                 self.hidden = listed - changes.listed.len();
             }
             let first = self.read.is_none();
@@ -308,14 +345,27 @@ impl Panel {
             self.read = Some(diff);
             self.keep(path, first);
         }
-        if self.stale {
+        if self.stale && self.rested() <= Instant::now() {
             self.start(read);
         }
     }
 
+    /// When the changes may be read again.
+    fn rested(&self) -> Instant {
+        self.read_at.map_or_else(Instant::now, |at| at + PAUSE)
+    }
+
     /// When the shell must look again.
     pub fn deadline(&self, now: Instant) -> Option<Instant> {
-        self.reading.is_some().then(|| now + LOOK)
+        match self.reading {
+            Some(_) => Some(now + LOOK),
+            None => self.stale.then(|| self.rested()),
+        }
+    }
+
+    /// Whether the panel has the keys.
+    pub fn has_the_keys(&self) -> bool {
+        self.focused
     }
 
     /// The Turns that changed files, the oldest first.
@@ -344,6 +394,7 @@ impl Panel {
     /// Keeps the file at `path` chosen after the files changed; `first`, when there were none yet,
     /// puts the focus on the first.
     fn keep(&mut self, path: Option<String>, first: bool) {
+        self.told += 1;
         let count = self.files().len();
         let found = path.and_then(|path| self.files().iter().position(|file| file.path == path));
         if self.detail && found.is_none() {
@@ -421,7 +472,7 @@ impl Panel {
         let scrolls = self.detail && most > 0 && self.open.is_none();
         match key {
             Key::Esc => return self.back(),
-            Key::Enter => return self.enter(),
+            Key::Enter => return self.enter(size),
             Key::Tab => self.walk(1, true),
             Key::BackTab => self.walk(-1, true),
             Key::Up if scrolls => self.scroll = self.scroll.min(most).saturating_sub(1),
@@ -453,7 +504,7 @@ impl Panel {
         Pressed::Taken
     }
 
-    fn enter(&mut self) -> Pressed {
+    fn enter(&mut self, size: (usize, usize)) -> Pressed {
         match (self.focus, self.open) {
             (Some(Focus::Close), _) => return self.back(),
             (Some(Focus::Source), Some(option)) => {
@@ -465,6 +516,8 @@ impl Panel {
             }
             (Some(Focus::Source), None) => self.unfold(),
             (Some(Focus::File(at)), _) => {
+                let rows = self.laid(size.0.saturating_sub(4), None, None);
+                let row = rows.iter().position(|row| row.inverse.is_some());
                 self.focus = self
                     .ring()
                     .iter()
@@ -474,7 +527,12 @@ impl Panel {
                         self.detail = true;
                         self.ring().get(place).copied()
                     });
-                self.scroll = 0;
+                // The reference scrolls to where the pressed row was, which then no longer is
+                // there: the last of many files opens a row further down when it has few rows
+                // (`diff-odd`, a23 and a28; `last-file`).
+                let (content, height) = self.measured(size);
+                let below = row.map_or(0, |row| (row + 1).saturating_sub(height));
+                self.scroll = below.min(content.saturating_sub(height));
             }
             (Some(Focus::Ask), _) => {
                 if let Some(ChangedFile {
@@ -787,7 +845,25 @@ impl Panel {
         rows.push(Row::new("─".repeat(width)));
         let said = match &file.body {
             Body::Lines { hunks, cut } => {
-                self.lines(file, hunks, *cut, width, look, rows);
+                let drawn = Drawn {
+                    told: self.told,
+                    source: self.source,
+                    chosen: self.chosen,
+                    width,
+                    look,
+                };
+                // Without a look only their number counts.
+                let serves = |of: &Drawn| {
+                    let look = look.or(of.look);
+                    Drawn { look, ..drawn } == *of
+                };
+                let mut held = self.drawn.borrow_mut();
+                let lines = match held.take_if(|(of, _)| serves(of)) {
+                    Some(held) => held,
+                    None => (drawn, self.lines(file, hunks, *cut, width, look)),
+                };
+                rows.extend(lines.1.iter().cloned());
+                *held = Some(lines);
                 return;
             }
             Body::Untracked => {
@@ -817,8 +893,7 @@ impl Panel {
         cut: bool,
         width: usize,
         look: Option<Look>,
-        rows: &mut Vec<Row>,
-    ) {
+    ) -> Vec<Row> {
         let texts = cut_hunks(&hunks.iter().map(|p| p.hunk.clone()).collect::<Vec<_>>());
         let mut drawn: Vec<String> = Vec::new();
         // The rows that start a hunk, which nothing parts from the one before.
@@ -876,6 +951,7 @@ impl Panel {
                 .map(|at| marks[at].clone())
                 .collect::<Vec<_>>()
         });
+        let mut rows = Vec::new();
         for (at, row) in drawn.into_iter().enumerate() {
             let marks = marks.iter().filter_map(|marks| marks.get(at)).flatten();
             let style = |(from, to, mark): &(usize, usize, Mark)| match mark {
@@ -895,6 +971,7 @@ impl Panel {
         if cut {
             rows.push(Row::new(CUT));
         }
+        rows
     }
 
     /// The panel in its frame on a screen of `size`, of at most `most` rows with the frame.
@@ -957,9 +1034,12 @@ impl Panel {
     }
 }
 
+/// Whether the panel that waits for the changes is gone.
+type Stopped<'a> = &'a (dyn Fn() -> bool + Sync);
+
 /// Where the changes of the repository around `folder` are read.
-pub fn reader(folder: PathBuf) -> impl FnOnce() -> WorkingDiff + Send + 'static {
-    move || crate::adapters::output::git::working_diff(&folder)
+pub fn reader(folder: PathBuf) -> impl FnOnce(Stopped<'_>) -> WorkingDiff + Send + 'static {
+    move |stopped| crate::adapters::output::git::working_diff(&folder, stopped)
 }
 
 /// `+2 -1`, without what is zero.

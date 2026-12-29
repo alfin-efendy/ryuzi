@@ -962,7 +962,7 @@ fn the_red_text_among_control_characters_is_red() {
         full: None,
         added: 16,
         removed: 0,
-        hunks: Default::default(),
+        edited: Default::default(),
     };
     for (case, step, entry) in [
         (

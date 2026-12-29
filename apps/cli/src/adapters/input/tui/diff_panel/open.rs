@@ -1,5 +1,6 @@
 //! How the shell opens the panel of `/diff`, tells it what changed and asks it for its rows.
 
+use std::cell::OnceCell;
 use std::path::Path;
 use std::time::Instant;
 
@@ -43,7 +44,7 @@ impl Shell<'_> {
             let entries = self.transcript.get(point.transcript..end);
             let changed = entries.unwrap_or_default().iter();
             let changed = changed.filter_map(|entry| match entry {
-                Entry::FileChange { path, hunks, .. } => Some((path.as_str(), &hunks[..])),
+                Entry::FileChange { path, edited, .. } => Some((path.as_str(), &**edited)),
                 _ => None,
             });
             turns.extend(Turn::new(point.index + 1, &point.line, changed));
@@ -76,7 +77,9 @@ impl Shell<'_> {
         let folder = self.folder();
         let conversation = &self.conversation;
         if let Some(panel) = &mut self.diff {
-            panel.poll(|path: &Path| conversation.read_denied(path), reader(folder));
+            let denials = OnceCell::new();
+            let denied = |path: &Path| denials.get_or_init(|| conversation.read_denials())(path);
+            panel.poll(denied, reader(folder));
         }
     }
 
@@ -106,6 +109,11 @@ impl Shell<'_> {
         let Some(panel) = &mut self.diff else {
             return false;
         };
+        // Without the keys the panel is closed after a Turn is stopped and vim's insert mode left.
+        let sooner = self.conversation.busy() || composer.vim_editing();
+        if *key == Key::Esc && sooner && !panel.has_the_keys() {
+            return false;
+        }
         match panel.key(key, empty, (width, height)) {
             Pressed::Taken => {}
             Pressed::Passed => return false,

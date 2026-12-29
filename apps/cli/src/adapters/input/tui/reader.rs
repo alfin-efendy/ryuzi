@@ -1815,7 +1815,7 @@ mod tests {
             full,
             added: 0,
             removed: 0,
-            hunks: Default::default(),
+            edited: Default::default(),
         }
     }
 
@@ -1867,7 +1867,7 @@ mod tests {
             full: Some(all),
             added: 12,
             removed: 0,
-            hunks: Default::default(),
+            edited: Default::default(),
         };
         let short = entry(&long, false);
         assert_eq!(short.len(), 13, "{short:?}");

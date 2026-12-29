@@ -462,7 +462,7 @@ macro_rules! strings {
                 added: _,
                 removed: _,
                 // The panel of /diff passes them through the filter itself.
-                hunks: _,
+                edited: _,
             } => {
                 let source = match own_colours::change(rows) {
                     Some(own_colours::Kind::Diff) => Source::Diff,

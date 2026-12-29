@@ -1612,11 +1612,7 @@ impl<E: Effects> Actions<E> {
                 None => return judged.policy.decide_own_read(path, &judged.places, &[]),
             },
         };
-        let resolve = |dir: &PathBuf| self.effects.resolved(dir).unwrap_or_else(|| dir.clone());
-        let places = Places {
-            working: judged.places.working.iter().map(resolve).collect(),
-            home: judged.places.home.clone(),
-        };
+        let places = self.places_reached(judged);
         let own: Vec<_> = own
             .iter()
             .filter_map(|dir| self.own_place(dir, exists))
@@ -1625,6 +1621,31 @@ impl<E: Effects> Actions<E> {
             Decision::Ask(Ask::Read(_)) => Decision::Ask(Ask::Read(path.to_path_buf())),
             decision => decision,
         }
+    }
+
+    /// The working directories where they lead.
+    fn places_reached(&self, judged: &Judgement) -> Places {
+        let resolve = |dir: &PathBuf| self.effects.resolved(dir).unwrap_or_else(|| dir.clone());
+        Places {
+            working: judged.places.working.iter().map(resolve).collect(),
+            home: judged.places.home.clone(),
+        }
+    }
+
+    /// Whether a Read deny rule refuses `path`, or the place it leads to through a link or a
+    /// junction, also when there is no file any more. One that cannot be followed is refused.
+    pub(super) fn read_denied_where_it_leads(&self, path: &Path) -> bool {
+        let judged = self.judged();
+        let denied = |path: &Path, places: &Places| {
+            let decided = judged.policy.decide(permission::Call::Read(path), places);
+            matches!(decided, Decision::Deny(_))
+        };
+        let reached = || {
+            let places = self.places_reached(&judged);
+            self.reached(path)
+                .is_none_or(|(reached, _)| denied(&reached, &places))
+        };
+        denied(path, &judged.places) || reached()
     }
 
     /// Where an existing `path` leads, itself when through no link.

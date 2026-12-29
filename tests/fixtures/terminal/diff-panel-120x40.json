@@ -8,7 +8,8 @@
   "caseFile": "stock/tip-t-f08-04/driver/f08_04.py",
   "command": "pwsh -NoProfile -File <orchestrator>/tmp/stock-run.ps1 -Dir <orchestrator>/stock/tip-t-f08-04 -File driver/f08_04.py -Case <case>",
   "smokePin": "22c67de30d21ccd5",
-  "date": "2026-12-29"
+  "date": "2026-12-29",
+  "reviewFile": "stock/tip-t-f08-04/driver/review_ask.py: last-file (its panel-bottom), escape-turn (panel-esc-turn), escape-vim (panel-vim) and the ask- cases, 2026-12-30"
  },
  "host": "conpty-capture 120x40; the screens are its emulator's rows",
  "conditions": [
@@ -21,7 +22,7 @@
   "src/lib.rs": "fn main() {\n    let x = 1;\n    println!(\"{x}\");\n}\n"
  },
  "summary": "/diff in the classic screen: a panel between the transcript and the composer with the uncommitted changes, or those of a Turn, as a list of files and the diff of one. The panel leaves no row in the transcript. Tab walks the close button, the source, the files and the ask button; the arrows walk them too, scroll a diff longer than the panel, and choose a source while its list is open; Escape goes back, then closes. The ask button attaches the file's diff to the next prompt.",
- "coverage": "Recorded once each, one step per key. A step has the panel's rows (null without a panel, \"as before\" when the key changed nothing), the cells drawn inverse as [row, from, to], and, where it matters, the rows below it. askContext is what the prompt after an ask carried beside its text; its words are not Ryuzi's to send.",
+ "coverage": "Recorded once each, one step per key. A step has the panel's rows (null without a panel, \"as before\" when the key changed nothing), the cells drawn inverse as [row, from, to], and, where it matters, the rows below it. askContext is what the prompt after an ask carried beside its text; its words are not Ryuzi's to send. The ask- cases have the rows below the panel, or from the composer's upper rule on, and in `sent` the blocks of each prompt as the Model got it, without the context every first prompt has.",
  "askContext": [
   "<system-reminder>\nprompt.submit hook additional context: The user attached the diff of a.txt from the diff pane to this prompt:\n@@ -1 +1 @@\n line 1\n line 2\n-line 3\n+line three\n line 4\n line 5\n line 6\n \n</system-reminder>\n",
   "What about this?"
@@ -3794,6 +3795,957 @@
     }
    ],
    "turns": "The first Turn (\"Change the third line.\") makes line 3 of a.txt `line three`; the second (\"Write the notes and change the number, please.\") writes notes.md (`# Notes`, a blank line, `first`) and makes `let x = 1;` of src/lib.rs `let x = 2;`."
+  },
+  {
+   "name": "last-file",
+   "argv": [
+    "--permission-mode",
+    "default"
+   ],
+   "env": {},
+   "userSettings": {
+    "theme": "auto",
+    "tui": "default"
+   },
+   "workspace": "b.txt, c.txt, d.txt, w.txt, x.txt and y.txt, one line `a` each, are in a second commit; then b, c and d hold `b`, w and x sixty lines (line 1 to line 60), y `u`, and z.txt and `z z.txt`, with `u`, are untracked.",
+   "steps": [
+    {
+     "step": "open",
+     "rows": [
+      "╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮",
+      "│ Uncommitted changes (git diff HEAD)                                                                                  │",
+      "│                                                                                                                      │",
+      "│ 8 files changed +124 -6                                                                                              │",
+      "│                                                                                                                      │",
+      "│                                                                                                                      │",
+      "│ ❯ b.txt                                                                                                        +1 -1 │",
+      "│   c.txt                                                                                                        +1 -1 │",
+      "│   d.txt                                                                                                        +1 -1 │",
+      "│   w.txt                                                                                                       +60 -1 │",
+      "│   x.txt                                                                                                       +60 -1 │",
+      "│  ↓ 3 more files                                                                                                      │",
+      "│                                                                                                                      │",
+      "│ ↑/↓ to select · Enter to view · Esc to close                                                                         │",
+      "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+     ],
+     "inverse": [
+      [6, 2, 9]
+     ]
+    },
+    {
+     "step": "d1-Down",
+     "key": "Down",
+     "rows": [
+      "╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮",
+      "│ Uncommitted changes (git diff HEAD)                                                                                  │",
+      "│                                                                                                                      │",
+      "│ 8 files changed +124 -6                                                                                              │",
+      "│                                                                                                                      │",
+      "│                                                                                                                      │",
+      "│   b.txt                                                                                                        +1 -1 │",
+      "│ ❯ c.txt                                                                                                        +1 -1 │",
+      "│   d.txt                                                                                                        +1 -1 │",
+      "│   w.txt                                                                                                       +60 -1 │",
+      "│   x.txt                                                                                                       +60 -1 │",
+      "│  ↓ 3 more files                                                                                                      │",
+      "│                                                                                                                      │",
+      "│ ↑/↓ to select · Enter to view · Esc to close                                                                         │",
+      "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+     ],
+     "inverse": [
+      [7, 2, 9]
+     ]
+    },
+    {
+     "step": "e1-Enter",
+     "key": "Enter",
+     "rows": [
+      "╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮",
+      "│ Uncommitted changes (git diff HEAD)                                                                                  │",
+      "│                                                                                                                      │",
+      "│ 8 files changed +124 -6                                                                                              │",
+      "│                                                                                                                      │",
+      "│ c.txt                                                                                                        [ ask ] │",
+      "│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │",
+      "│  1 -a                                                                                                                │",
+      "│  1 +b                                                                                                                │",
+      "│  2                                                                                                                   │",
+      "│                                                                                                                      │",
+      "│ ↑/↓ to scroll · Esc to back                                                                                          │",
+      "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+     ],
+     "inverse": []
+    },
+    {
+     "step": "b1-Escape",
+     "key": "Escape",
+     "rows": [
+      "╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮",
+      "│ Uncommitted changes (git diff HEAD)                                                                                  │",
+      "│                                                                                                                      │",
+      "│ 8 files changed +124 -6                                                                                              │",
+      "│                                                                                                                      │",
+      "│                                                                                                                      │",
+      "│   b.txt                                                                                                        +1 -1 │",
+      "│ ❯ c.txt                                                                                                        +1 -1 │",
+      "│   d.txt                                                                                                        +1 -1 │",
+      "│   w.txt                                                                                                       +60 -1 │",
+      "│   x.txt                                                                                                       +60 -1 │",
+      "│  ↓ 3 more files                                                                                                      │",
+      "│                                                                                                                      │",
+      "│ ↑/↓ to select · Enter to view · Esc to close                                                                         │",
+      "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+     ],
+     "inverse": [
+      [7, 2, 9]
+     ]
+    },
+    {
+     "step": "d2-Down",
+     "key": "Down",
+     "rows": [
+      "╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮",
+      "│ Uncommitted changes (git diff HEAD)                                                                                  │",
+      "│                                                                                                                      │",
+      "│ 8 files changed +124 -6                                                                                              │",
+      "│                                                                                                                      │",
+      "│                                                                                                                      │",
+      "│   b.txt                                                                                                        +1 -1 │",
+      "│   c.txt                                                                                                        +1 -1 │",
+      "│ ❯ d.txt                                                                                                        +1 -1 │",
+      "│   w.txt                                                                                                       +60 -1 │",
+      "│   x.txt                                                                                                       +60 -1 │",
+      "│  ↓ 3 more files                                                                                                      │",
+      "│                                                                                                                      │",
+      "│ ↑/↓ to select · Enter to view · Esc to close                                                                         │",
+      "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+     ],
+     "inverse": [
+      [8, 2, 9]
+     ]
+    },
+    {
+     "step": "e2-Enter",
+     "key": "Enter",
+     "rows": [
+      "╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮",
+      "│ Uncommitted changes (git diff HEAD)                                                                                  │",
+      "│                                                                                                                      │",
+      "│ 8 files changed +124 -6                                                                                              │",
+      "│                                                                                                                      │",
+      "│ d.txt                                                                                                        [ ask ] │",
+      "│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │",
+      "│  1 -a                                                                                                                │",
+      "│  1 +b                                                                                                                │",
+      "│  2                                                                                                                   │",
+      "│                                                                                                                      │",
+      "│ ↑/↓ to scroll · Esc to back                                                                                          │",
+      "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+     ],
+     "inverse": []
+    },
+    {
+     "step": "b2-Escape",
+     "key": "Escape",
+     "rows": [
+      "╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮",
+      "│ Uncommitted changes (git diff HEAD)                                                                                  │",
+      "│                                                                                                                      │",
+      "│ 8 files changed +124 -6                                                                                              │",
+      "│                                                                                                                      │",
+      "│                                                                                                                      │",
+      "│   b.txt                                                                                                        +1 -1 │",
+      "│   c.txt                                                                                                        +1 -1 │",
+      "│ ❯ d.txt                                                                                                        +1 -1 │",
+      "│   w.txt                                                                                                       +60 -1 │",
+      "│   x.txt                                                                                                       +60 -1 │",
+      "│  ↓ 3 more files                                                                                                      │",
+      "│                                                                                                                      │",
+      "│ ↑/↓ to select · Enter to view · Esc to close                                                                         │",
+      "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+     ],
+     "inverse": [
+      [8, 2, 9]
+     ]
+    },
+    {
+     "step": "d3-Down",
+     "key": "Down",
+     "rows": [
+      "╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮",
+      "│ Uncommitted changes (git diff HEAD)                                                                                  │",
+      "│                                                                                                                      │",
+      "│ 8 files changed +124 -6                                                                                              │",
+      "│                                                                                                                      │",
+      "│  ↑ 1 more file                                                                                                       │",
+      "│   c.txt                                                                                                        +1 -1 │",
+      "│   d.txt                                                                                                        +1 -1 │",
+      "│ ❯ w.txt                                                                                                       +60 -1 │",
+      "│   x.txt                                                                                                       +60 -1 │",
+      "│   y.txt                                                                                                        +1 -1 │",
+      "│  ↓ 2 more files                                                                                                      │",
+      "│                                                                                                                      │",
+      "│ ↑/↓ to select · Enter to view · Esc to close                                                                         │",
+      "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+     ],
+     "inverse": [
+      [8, 2, 9]
+     ]
+    },
+    {
+     "step": "e3-Enter",
+     "key": "Enter",
+     "rows": [
+      "╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮",
+      "│ Uncommitted changes (git diff HEAD)                                                                                  │",
+      "│                                                                                                                      │",
+      "│ 8 files changed +124 -6                                                                                              │",
+      "│                                                                                                                      │",
+      "│ w.txt                                                                                                        [ ask ] │",
+      "│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │",
+      "│   1 -a                                                                                                               │",
+      "│   1 +line 1                                                                                                          │",
+      "│   2 +line 2                                                                                                          │",
+      "│   3 +line 3                                                                                                          │",
+      "│   4 +line 4                                                                                                          │",
+      "│   5 +line 5                                                                                                          │",
+      "│   6 +line 6                                                                                                          │",
+      "│   7 +line 7                                                                                                          │",
+      "│   8 +line 8                                                                                                          │",
+      "│   9 +line 9                                                                                                          │",
+      "│  10 +line 10                                                                                                         │",
+      "│  11 +line 11                                                                                                         │",
+      "│  12 +line 12                                                                                                         │",
+      "│  13 +line 13                                                                                                         │",
+      "│  14 +line 14                                                                                                         │",
+      "│  15 +line 15                                                                                                         │",
+      "│  16 +line 16                                                                                                         │",
+      "│  17 +line 17                                                                                                         │",
+      "│  18 +line 18                                                                                                         │",
+      "│  19 +line 19                                                                                                         │",
+      "│  20 +line 20                                                                                                         │",
+      "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+     ],
+     "inverse": []
+    },
+    {
+     "step": "b3-Escape",
+     "key": "Escape",
+     "rows": [
+      "╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮",
+      "│ Uncommitted changes (git diff HEAD)                                                                                  │",
+      "│                                                                                                                      │",
+      "│ 8 files changed +124 -6                                                                                              │",
+      "│                                                                                                                      │",
+      "│  ↑ 1 more file                                                                                                       │",
+      "│   c.txt                                                                                                        +1 -1 │",
+      "│   d.txt                                                                                                        +1 -1 │",
+      "│ ❯ w.txt                                                                                                       +60 -1 │",
+      "│   x.txt                                                                                                       +60 -1 │",
+      "│   y.txt                                                                                                        +1 -1 │",
+      "│  ↓ 2 more files                                                                                                      │",
+      "│                                                                                                                      │",
+      "│ ↑/↓ to select · Enter to view · Esc to close                                                                         │",
+      "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+     ],
+     "inverse": [
+      [8, 2, 9]
+     ]
+    },
+    {
+     "step": "d4-Down",
+     "key": "Down",
+     "rows": [
+      "╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮",
+      "│ Uncommitted changes (git diff HEAD)                                                                                  │",
+      "│                                                                                                                      │",
+      "│ 8 files changed +124 -6                                                                                              │",
+      "│                                                                                                                      │",
+      "│  ↑ 2 more files                                                                                                      │",
+      "│   d.txt                                                                                                        +1 -1 │",
+      "│   w.txt                                                                                                       +60 -1 │",
+      "│ ❯ x.txt                                                                                                       +60 -1 │",
+      "│   y.txt                                                                                                        +1 -1 │",
+      "│   z z.txt                                                                                                  untracked │",
+      "│  ↓ 1 more file                                                                                                       │",
+      "│                                                                                                                      │",
+      "│ ↑/↓ to select · Enter to view · Esc to close                                                                         │",
+      "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+     ],
+     "inverse": [
+      [8, 2, 9]
+     ]
+    },
+    {
+     "step": "e4-Enter",
+     "key": "Enter",
+     "rows": [
+      "╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮",
+      "│ Uncommitted changes (git diff HEAD)                                                                                  │",
+      "│                                                                                                                      │",
+      "│ 8 files changed +124 -6                                                                                              │",
+      "│                                                                                                                      │",
+      "│ x.txt                                                                                                        [ ask ] │",
+      "│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │",
+      "│   1 -a                                                                                                               │",
+      "│   1 +line 1                                                                                                          │",
+      "│   2 +line 2                                                                                                          │",
+      "│   3 +line 3                                                                                                          │",
+      "│   4 +line 4                                                                                                          │",
+      "│   5 +line 5                                                                                                          │",
+      "│   6 +line 6                                                                                                          │",
+      "│   7 +line 7                                                                                                          │",
+      "│   8 +line 8                                                                                                          │",
+      "│   9 +line 9                                                                                                          │",
+      "│  10 +line 10                                                                                                         │",
+      "│  11 +line 11                                                                                                         │",
+      "│  12 +line 12                                                                                                         │",
+      "│  13 +line 13                                                                                                         │",
+      "│  14 +line 14                                                                                                         │",
+      "│  15 +line 15                                                                                                         │",
+      "│  16 +line 16                                                                                                         │",
+      "│  17 +line 17                                                                                                         │",
+      "│  18 +line 18                                                                                                         │",
+      "│  19 +line 19                                                                                                         │",
+      "│  20 +line 20                                                                                                         │",
+      "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+     ],
+     "inverse": []
+    },
+    {
+     "step": "b4-Escape",
+     "key": "Escape",
+     "rows": [
+      "╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮",
+      "│ Uncommitted changes (git diff HEAD)                                                                                  │",
+      "│                                                                                                                      │",
+      "│ 8 files changed +124 -6                                                                                              │",
+      "│                                                                                                                      │",
+      "│  ↑ 2 more files                                                                                                      │",
+      "│   d.txt                                                                                                        +1 -1 │",
+      "│   w.txt                                                                                                       +60 -1 │",
+      "│ ❯ x.txt                                                                                                       +60 -1 │",
+      "│   y.txt                                                                                                        +1 -1 │",
+      "│   z z.txt                                                                                                  untracked │",
+      "│  ↓ 1 more file                                                                                                       │",
+      "│                                                                                                                      │",
+      "│ ↑/↓ to select · Enter to view · Esc to close                                                                         │",
+      "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+     ],
+     "inverse": [
+      [8, 2, 9]
+     ]
+    },
+    {
+     "step": "d5-Down",
+     "key": "Down",
+     "rows": [
+      "╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮",
+      "│ Uncommitted changes (git diff HEAD)                                                                                  │",
+      "│                                                                                                                      │",
+      "│ 8 files changed +124 -6                                                                                              │",
+      "│                                                                                                                      │",
+      "│  ↑ 3 more files                                                                                                      │",
+      "│   w.txt                                                                                                       +60 -1 │",
+      "│   x.txt                                                                                                       +60 -1 │",
+      "│ ❯ y.txt                                                                                                        +1 -1 │",
+      "│   z z.txt                                                                                                  untracked │",
+      "│   z.txt                                                                                                    untracked │",
+      "│                                                                                                                      │",
+      "│                                                                                                                      │",
+      "│ ↑/↓ to select · Enter to view · Esc to close                                                                         │",
+      "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+     ],
+     "inverse": [
+      [8, 2, 9]
+     ]
+    },
+    {
+     "step": "e5-Enter",
+     "key": "Enter",
+     "rows": [
+      "╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮",
+      "│ Uncommitted changes (git diff HEAD)                                                                                  │",
+      "│                                                                                                                      │",
+      "│ 8 files changed +124 -6                                                                                              │",
+      "│                                                                                                                      │",
+      "│ y.txt                                                                                                        [ ask ] │",
+      "│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │",
+      "│  1 -a                                                                                                                │",
+      "│  1 +u                                                                                                                │",
+      "│                                                                                                                      │",
+      "│ ↑/↓ to scroll · Esc to back                                                                                          │",
+      "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+     ],
+     "inverse": []
+    },
+    {
+     "step": "b5-Escape",
+     "key": "Escape",
+     "rows": [
+      "╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮",
+      "│ Uncommitted changes (git diff HEAD)                                                                                  │",
+      "│                                                                                                                      │",
+      "│ 8 files changed +124 -6                                                                                              │",
+      "│                                                                                                                      │",
+      "│  ↑ 3 more files                                                                                                      │",
+      "│   w.txt                                                                                                       +60 -1 │",
+      "│   x.txt                                                                                                       +60 -1 │",
+      "│ ❯ y.txt                                                                                                        +1 -1 │",
+      "│   z z.txt                                                                                                  untracked │",
+      "│   z.txt                                                                                                    untracked │",
+      "│                                                                                                                      │",
+      "│                                                                                                                      │",
+      "│ ↑/↓ to select · Enter to view · Esc to close                                                                         │",
+      "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+     ],
+     "inverse": [
+      [8, 2, 9]
+     ]
+    },
+    {
+     "step": "d6-Down",
+     "key": "Down",
+     "rows": [
+      "╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮",
+      "│ Uncommitted changes (git diff HEAD)                                                                                  │",
+      "│                                                                                                                      │",
+      "│ 8 files changed +124 -6                                                                                              │",
+      "│                                                                                                                      │",
+      "│  ↑ 3 more files                                                                                                      │",
+      "│   w.txt                                                                                                       +60 -1 │",
+      "│   x.txt                                                                                                       +60 -1 │",
+      "│   y.txt                                                                                                        +1 -1 │",
+      "│ ❯ z z.txt                                                                                                  untracked │",
+      "│   z.txt                                                                                                    untracked │",
+      "│                                                                                                                      │",
+      "│                                                                                                                      │",
+      "│ ↑/↓ to select · Enter to view · Esc to close                                                                         │",
+      "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+     ],
+     "inverse": [
+      [9, 2, 11]
+     ]
+    },
+    {
+     "step": "e6-Enter",
+     "key": "Enter",
+     "rows": [
+      "╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮",
+      "│ Uncommitted changes (git diff HEAD)                                                                                  │",
+      "│                                                                                                                      │",
+      "│ 8 files changed +124 -6                                                                                              │",
+      "│                                                                                                                      │",
+      "│ z z.txt (untracked)                                                                                                  │",
+      "│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │",
+      "│ New file not yet staged.                                                                                             │",
+      "│ Stage it with git add to see line counts.                                                                            │",
+      "│                                                                                                                      │",
+      "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+     ],
+     "inverse": []
+    },
+    {
+     "step": "b6-Escape",
+     "key": "Escape",
+     "rows": [
+      "╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮",
+      "│ Uncommitted changes (git diff HEAD)                                                                                  │",
+      "│                                                                                                                      │",
+      "│ 8 files changed +124 -6                                                                                              │",
+      "│                                                                                                                      │",
+      "│  ↑ 3 more files                                                                                                      │",
+      "│   w.txt                                                                                                       +60 -1 │",
+      "│   x.txt                                                                                                       +60 -1 │",
+      "│   y.txt                                                                                                        +1 -1 │",
+      "│ ❯ z z.txt                                                                                                  untracked │",
+      "│   z.txt                                                                                                    untracked │",
+      "│                                                                                                                      │",
+      "│                                                                                                                      │",
+      "│ ↑/↓ to select · Enter to view · Esc to close                                                                         │",
+      "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+     ],
+     "inverse": [
+      [9, 2, 11]
+     ]
+    },
+    {
+     "step": "d7-Down",
+     "key": "Down",
+     "rows": [
+      "╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮",
+      "│ Uncommitted changes (git diff HEAD)                                                                                  │",
+      "│                                                                                                                      │",
+      "│ 8 files changed +124 -6                                                                                              │",
+      "│                                                                                                                      │",
+      "│  ↑ 3 more files                                                                                                      │",
+      "│   w.txt                                                                                                       +60 -1 │",
+      "│   x.txt                                                                                                       +60 -1 │",
+      "│   y.txt                                                                                                        +1 -1 │",
+      "│   z z.txt                                                                                                  untracked │",
+      "│ ❯ z.txt                                                                                                    untracked │",
+      "│                                                                                                                      │",
+      "│                                                                                                                      │",
+      "│ ↑/↓ to select · Enter to view · Esc to close                                                                         │",
+      "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+     ],
+     "inverse": [
+      [10, 2, 9]
+     ]
+    },
+    {
+     "step": "e7-Enter",
+     "key": "Enter",
+     "rows": [
+      "╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮",
+      "│                                                                                                                      │",
+      "│ 8 files changed +124 -6                                                                                              │",
+      "│                                                                                                                      │",
+      "│ z.txt (untracked)                                                                                                    │",
+      "│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │",
+      "│ New file not yet staged.                                                                                             │",
+      "│ Run `git add :/z.txt` to see line counts.                                                                            │",
+      "│                                                                                                                      │",
+      "│ ↑/↓ to scroll · Esc to back                                                                                          │",
+      "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+     ],
+     "inverse": []
+    },
+    {
+     "step": "b7-Escape",
+     "key": "Escape",
+     "rows": [
+      "╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮",
+      "│ Uncommitted changes (git diff HEAD)                                                                                  │",
+      "│                                                                                                                      │",
+      "│ 8 files changed +124 -6                                                                                              │",
+      "│                                                                                                                      │",
+      "│  ↑ 3 more files                                                                                                      │",
+      "│   w.txt                                                                                                       +60 -1 │",
+      "│   x.txt                                                                                                       +60 -1 │",
+      "│   y.txt                                                                                                        +1 -1 │",
+      "│   z z.txt                                                                                                  untracked │",
+      "│ ❯ z.txt                                                                                                    untracked │",
+      "│                                                                                                                      │",
+      "│                                                                                                                      │",
+      "│ ↑/↓ to select · Enter to view · Esc to close                                                                         │",
+      "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+     ],
+     "inverse": [
+      [10, 2, 9]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ask-clear",
+   "argv": [
+    "--permission-mode",
+    "default"
+   ],
+   "env": {},
+   "userSettings": {
+    "theme": "auto",
+    "tui": "default"
+   },
+   "workspace": "The line 3 of a.txt is `line three`, which is not committed.",
+   "steps": [
+    {
+     "step": "ask4-Escape",
+     "below": [
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "❯",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "  ⚠ cc-plugin-diff: a.txt rides your next prompt (press asked ✓ to drop it)",
+      "  ⏸ manual mode on · ? for shortcuts"
+     ]
+    },
+    {
+     "step": "cleared",
+     "below": [
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "❯",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "  ⏸ manual mode on · ? for shortcuts"
+     ]
+    }
+   ],
+   "sent": [
+    [
+     "<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args></command-args>\n",
+     "<local-command-stdout></local-command-stdout>\n",
+     "After the clear."
+    ]
+   ]
+  },
+  {
+   "name": "ask-command",
+   "argv": [
+    "--permission-mode",
+    "default"
+   ],
+   "env": {},
+   "userSettings": {
+    "theme": "auto",
+    "tui": "default"
+   },
+   "workspace": "The line 3 of a.txt is `line three`, which is not committed. .claude/commands/hi.md holds `Say hi to me.`",
+   "steps": [
+    {
+     "step": "ask4-Escape",
+     "below": [
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "❯",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "  ⚠ cc-plugin-diff: a.txt rides your next prompt (press asked ✓ to drop it)",
+      "  ⏸ manual mode on · ? for shortcuts"
+     ]
+    },
+    {
+     "step": "t1",
+     "below": [
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "❯",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "  ⏸ manual mode on · ? for shortcuts"
+     ]
+    }
+   ],
+   "sent": [
+    [
+     "<system-reminder>\nprompt.submit hook additional context: The user attached the diff of a.txt from the diff pane to this prompt:\n@@ -1 +1 @@\n line 1\n line 2\n-line 3\n+line three\n line 4\n line 5\n line 6\n</system-reminder>",
+     "<command-message>hi</command-message>\n<command-name>/hi</command-name>\n",
+     "Say hi to me.\n"
+    ],
+    [
+     "Plain."
+    ]
+   ]
+  },
+  {
+   "name": "ask-stale",
+   "argv": [
+    "--permission-mode",
+    "default"
+   ],
+   "env": {},
+   "userSettings": {
+    "theme": "auto",
+    "tui": "default"
+   },
+   "workspace": "The line 3 of a.txt is `line three`, which is not committed. After the ask `! echo later >> a.txt` ran, then the panel was opened again and closed.",
+   "steps": [
+    {
+     "step": "bang",
+     "below": [
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "❯",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "  ⚠ cc-plugin-diff: a.txt rides your next prompt (press asked ✓ to drop it)",
+      "  ⏸ manual mode on · ? for shortcuts"
+     ]
+    },
+    {
+     "step": "t1",
+     "below": [
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "❯",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "  ⏸ manual mode on · ? for shortcuts"
+     ]
+    },
+    {
+     "step": "up",
+     "below": [
+      "─── History 4/4 ────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "❯ After the change.",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "  ⏸ manual mode on"
+     ]
+    }
+   ],
+   "sent": [
+    [
+     "<bash-input>echo later >> a.txt</bash-input>\n",
+     "<bash-stdout>(Bash completed with no output)</bash-stdout><bash-stderr></bash-stderr>"
+    ],
+    [
+     "<system-reminder>\nprompt.submit hook additional context: The user attached the diff of a.txt from the diff pane to this prompt:\n@@ -1 +1 @@\n line 1\n line 2\n-line 3\n+line three\n line 4\n line 5\n line 6\n</system-reminder>\n",
+     "After the change."
+    ]
+   ],
+   "detailed": [
+    " ▐▛███▛█   Claude Code v2.1.337",
+    "▝▜██████▀  Opus 5.5 · API Usage Billing",
+    " ▝▝   ▝▝   ~\\ws",
+    "! echo later >> a.txt",
+    "  ⎿  (Bash completed with no output)",
+    "                                                                                               12:45 AM claude-opus-5-5",
+    "● ONE-DONE",
+    "✻ Crunched for 0s · done 12:45 AM",
+    "❯ After the change.",
+    "                                                                                               12:45 AM claude-opus-5-5",
+    "● TWO-DONE",
+    "✻ Cooked for 0s · done 12:45 AM",
+    "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+    "  Showing detailed transcript · ctrl+o to toggle · ctrl+e to show all                                           verbose"
+   ]
+  },
+  {
+   "name": "ask-cancel",
+   "argv": [
+    "--permission-mode",
+    "default"
+   ],
+   "env": {},
+   "userSettings": {
+    "theme": "auto",
+    "tui": "default"
+   },
+   "workspace": "The line 3 of a.txt is `line three`, which is not committed. The answer to `Cancel me.` was held, Escape stopped it, and ` Again.` was typed after the prompt it brought back.",
+   "steps": [
+    {
+     "step": "ask4-Escape",
+     "below": [
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "❯",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "  ⚠ cc-plugin-diff: a.txt rides your next prompt (press asked ✓ to drop it)",
+      "  ⏸ manual mode on · ? for shortcuts"
+     ]
+    },
+    {
+     "step": "sent",
+     "below": [
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "❯",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "  ⏸ manual mode on · esc to interrupt"
+     ]
+    },
+    {
+     "step": "esc",
+     "below": [
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "❯ Cancel me.",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "  ⏸ manual mode on"
+     ]
+    }
+   ],
+   "sent": [
+    [
+     "<system-reminder>\nprompt.submit hook additional context: The user attached the diff of a.txt from the diff pane to this prompt:\n@@ -1 +1 @@\n line 1\n line 2\n-line 3\n+line three\n line 4\n line 5\n line 6\n</system-reminder>",
+     "Cancel me."
+    ],
+    [
+     "Cancel me. Again."
+    ]
+   ]
+  },
+  {
+   "name": "escape-turn",
+   "argv": [
+    "--permission-mode",
+    "default"
+   ],
+   "env": {},
+   "userSettings": {
+    "theme": "auto",
+    "tui": "default"
+   },
+   "workspace": "The line 3 of a.txt is `line three`, which is not committed.",
+   "prompt": "`Wait.` was sent with the panel open and its answer held; Escape was pressed twice.",
+   "steps": [
+    {
+     "step": "open",
+     "rows": [
+      "╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮",
+      "│ Uncommitted changes (git diff HEAD)                                                                                  │",
+      "│                                                                                                                      │",
+      "│ 1 file changed +1 -1                                                                                                 │",
+      "│                                                                                                                      │",
+      "│ ❯ a.txt                                                                                                        +1 -1 │",
+      "│                                                                                                                      │",
+      "│ ↑/↓ to select · Enter to view · Esc to close                                                                         │",
+      "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+     ],
+     "inverse": [
+      [5, 2, 9]
+     ],
+     "below": [
+      "",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "❯",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "  ⏸ manual mode on · ← for agents                                                                   ◐ medium · /effort"
+     ]
+    },
+    {
+     "step": "sent",
+     "rows": "as before",
+     "inverse": [],
+     "below": [
+      "",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "❯",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "  ⏸ manual mode on · esc to interrupt"
+     ]
+    },
+    {
+     "step": "esc-Escape",
+     "key": "Escape",
+     "rows": "as before",
+     "inverse": [],
+     "below": [
+      "",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "❯ Wait.",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "  ⏸ manual mode on"
+     ]
+    },
+    {
+     "step": "esc2-Escape",
+     "key": "Escape",
+     "rows": "as before",
+     "inverse": [],
+     "below": [
+      "",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "❯ Wait.",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "  ⏸ manual mode on"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "escape-vim",
+   "argv": [
+    "--permission-mode",
+    "default"
+   ],
+   "env": {},
+   "userSettings": {
+    "theme": "auto",
+    "tui": "default",
+    "editorMode": "vim"
+   },
+   "workspace": "The line 3 of a.txt is `line three`, which is not committed.",
+   "prompt": "Escape closed the panel; it was opened again, and `j` was typed and sent.",
+   "steps": [
+    {
+     "step": "open",
+     "rows": [
+      "╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮",
+      "│ Uncommitted changes (git diff HEAD)                                                                                  │",
+      "│                                                                                                                      │",
+      "│ 1 file changed +1 -1                                                                                                 │",
+      "│                                                                                                                      │",
+      "│ ❯ a.txt                                                                                                        +1 -1 │",
+      "│                                                                                                                      │",
+      "│ ↑/↓ to select · Enter to view · Esc to close                                                                         │",
+      "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+     ],
+     "inverse": [
+      [5, 2, 9]
+     ],
+     "below": [
+      "",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "❯",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "  -- INSERT -- ⏸ manual mode on · ← for agents                                                      ◐ medium · /effort"
+     ]
+    },
+    {
+     "step": "a1-Escape",
+     "key": "Escape",
+     "rows": null,
+     "below": [
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "❯",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "  -- INSERT -- ⏸ manual mode on · ← for agents                                                      ◐ medium · /effort"
+     ]
+    },
+    {
+     "step": "again",
+     "rows": [
+      "╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮",
+      "│ Uncommitted changes (git diff HEAD)                                                                                  │",
+      "│                                                                                                                      │",
+      "│ 1 file changed +1 -1                                                                                                 │",
+      "│                                                                                                                      │",
+      "│ ❯ a.txt                                                                                                        +1 -1 │",
+      "│                                                                                                                      │",
+      "│ ↑/↓ to select · Enter to view · Esc to close                                                                         │",
+      "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+     ],
+     "inverse": [
+      [5, 2, 9]
+     ],
+     "below": [
+      "",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "❯",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "  -- INSERT -- ⏸ manual mode on"
+     ]
+    },
+    {
+     "step": "b1-j",
+     "key": "j",
+     "rows": "as before",
+     "inverse": [],
+     "below": [
+      "",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "❯ j",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "  -- INSERT -- ⏸ manual mode on"
+     ]
+    },
+    {
+     "step": "b2-Enter",
+     "key": "Enter",
+     "rows": "as before",
+     "inverse": [],
+     "below": [
+      "",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "❯",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "  -- INSERT -- ⏸ manual mode on"
+     ]
+    },
+    {
+     "step": "b3-Escape",
+     "key": "Escape",
+     "rows": "as before",
+     "inverse": [],
+     "below": [
+      "",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "❯",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "  ⏸ manual mode on · ? for shortcuts"
+     ]
+    },
+    {
+     "step": "b4-Escape",
+     "key": "Escape",
+     "rows": null,
+     "below": [
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "❯",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "  ⏸ manual mode on · ? for shortcuts"
+     ]
+    }
+   ]
   }
  ]
 }

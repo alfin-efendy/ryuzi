@@ -7,6 +7,7 @@ use super::super::{markdown, printable};
 use super::*;
 use crate::application::tools::ShellRun;
 use crate::domain::shell_diff::{self, ShellDiff};
+use crate::domain::working_diff::Edited;
 
 #[derive(Clone, Copy)]
 pub(super) enum Stop {
@@ -2327,16 +2328,17 @@ impl Call {
         ))
     }
 
-    /// What `change` made of the file's text, worked out before for the call's own change.
+    /// What `change` made of the text of a file that was there: worked out before for the
+    /// proposal's own change.
     fn told_hunks(&self, change: &tools::Change) -> Cow<'_, [Hunk]> {
-        if change.before.is_some() && self.change.as_ref() == Some(change) {
-            return Cow::Borrowed(&self.hunks);
+        match &change.before {
+            Some(_) if self.change.as_ref() == Some(change) => Cow::Borrowed(&self.hunks),
+            Some(before) if change.cell.is_none() => Cow::Owned(patch::hunks(
+                &String::from_utf8_lossy(before),
+                &String::from_utf8_lossy(&change.after),
+            )),
+            _ => Cow::default(),
         }
-        let before = String::from_utf8_lossy(change.before.as_deref().unwrap_or_default());
-        Cow::Owned(patch::hunks(
-            &before,
-            &String::from_utf8_lossy(&change.after),
-        ))
     }
 
     /// The preview and any remaining full body for expansion. The preview shows lines added and removed
@@ -2350,6 +2352,7 @@ impl Call {
     fn done(
         &self,
         change: &tools::Change,
+        hunks: &[Hunk],
         usage: &mut SessionUsage,
     ) -> (Vec<String>, Option<Vec<String>>) {
         // The inserted cell is shown under its new ID, which is empty in a notebook without IDs,
@@ -2365,7 +2368,6 @@ impl Call {
         let file = self.file.as_deref().unwrap_or_default();
         match &change.before {
             Some(_) => {
-                let hunks = &self.told_hunks(change)[..];
                 let (added, removed) = patch::counts(hunks);
                 let mut rows = vec![format!("  ⎿ \u{a0}{}", changed_lines(added, removed))];
                 let diff = match self.unplaced {
@@ -2416,7 +2418,13 @@ impl Call {
         usage: &mut SessionUsage,
     ) -> Entry {
         let mut rows = vec![format!("● {header}")];
-        let (preview, full) = self.done(change, usage);
+        let hunks = self.told_hunks(change);
+        let (preview, full) = self.done(change, &hunks, usage);
+        let edited = match (&change.cell, &change.before) {
+            (Some(_), _) => Edited::default(),
+            (None, Some(_)) => Edited::new(&hunks),
+            (None, None) => Edited::created(&String::from_utf8_lossy(&change.after)),
+        };
         rows.extend(preview);
         if self.failed {
             return Entry::Rows(rows);
@@ -2431,10 +2439,7 @@ impl Call {
             path,
             added,
             removed,
-            hunks: match &change.cell {
-                Some(_) => Default::default(),
-                None => self.told_hunks(change).into_owned().into(),
-            },
+            edited: edited.into(),
         }
     }
 

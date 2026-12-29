@@ -83,7 +83,7 @@ impl Bench {
         }
         probe.seed_profile(&[&ws]);
         let mut settings = case.recorded["userSettings"].clone();
-        settings["permissions"] = json!({"allow": ["Bash", "Read", "Edit", "Write"]});
+        settings["permissions"]["allow"] = json!(["Bash", "Read", "Edit", "Write"]);
         settings["skipDangerousModePermissionPrompt"] = json!(true);
         probe.write_settings(&settings.to_string());
         Bench { probe, ws }
@@ -516,6 +516,197 @@ fn an_asked_diff_goes_with_the_next_prompt() {
     assert_eq!(prompt(last, "And now?").len(), 1);
 }
 
+/// What becomes of a diff that waits, as recorded in the ask- cases: a command of the person's own
+/// (`!`) leaves it, a prompt command takes it as it was when it was asked, a prompt that Escape
+/// brings back has lost it, and /clear drops it. The detailed transcript and the history have the
+/// prompt alone.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn an_asked_diff_goes_once_and_not_with_another_conversation() {
+    let case = Case::new("diff-panel-120x40.json", "ask-command");
+    let bench = Bench::new(&case);
+    let changed = "line 3\n";
+    let file = bench.ws.join("a.txt");
+    let committed = fs::read_to_string(&file).unwrap();
+    fs::write(&file, committed.replace(changed, "line three\n")).unwrap();
+    fs::create_dir_all(bench.ws.join(".ryuzi/commands")).unwrap();
+    // The first line is the command's description, which every request lists.
+    let command = "Greeting.\n\nSay hi to me.\n";
+    fs::write(bench.ws.join(".ryuzi/commands/hi.md"), command).unwrap();
+    let replies = ["ONE", "TWO", "THREE", "FOUR"];
+    let replies = replies.map(|name| text_script(&format!("msg_{name}"), &format!("{name}-DONE")));
+    let mock = bench.mock(&replies, &[]);
+    let waits = "  ⚠ a.txt rides your next prompt (press asked ✓ to drop it)";
+    let ask = |name: &str| {
+        let [typed, entered] = slash("/diff");
+        let label = |step: &str| format!("{step}-{name}");
+        [
+            typed,
+            entered,
+            wait_for(&label("open"), "❯ a.txt"),
+            keys(&label("view"), &["Enter"]),
+            wait_for(&label("viewed"), "[ ask ]"),
+            keys(&label("ask"), &["Enter"]),
+            wait_for(&label("asked"), waits),
+            keys(&label("back"), &["Escape"]),
+            wait_for(&label("listed"), "❯ a.txt"),
+            keys(&label("close"), &["Escape"]),
+            wait_gone(&label("closed"), "Esc to close"),
+        ]
+    };
+    let mut steps = vec![started()];
+    steps.extend(ask("command"));
+    steps.extend(say("bang", "!echo later >> a.txt", "ONE-DONE"));
+    steps.push(wait_for("still-waits", waits));
+    steps.extend(say("command", "/hi", "TWO-DONE"));
+    steps.extend([
+        wait_gone("sent", waits),
+        keys("detailed", &["Ctrl+O"]),
+        wait_for("detail", DETAILED),
+        keys("plain", &["Ctrl+O"]),
+        wait_gone("no-detail", DETAILED),
+        keys("history", &["Up"]),
+        wait_for("up", "❯\u{a0}/hi"),
+        keys("emptied", &["Ctrl+C"]),
+        wait_gone("draft", "History"),
+    ]);
+    steps.extend(ask("clear"));
+    steps.extend(slash("/clear"));
+    steps.push(wait_gone("cleared", waits));
+    steps.extend(say("after", "After the clear.", "THREE-DONE"));
+    let capture = bench.launch(&mock, &case.argv(), steps, &[]);
+    assert!(!rows(&capture, "detail").join("\n").contains("attached"));
+    let log = mock.finish();
+    let requests = log
+        .iter()
+        .filter(|record| record["type"].str() == "request");
+    let requests: Vec<&str> = requests.map(|record| record["bodyUtf8"].str()).collect();
+    let last = |prompt: &str| {
+        let holds = requests.iter().rev().find(|body| body.contains(prompt));
+        *holds.unwrap_or_else(|| panic!("no {prompt}"))
+    };
+    assert!(!last("later >> a.txt</bash-input>").is_empty());
+    let first = requests.iter().find(|body| body.contains("bash-input"));
+    assert!(!first.unwrap().contains("attached the uncommitted diff"));
+    let command = last("Say hi to me.");
+    assert_eq!(
+        command
+            .matches("attached the uncommitted diff of a.txt")
+            .count(),
+        1
+    );
+    // As it was when it was asked, not as the file is now.
+    assert!(
+        command.contains("-line 3\\n+line three\\n line 4"),
+        "{command}"
+    );
+    assert!(!command.contains("+later"));
+    assert!(!last("After the clear.").contains("attached the uncommitted diff"));
+}
+
+/// The case ask-cancel: the prompt comes back without the diff it took along.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_stopped_prompt_comes_back_without_its_diff() {
+    let case = Case::new("diff-panel-120x40.json", "ask-cancel");
+    let bench = Bench::new(&case);
+    let file = bench.ws.join("a.txt");
+    let committed = fs::read_to_string(&file).unwrap();
+    fs::write(&file, committed.replace("line 3\n", "line three\n")).unwrap();
+    let replies = [
+        text_script("msg_1", "ONE-DONE"),
+        text_script("msg_2", "TWO-DONE"),
+    ];
+    let mock = bench.mock(&replies, &["--manual-ticks"]);
+    let waits = "rides your next prompt";
+    let mut steps = vec![started()];
+    steps.extend(slash("/diff"));
+    steps.extend([
+        wait_for("open", "❯ a.txt"),
+        keys("view", &["Enter"]),
+        wait_for("viewed", "[ ask ]"),
+        keys("ask", &["Enter"]),
+        wait_for("asked", waits),
+        keys("back", &["Escape"]),
+        wait_for("listed", "❯ a.txt"),
+        keys("close", &["Escape"]),
+        wait_gone("closed", "Esc to close"),
+        text("draft", "Cancel me."),
+        keys("send", &["Enter"]),
+        wait_for("sent", "esc to interrupt"),
+        keys("stop", &["Escape"]),
+        wait_for("stopped", "❯\u{a0}Cancel me."),
+        wait_gone("idle", "esc to interrupt"),
+        post("release", &format!("{}/__mock/tick?n=100", mock.base_url())),
+    ]);
+    steps.extend(say("again", " Again.", "TWO-DONE"));
+    let capture = bench.launch(&mock, &case.argv(), steps, &[]);
+    assert!(!rows(&capture, "idle").join("\n").contains(waits));
+    let log = mock.finish();
+    let requests = log
+        .iter()
+        .filter(|record| record["type"].str() == "request");
+    let again = requests.map(|record| record["bodyUtf8"].str());
+    let mut again = again.filter(|body| body.contains("Cancel me. Again."));
+    let again = again.next_back().expect("the second prompt");
+    assert!(!again.contains("attached the uncommitted diff"), "{again}");
+}
+
+/// The cases escape-turn and escape-vim: once a prompt went out the panel stays without the keys,
+/// and Escape stops the Turn, or leaves vim's insert mode, before it closes the panel.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn escape_closes_a_panel_without_the_keys_last() {
+    let changed = |bench: &Bench| {
+        let file = bench.ws.join("a.txt");
+        let committed = fs::read_to_string(&file).unwrap();
+        fs::write(&file, committed.replace("line 3\n", "line three\n")).unwrap();
+    };
+    let case = Case::new("diff-panel-120x40.json", "escape-turn");
+    let bench = Bench::new(&case);
+    changed(&bench);
+    let mock = bench.mock(&[text_script("msg_1", "ONE-DONE")], &["--manual-ticks"]);
+    let mut steps = vec![started()];
+    steps.extend(slash("/diff"));
+    steps.extend([
+        wait_for("open", "❯ a.txt"),
+        text("draft", "Wait."),
+        keys("send", &["Enter"]),
+        wait_for("sent", "esc to interrupt"),
+        keys("stop", &["Escape"]),
+        wait_for("stopped", "❯\u{a0}Wait."),
+        wait_gone("idle", "esc to interrupt"),
+    ]);
+    let capture = bench.launch(&mock, &case.argv(), steps, &[]);
+    assert!(rows(&capture, "idle")
+        .iter()
+        .any(|row| row.contains("Esc to close")));
+
+    let case = Case::new("diff-panel-120x40.json", "escape-vim");
+    let bench = Bench::new(&case);
+    changed(&bench);
+    let mock = bench.mock(&[text_script("msg_1", "ONE-DONE")], &[]);
+    let mut steps = vec![started()];
+    steps.extend(slash("/diff"));
+    steps.extend([
+        wait_for("open", "❯ a.txt"),
+        keys("close", &["Escape"]),
+        wait_gone("closed", "Esc to close"),
+        wait_for("inserting", "-- INSERT --"),
+    ]);
+    steps.extend(slash("/diff"));
+    steps.push(wait_for("again", "❯ a.txt"));
+    steps.extend(say("typed", "j", "ONE-DONE"));
+    steps.extend([
+        keys("normal", &["Escape"]),
+        wait_gone("left", "-- INSERT --"),
+        wait_for("stays", "Esc to close"),
+        keys("close-again", &["Escape"]),
+        wait_gone("closed-again", "Esc to close"),
+    ]);
+    bench.launch(&mock, &case.argv(), steps, &[]);
+}
+
 /// What is typed goes to the composer; the panel stays while the draft is there, and Escape on an
 /// empty draft closes it.
 #[test]
@@ -614,6 +805,36 @@ fn without_a_repository_the_panel_does_not_open() {
     let rows = rows(&capture, "said");
     let start = rows.iter().position(|row| row == "❯ /diff").unwrap();
     assert_eq!(rows[start..start + recorded.len()], recorded);
+}
+
+/// A file that a Read rule hides is counted and not shown, also by the name it has through a
+/// junction.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_file_that_a_rule_hides_is_only_counted() {
+    let mut case = Case::new("diff-panel-120x40.json", "ask-command");
+    case.recorded["userSettings"]["permissions"] = json!({"deny": ["Read(./private/**)"]});
+    let bench = Bench::new(&case);
+    let (link, folder) = (bench.ws.join("link"), bench.ws.join("private"));
+    fs::create_dir(&folder).unwrap();
+    let linked = Command::new("cmd")
+        .args(["/d", "/c", "mklink", "/J"])
+        .args([&link, &folder])
+        .output()
+        .unwrap();
+    assert!(linked.status.success(), "{linked:?}");
+    fs::write(folder.join("new.txt"), "hidden\n").unwrap();
+    fs::write(bench.ws.join("open.txt"), "open\n").unwrap();
+    let mock = bench.mock(&[], &[]);
+    let mut steps = vec![started()];
+    steps.extend(slash("/diff"));
+    steps.push(wait_for("open", "2 files are hidden by a Read rule"));
+    let capture = bench.launch(&mock, &case.argv(), steps, &[]);
+    let rows = rows(&capture, "open").join("\n");
+    assert!(
+        rows.contains("open.txt") && !rows.contains("new.txt"),
+        "{rows}"
+    );
 }
 
 /// The screen reader reads the panel row by row, without its frame.

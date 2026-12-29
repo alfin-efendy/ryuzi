@@ -209,7 +209,7 @@ pub fn place(path: &Path) -> Place {
 
 /// `path` with its links followed as far as it exists, and those that lead nowhere yet too: a
 /// write to such a link makes the file it names, not one beside the link.
-fn followed(path: &Path) -> PathBuf {
+pub fn followed(path: &Path) -> PathBuf {
     let mut path = path.to_path_buf();
     for _ in 0..LINKS {
         let existing =

@@ -4,7 +4,7 @@
 //! (chunk-apeq4vjx.js `U9i`), with the shell lexer standing in for the reference's parser.
 
 use super::operands::read_free;
-use super::shell_lexing::{joined_lines, lex, split_command, without_comments, Read};
+use super::shell_lexing::{joined_lines, lex, shell_words, split_command, without_comments, Read};
 
 /// Whether a command searches, reads or lists. A command that does none of these counts as a
 /// plain shell command.
@@ -50,20 +50,150 @@ fn known(word: &str) -> bool {
         || NEUTRAL.contains(&word)
 }
 
-/// Whether `command` surely changes no file: it searches, reads, lists, prints its own words or
-/// waits, without a redirection or a command inside another. It saves comparing the files around
-/// it, so what is not sure is no such command.
+/// Whether `command` surely changes no file: each part of it searches, reads, lists, prints its own
+/// words, waits or asks git what it knows, without a redirection to a file or a command inside
+/// another. It saves comparing the files around it, so what is not sure is no such command.
 pub fn only_reads(command: &str) -> bool {
-    if command.contains(['>', '`', '$']) {
+    let command = without_quiet_output(&without_comments(&joined_lines(command)));
+    let (read, closed) = lex(&command);
+    let acts = |(c, kind): &(char, Read)| match kind {
+        Read::Bare => "><($`".contains(*c),
+        Read::Double => "$`".contains(*c),
+        Read::Mark | Read::Literal => false,
+    };
+    let parts = split_command(&command);
+    closed && !read.iter().any(acts) && !parts.is_empty() && parts.iter().all(|p| part_reads(p))
+}
+
+/// `command` without what sends its output to nowhere or its errors to its output.
+fn without_quiet_output(command: &str) -> String {
+    const QUIET: [&str; 5] = [
+        "2>&1",
+        "2>/dev/null",
+        "2> /dev/null",
+        ">/dev/null",
+        "> /dev/null",
+    ];
+    let mut text = command.to_owned();
+    for quiet in QUIET {
+        let mut from = 0;
+        while let Some(at) = text[from..].find(quiet).map(|at| from + at) {
+            let end = at + quiet.len();
+            let next = text[end..].chars().next();
+            if next.is_none_or(|c| c.is_whitespace() || ";|&".contains(c)) {
+                text.replace_range(at..end, " ");
+            }
+            from = at + 1;
+        }
+    }
+    text
+}
+
+fn part_reads(part: &str) -> bool {
+    /// The programs asked for their version alone.
+    const VERSIONED: [&str; 12] = [
+        "bun", "cargo", "deno", "gh", "go", "node", "npm", "pnpm", "python", "python3", "rustc",
+        "yarn",
+    ];
+    let words = shell_words(part);
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let Some((name, words)) = words.split_first() else {
+        return false;
+    };
+    let has = |options: &[&str]| {
+        let mut starts = words
+            .iter()
+            .flat_map(|word| options.iter().map(move |o| (word, o)));
+        starts.any(|(word, option)| word.starts_with(option))
+    };
+    match *name {
+        ":" | "cd" | "echo" | "false" | "printf" | "pwd" | "true" => true,
+        "sleep" => read_free(part),
+        "git" => git_reads(words),
+        // The lines of a file by their numbers.
+        "sed" => match words {
+            ["-n", lines, files @ ..] => {
+                let lines = lines.strip_suffix('p').unwrap_or_default();
+                let numbers = |c: char| c.is_ascii_digit() || c == ',' || c == '$';
+                !lines.is_empty()
+                    && lines.chars().all(numbers)
+                    && !files.iter().any(|word| word.starts_with('-'))
+            }
+            _ => false,
+        },
+        // A program can write files and start others.
+        "awk" => {
+            let acts = |word: &&str| {
+                [">", "|", "@", "system"]
+                    .iter()
+                    .any(|act| word.contains(act))
+                    || word.starts_with('-') && !word.starts_with("-F")
+            };
+            !words.iter().any(acts)
+        }
+        // A second file is the one it writes.
+        "uniq" => words.iter().filter(|word| !word.starts_with('-')).count() < 2,
+        "less" | "more" | "tree" if has(&["-o", "-O", "--log-file", "--LOG-FILE"]) => false,
+        "file" if has(&["-C", "--compile"]) => false,
+        "rg" if has(&["--pre"]) => false,
+        "sort" if has(&["--compress-program"]) => false,
+        name if VERSIONED.contains(&name) => matches!(words, ["--version" | "-V" | "-v"]),
+        _ => {
+            let class = command_class(part);
+            class.search || class.read || class.list
+        }
+    }
+}
+
+/// Whether git, given `words`, leaves the files as they are: it tells what it knows, or changes the
+/// index or a name of its own alone.
+fn git_reads(words: &[&str]) -> bool {
+    const READING: [&str; 25] = [
+        "--version",
+        "add",
+        "blame",
+        "branch",
+        "cat-file",
+        "check-ignore",
+        "count-objects",
+        "describe",
+        "diff",
+        "diff-index",
+        "diff-tree",
+        "for-each-ref",
+        "grep",
+        "log",
+        "ls-files",
+        "ls-tree",
+        "merge-base",
+        "name-rev",
+        "remote",
+        "rev-list",
+        "rev-parse",
+        "shortlog",
+        "show",
+        "show-ref",
+        "status",
+    ];
+    /// What writes to a file or starts a program.
+    const WRITING: [&str; 5] = ["--output", "--ext-diff", "--textconv", "-O", "--open-files"];
+    let mut words = words.iter();
+    let command = loop {
+        match words.next() {
+            Some(&"-C") => _ = words.next(),
+            Some(&("--no-pager" | "-P")) => {}
+            Some(command) => break *command,
+            None => return false,
+        }
+    };
+    let mut rest = words.clone();
+    if rest.any(|word| WRITING.iter().any(|option| word.starts_with(option))) {
         return false;
     }
-    let parts = split_command(command);
-    let runs = |name: &str| parts.iter().any(|part| first_word(part) == Some(name));
-    let class = command_class(command);
-    match class.search || class.read || class.list {
-        // awk's programs write files too.
-        true => !runs("awk"),
-        false => !parts.is_empty() && parts.iter().all(|part| read_free(part)),
+    match command {
+        "stash" => matches!(words.next(), Some(&("list" | "show"))),
+        "worktree" => matches!(words.next(), Some(&"list")),
+        command => READING.contains(&command),
     }
 }
 
@@ -717,7 +847,24 @@ mod tests {
 
     #[test]
     fn a_command_only_reads_when_that_is_sure() {
-        for command in ["cat a | grep x", "ls; echo hi", "sleep 1"] {
+        for command in [
+            "cat a | grep x",
+            "ls; echo hi",
+            "sleep 1",
+            "true",
+            "cd sub && pwd",
+            "git status",
+            "git -C sub --no-pager log --oneline -5 2>&1 | head -20",
+            "git diff HEAD~1 -- a 2>/dev/null",
+            "git add -A && git status --short",
+            "git stash list",
+            "cargo --version",
+            "sed -n '10,$p' a",
+            "awk -F: '{ print $1 }' a",
+            "grep -rn '->' src >/dev/null 2>&1",
+            "grep 'a$' b # touch a",
+            "sort a | uniq -c",
+        ] {
             assert!(only_reads(command), "{command}");
         }
         for command in [
@@ -727,7 +874,27 @@ mod tests {
             "ls && touch a",
             "awk '{ print > \"b\" }' a",
             "awk -f program a",
-            "git status",
+            "awk 'BEGIN { system(\"touch a\") }'",
+            "git commit -m x",
+            "git checkout a",
+            "git stash",
+            "git log --output=a",
+            "git -c alias.x='!touch a' x",
+            "git",
+            "sed -i 's/a/b/' a",
+            "sed -n 'w b' a",
+            "sed -n 1p -i a",
+            "uniq a b",
+            "tree -o a",
+            "cat <(touch a)",
+            "cat <<EOF\ntext\nEOF\ntouch a",
+            "cat \"$(touch a)\"",
+            "grep x a 2>&1b",
+            "ls >/dev/nullx",
+            "cargo build",
+            "./cargo --version",
+            "(touch a)",
+            "ls 'a",
             "sort -o a a",
             "find . -delete",
             "make",

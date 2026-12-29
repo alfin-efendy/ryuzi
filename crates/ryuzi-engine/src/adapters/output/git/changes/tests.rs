@@ -279,3 +279,289 @@ fn a_folder_outside_a_repository_has_no_diff_and_a_stopped_read_none() {
     let diff = work.known.since(&before.unwrap(), &|| true);
     assert_eq!(diff, ShellDiff::unavailable());
 }
+
+/// `git update-index --split-index`: the index names a second file that holds most of it.
+#[test]
+fn a_split_index_is_read_with_the_file_it_names() {
+    let mut work = Work::new("changes-split", &[("a.txt", "1\n"), ("b.txt", "1\n")]);
+    work.git(&["update-index", "--split-index"]);
+    let diff = work.diff(|work| work.write("a.txt", "2\n"));
+    assert_eq!(work.told(&diff), ["Updated a.txt +1 -1"]);
+    let diff = work.diff(|work| {
+        work.write("b.txt", "2\n");
+        work.git(&["add", "b.txt"]);
+    });
+    assert_eq!(work.told(&diff), ["Updated b.txt +1 -1"]);
+}
+
+/// A clone that borrows its objects, and references that lie in no files of their own.
+#[test]
+fn borrowed_objects_and_a_reference_table_are_read() {
+    let mut work = Work::new("changes-borrowed", &[("a.txt", "1\n")]);
+    work.git(&["clone", "-q", "--shared", ".", "clone"]);
+    work.root = work.root.join("clone");
+    work.git(&["config", "core.autocrlf", "false"]);
+    work.git(&["refs", "migrate", "--ref-format=reftable"]);
+    let diff = work.diff(|work| work.write("a.txt", "2\n"));
+    assert_eq!(work.told(&diff), ["Updated a.txt +1 -1"]);
+}
+
+/// `git sparse-checkout --sparse-index`: a file that the checkout leaves out changes when a command
+/// writes it, as git says too.
+#[test]
+fn a_file_outside_a_sparse_checkout_is_told_of() {
+    let files = [("in/a.txt", "1\n"), ("out/deep/b.txt", "1\n")];
+    let mut work = Work::new("changes-sparse", &files);
+    work.git(&["sparse-checkout", "init", "--cone", "--sparse-index"]);
+    work.git(&["sparse-checkout", "set", "in"]);
+    let outside = work.root.join("out");
+    assert!(!outside.exists());
+    let diff = work.diff(|work| {
+        work.write("in/a.txt", "2\n");
+        work.write("out/deep/b.txt", "2\n");
+    });
+    let told = ["Updated in/a.txt +1 -1", "Updated out/deep/b.txt +1 -1"];
+    assert_eq!(work.told(&diff), told);
+    let diff = work.diff(|_| fs::remove_dir_all(&outside).unwrap());
+    assert_eq!(work.told(&diff), ["Deleted out/deep/b.txt +0 -1"]);
+}
+
+/// Esc in the first read says nothing of the repository, and none of a person's stops counts as a
+/// read that was late.
+#[test]
+fn a_repository_is_read_again_after_a_person_stopped_a_read() {
+    let mut work = Work::new("changes-stopped", &[("a.txt", "1\n")]);
+    let temporary = work.scratch.0.join("tmp");
+    let root = work.root.clone();
+    for _ in 0..=MOST_LATE {
+        let stopped = work.known.before(&root, &temporary, &|| true);
+        assert!(stopped.expect("a repository").is_none());
+    }
+    let diff = work.diff(|work| work.write("a.txt", "2\n"));
+    assert_eq!(work.told(&diff), ["Updated a.txt +1 -1"]);
+}
+
+/// [`LIMIT`] is for all that is read before a command, not for each git and each file, and a
+/// repository that needs longer is left alone after [`MOST_LATE`] commands.
+#[test]
+fn the_time_before_a_command_is_limited_as_a_whole() {
+    let mut work = Work::new("changes-limit", &[("a.txt", "1\n")]);
+    for at in 0..40 {
+        work.write(&format!("loose{at}.txt"), "1\n");
+    }
+    let temporary = work.scratch.0.join("tmp");
+    let root = work.root.clone();
+    // Each look at Esc takes as long as a slow disk does.
+    let slow = || {
+        std::thread::sleep(Duration::from_millis(100));
+        false
+    };
+    for _ in 0..MOST_LATE {
+        let start = Instant::now();
+        let before = work.known.before(&root, &temporary, &slow);
+        assert!(before.expect("a repository").is_none());
+        let took = start.elapsed();
+        assert!(took < LIMIT + Duration::from_secs(1), "{took:?}");
+    }
+    assert!(work.known.before(&root, &temporary, &|| false).is_none());
+}
+
+/// A name that is not UTF-8 cannot be shown, and keeps nothing else from being told.
+#[test]
+fn a_name_that_is_not_text_is_left_out() {
+    let mut work = Work::new("changes-name", &[("a.txt", "1\n")]);
+    let list = work.scratch.0.join("names");
+    let object = "0cfbf08886fca9a91cb753ec8734c84fcbe52c9f";
+    fs::write(
+        &list,
+        [b"100644 ", object.as_bytes(), b"\tn\xff.txt\n"].concat(),
+    )
+    .unwrap();
+    let output = Command::new("git")
+        .args(["update-index", "--index-info"])
+        .current_dir(&work.root)
+        .stdin(fs::File::open(&list).unwrap())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let diff = work.diff(|work| work.write("a.txt", "2\n"));
+    assert_eq!(work.told(&diff), ["Updated a.txt +1 -1"]);
+    assert_eq!(diff.more, 0);
+}
+
+/// Other line ends are a change of every line where git does not change them itself, and another
+/// mode counts as a change whose lines are not shown.
+#[test]
+fn other_line_ends_and_another_mode_are_changes() {
+    let mut work = Work::new("changes-bytes", &[("a.txt", "1\n2\n"), ("b.txt", "1\n")]);
+    let diff = work.diff(|work| work.write("a.txt", "1\r\n2\r\n"));
+    assert_eq!(work.told(&diff), ["Updated a.txt +2 -2"]);
+    let diff = work.diff(|work| work.write("a.txt", "1\n2\n"));
+    assert_eq!(work.told(&diff), ["Updated a.txt +2 -2"]);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let diff = work.diff(|work| {
+            let mode = fs::Permissions::from_mode(0o755);
+            fs::set_permissions(work.root.join("b.txt"), mode).unwrap();
+        });
+        assert_eq!((diff.files.len(), diff.more), (0, 1));
+    }
+}
+
+/// What stands in the index for a file kept elsewhere is no text of that file.
+#[test]
+fn the_pointer_to_a_file_kept_elsewhere_is_not_shown() {
+    let pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:0\nsize 2\n";
+    let mut work = Work::new("changes-pointer", &[("a.txt", pointer)]);
+    let diff = work.diff(|work| work.write("a.txt", "1\n"));
+    assert_eq!((diff.files.len(), diff.more), (0, 1));
+}
+
+/// A killed process leaves its folders, and a later one can have its number.
+#[test]
+fn a_folder_another_process_left_is_neither_used_nor_removed() {
+    let mut work = Work::new("changes-folder", &[("a.txt", "1\n")]);
+    let temporary = work.scratch.0.join("tmp");
+    let left = |at: usize| temporary.join(format!("{OWN}{}-{at}", std::process::id()));
+    for at in 0..300 {
+        fs::create_dir_all(left(at)).unwrap();
+        fs::write(left(at).join("kept"), "").unwrap();
+    }
+    let root = work.root.clone();
+    let before = work.known.before(&root, &temporary, &|| false).unwrap();
+    drop(before.expect("a folder of its own"));
+    assert!((0..300).all(|at| left(at).join("kept").exists()));
+}
+
+#[test]
+fn folders_left_long_ago_are_removed_and_nothing_else() {
+    let scratch = Scratch::new("changes-sweep");
+    let long_ago = SystemTime::now() - LEFT_BEHIND - Duration::from_secs(60);
+    let folder = |name: &str, old: bool| {
+        let folder = scratch.0.join(name);
+        fs::create_dir_all(&folder).unwrap();
+        if old {
+            let mut options = fs::File::options();
+            options.write(true);
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::OpenOptionsExt;
+                // FILE_FLAG_BACKUP_SEMANTICS opens a folder.
+                options.custom_flags(0x0200_0000);
+            }
+            #[cfg(unix)]
+            options.write(false).read(true);
+            options
+                .open(&folder)
+                .unwrap()
+                .set_modified(long_ago)
+                .unwrap();
+        }
+        folder
+    };
+    let gone = folder("bash-diff-12-3", true);
+    let kept = [
+        folder("bash-diff-12-4", false),
+        folder("bash-diff-12-x", true),
+        folder("bash-diff-12", true),
+        folder("other-12-3", true),
+    ];
+    sweep(&scratch.0);
+    assert!(!gone.exists());
+    assert!(kept.iter().all(|folder| folder.exists()));
+}
+
+/// The temporary folder may lie in the repository, also when it is named in another way.
+#[test]
+fn ryuzis_own_files_are_no_change() {
+    let work = Work::new("changes-own", &[("a.txt", "1\n")]);
+    for temporary in [work.root.join("sub").join("tmp"), work.root.clone()] {
+        #[cfg(windows)]
+        let temporary = PathBuf::from(temporary.to_string_lossy().to_uppercase());
+        let mut known = Repositories::default();
+        let before = known.before(&work.root, &temporary, &|| false);
+        let before = before.unwrap().expect("its state in time");
+        assert!(before.held.is_empty(), "{:?}", before.held.keys());
+        // As another Session has one at the same time.
+        let beside = Own::create(&before.layout, &temporary, "").unwrap();
+        let diff = known.since(&before, &|| false);
+        assert!(diff.is_empty(), "{diff:?}");
+        drop(beside);
+    }
+}
+
+/// The variables for git that Ryuzi was started with, which name another repository, a file to
+/// write to and programs. The test runs itself again with them.
+#[test]
+fn a_persons_variables_for_git_change_nothing() {
+    const ROOT: &str = "RYUZI_TEST_CHANGES_ROOT";
+    if let Some(root) = env::var_os(ROOT).map(PathBuf::from) {
+        let temporary = root.parent().unwrap().join("tmp");
+        let mut known = Repositories::default();
+        let before = known.before(&root, &temporary, &|| false).unwrap();
+        fs::write(root.join("a.txt"), "2\n").unwrap();
+        let diff = known.since(&before.expect("its state"), &|| false);
+        assert_eq!(diff.files.len(), 1, "{diff:?}");
+        assert!(diff.files[0].path.ends_with("a.txt"));
+        return;
+    }
+    let work = Work::new("changes-variables", &[("a.txt", "1\n")]);
+    let other = Work::new("changes-variables-other", &[("b.txt", "1\n")]);
+    let mark = work.scratch.0.join("started");
+    let program = format!("touch '{}'", mark.display().to_string().replace('\\', "/"));
+    let trace = work.scratch.0.join("trace");
+    let other_index = fs::read(other.root.join(".git/index")).unwrap();
+    let output = Command::new(env::current_exe().unwrap())
+        .args(["--exact", "--nocapture"])
+        .arg("adapters::output::git::changes::tests::a_persons_variables_for_git_change_nothing")
+        .env(ROOT, &work.root)
+        .env("GIT_DIR", other.root.join(".git"))
+        .env("GIT_WORK_TREE", &other.root)
+        .env("GIT_INDEX_FILE", other.root.join(".git/index"))
+        .env("GIT_TRACE", &trace)
+        .env("GIT_TRACE2_EVENT", &trace)
+        .env("GIT_EXTERNAL_DIFF", &program)
+        .env("GIT_CONFIG_COUNT", "1")
+        .env("GIT_CONFIG_KEY_0", "core.fsmonitor")
+        .env("GIT_CONFIG_VALUE_0", &program)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{said}{output:?}");
+    assert!(said.contains("1 passed"), "{said}");
+    assert!(!mark.exists() && !trace.exists());
+    assert!(other_index == fs::read(other.root.join(".git/index")).unwrap());
+}
+
+/// A command that removes the repository, or its folder, has a diff that could not be made.
+#[test]
+fn a_repository_that_is_gone_after_the_command_is_not_compared() {
+    for whole in [false, true] {
+        let mut work = Work::new(&format!("changes-gone-{whole}"), &[("a.txt", "1\n")]);
+        let temporary = work.scratch.0.join("tmp");
+        let root = work.root.clone();
+        let before = work.known.before(&root, &temporary, &|| false).unwrap();
+        let gone = if whole { root } else { root.join(".git") };
+        fs::remove_dir_all(gone).unwrap();
+        let diff = work.known.since(&before.unwrap(), &|| false);
+        assert_eq!(diff, ShellDiff::unavailable());
+    }
+}
+
+/// `npm install` where no rule leaves its files out: they are counted, and only the first are read.
+#[test]
+fn thousands_of_new_files_are_counted_without_being_read() {
+    let mut work = Work::new("changes-crowd", &[("a.txt", "1\n")]);
+    for at in 0..3000 {
+        work.write(&format!("z/{}/{at}.js", at % 50), "x\n");
+    }
+    let diff = work.diff(|work| {
+        for at in 0..3000 {
+            work.write(&format!("m/{}/{at}.js", at % 50), "x\n");
+        }
+        work.write("z/0/0.js", "y\n");
+    });
+    assert_eq!((diff.files.len(), diff.more), (5, 2996));
+    assert_eq!((diff.changed.len(), diff.created.len()), (200, 200));
+}

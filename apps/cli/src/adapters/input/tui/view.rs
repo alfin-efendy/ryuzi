@@ -35,7 +35,7 @@ use super::wrap;
 use crate::application::chat::{Billing, CredentialMask};
 use crate::application::tools::team::Part;
 use crate::domain::cross_session;
-use crate::domain::patch::Hunk;
+use crate::domain::working_diff::Edited;
 use crate::domain::workspace::{SettingsError, TrustRoot};
 pub(super) use laid::Laid;
 pub(super) use results::shell_preview;
@@ -886,8 +886,8 @@ pub enum Entry {
         /// The lines the call's input adds and removes, which the focus view counts.
         added: usize,
         removed: usize,
-        /// What it changed, which the panel of /diff shows; none for a notebook's cell.
-        hunks: Arc<[Hunk]>,
+        /// What it changed, which the panel of /diff shows; nothing for a notebook's cell.
+        edited: Arc<Edited>,
     },
     Tool {
         summary: String,
@@ -5050,7 +5050,7 @@ pub(super) mod tests {
             full: None,
             added: 1,
             removed: 1,
-            hunks: Default::default(),
+            edited: Default::default(),
         };
         // The backgrounds of the last '+' row on the screen, at the changed word, the line's end
         // and past it; none when no '+' row is drawn.

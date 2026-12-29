@@ -76,6 +76,46 @@ pub struct Placed {
     pub hunk: Hunk,
 }
 
+/// What a file tool changed in a file, as much of it as is shown.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Edited {
+    pub added: usize,
+    pub removed: usize,
+    pub hunks: Vec<Placed>,
+    /// Whether lines after [`MOST_LINES`] of them are left out.
+    pub cut: bool,
+}
+
+impl Edited {
+    pub fn new(hunks: &[Hunk]) -> Self {
+        let (added, removed) = patch::counts(hunks);
+        let mut lines = 0;
+        let enough = hunks.iter().take_while(|hunk| {
+            let room = lines <= MOST_LINES;
+            lines += hunk.lines.len();
+            room
+        });
+        let enough = enough.count();
+        let (hunks, cut) = cut(placed(hunks[..enough].to_vec()));
+        Self {
+            added,
+            removed,
+            hunks,
+            cut,
+        }
+    }
+
+    /// Of a new file with the text `text`.
+    pub fn created(text: &str) -> Self {
+        let lines = text.split_inclusive('\n');
+        let shown: usize = lines.clone().take(MOST_LINES + 1).map(str::len).sum();
+        Self {
+            added: lines.count(),
+            ..Self::new(&patch::hunks("", &text[..shown]))
+        }
+    }
+}
+
 /// `hunks`, which follow each other in one text, with their places in the new text.
 pub fn placed(hunks: Vec<Hunk>) -> Vec<Placed> {
     let mut moved = 0isize;
@@ -97,6 +137,7 @@ pub fn cut(mut hunks: Vec<Placed>) -> (Vec<Placed>, bool) {
     for placed in &mut hunks {
         cut |= placed.hunk.lines.len() > room;
         placed.hunk.lines.truncate(room);
+        placed.hunk.lines.shrink_to_fit();
         room -= placed.hunk.lines.len();
     }
     hunks.retain(|placed| !placed.hunk.lines.is_empty());
@@ -149,6 +190,28 @@ mod tests {
         let text = unified(&placed, 10_000).unwrap();
         assert!(text.contains("@@ -27 +29 @@\n line 27\n line 28\n line 29\n-line 30\n+thirty\n"));
         assert_eq!(unified(&placed, 20), None);
+    }
+
+    /// A new file's lines are not compared, and what is kept is what comparing them would keep.
+    #[test]
+    fn what_a_tool_changed_is_kept_as_far_as_it_is_shown() {
+        for count in [0, 1, 400, 401, 5000] {
+            let text = numbered(count);
+            let whole = placed(hunks("", &text));
+            let (first, was_cut) = cut(whole.clone());
+            let kept = Edited::created(&text);
+            assert_eq!((kept.added, kept.removed), (count, 0));
+            assert_eq!((&kept.hunks, kept.cut), (&first, was_cut), "{count}");
+            let same: Vec<Hunk> = whole.into_iter().map(|placed| placed.hunk).collect();
+            assert_eq!(kept, Edited::new(&same));
+        }
+        let old = numbered(3000);
+        let new = old.replace("0\n", "0 changed\n");
+        let changes = hunks(&old, &new);
+        let kept = Edited::new(&changes);
+        assert_eq!((kept.added, kept.removed, kept.cut), (300, 300, true));
+        assert_eq!(kept.hunks, cut(placed(changes)).0);
+        assert_eq!(Edited::created("no line end").added, 1);
     }
 
     #[test]

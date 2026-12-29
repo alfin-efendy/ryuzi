@@ -14,6 +14,9 @@ use std::time::{Duration, Instant};
 #[cfg(windows)]
 use crate::adapters::output::tools;
 
+/// How long a run goes on at most before it is looked at again.
+const MOST_PAUSE: Duration = Duration::from_millis(10);
+
 /// `program` with `args` in `dir`, started so that it asks nobody, as the reference starts the git
 /// of a fetch (chunk-61syjq9n.js `_Ee`, which chunk-nxp9v23a.js `d6o` hands to each fetch; by
 /// static reading). The shell owns the console and its screen: what git, Git Credential
@@ -97,6 +100,18 @@ pub(in crate::adapters::output) fn run_capped(
     run_to_end(command, limit, Some(most), false, stopped)
 }
 
+/// Runs `command` as [`run_at_once`] does and also ends it once it wrote more than `most` bytes to
+/// stdout: for a git that starts no other program. To look for what a process left running takes as
+/// long as such a git, and is left out.
+pub(in crate::adapters::output) fn run_alone(
+    command: Command,
+    limit: Duration,
+    most: usize,
+    stopped: &dyn Fn() -> bool,
+) -> Result<Output, Unfinished> {
+    run_to_end(command, limit, Some(most), true, stopped)
+}
+
 fn run_to_end(
     mut command: Command,
     limit: Duration,
@@ -149,7 +164,10 @@ fn run_to_end(
     let overflowed = Arc::new(AtomicBool::new(false));
     let stdout = drain(child.stdout.take(), most, overflowed.clone());
     let stderr = drain(child.stderr.take(), None, Arc::default());
-    let deadline = Instant::now() + limit;
+    let started = Instant::now();
+    let deadline = started + limit;
+    // Looks more often at first, so that a short run is not waited for long after its end.
+    let pause = || (started.elapsed() / 16).clamp(Duration::from_millis(1), MOST_PAUSE);
     let status = loop {
         let status = child.try_wait().map_err(Unfinished::Failed)?;
         if let Some(status) = status {
@@ -158,7 +176,7 @@ fn run_to_end(
         let stop = stopped();
         let over = overflowed.load(Ordering::SeqCst);
         if !stop && !over && Instant::now() < deadline {
-            thread::sleep(Duration::from_millis(10));
+            thread::sleep(pause());
             continue;
         }
         end();
@@ -172,7 +190,7 @@ fn run_to_end(
             ),
         });
     };
-    if most.is_some() {
+    if most.is_some() && !at_once {
         end();
     }
     let stdout = stdout.join().unwrap_or_default();

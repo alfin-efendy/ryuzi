@@ -76,7 +76,7 @@ use crate::adapters::output::credentials::{Change, Protected};
 use crate::adapters::output::plan::AccountUsage;
 use crate::adapters::output::settings::transcript::{Preferences, ViewMode};
 use crate::adapters::output::settings::ModelEdit;
-use crate::adapters::output::{enrollment, mcp, plan, process, themes};
+use crate::adapters::output::{enrollment, files, mcp, plan, process, themes};
 use crate::application::assembly::{self, CommandOutput, Grants, SessionActions};
 use crate::application::chat::{
     replacement, AutomaticSummary, BareLogout, Chat, Credential, Delta, LoginError, LogoutError,
@@ -1274,16 +1274,22 @@ impl Conversation {
         &self.points
     }
 
-    /// Whether a Read deny rule refuses `path`.
-    pub(super) fn read_denied(&self, path: &std::path::Path) -> bool {
-        let judged = tools::judged(&self.judgement);
-        let decided = judged
-            .policy
-            .decide(permission::Call::Read(path), &judged.places);
-        matches!(
-            decided,
-            permission::Decision::Deny(permission::Denial::Path)
-        )
+    /// Which files a Read deny rule refuses, by their name or by where a link leads.
+    pub(super) fn read_denials(&self) -> impl Fn(&std::path::Path) -> bool {
+        let judged = tools::judged(&self.judgement).clone();
+        let followed = permission::Places {
+            working: (judged.places.working.iter())
+                .map(|folder| files::followed(folder))
+                .collect(),
+            home: judged.places.home.clone(),
+        };
+        move |path| {
+            let denied = |path: &std::path::Path, places| {
+                let decided = judged.policy.decide(permission::Call::Read(path), places);
+                matches!(decided, permission::Decision::Deny(_))
+            };
+            denied(path, &judged.places) || denied(&files::followed(path), &followed)
+        }
     }
 
     /// The prompts a restore can go back to: the line, the entries above it, and its number.
@@ -2208,6 +2214,7 @@ impl Conversation {
         self.footer.clear();
         self.session_name = None;
         self.job_reports.leave_conversation();
+        self.attached = None;
         self.session_color = None;
         self.session_title = None;
         self.generate_titles = false;

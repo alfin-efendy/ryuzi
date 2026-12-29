@@ -360,7 +360,7 @@ impl<E: Effects> Actions<E> {
             return Some(ShellDiff::skipped());
         }
         let mut diff = self.effects.files_changed(before?, cancel);
-        diff.hide(|path| self.read_denied(Path::new(path)));
+        diff.hide(|path| self.read_denied_where_it_leads(Path::new(path)));
         (!diff.is_empty()).then_some(diff)
     }
 

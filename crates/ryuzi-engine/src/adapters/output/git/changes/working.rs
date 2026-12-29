@@ -41,11 +41,11 @@ pub fn in_repository(folder: &Path) -> bool {
     files::repository_root(folder).is_some()
 }
 
-/// The uncommitted changes of the repository around `folder`. It waits for git: never on the
-/// thread that draws.
-pub fn working_diff(folder: &Path) -> WorkingDiff {
+/// The uncommitted changes of the repository around `folder`, unless `stopped` ends it early. It
+/// waits for git: never on the thread that draws.
+pub fn working_diff(folder: &Path, stopped: &(dyn Fn() -> bool + Sync)) -> WorkingDiff {
     let started = Instant::now();
-    let late = || started.elapsed() > WHOLE;
+    let late = || stopped() || started.elapsed() > WHOLE;
     let read = || {
         read(
             &files::repository_root(folder)?,
@@ -58,39 +58,25 @@ pub fn working_diff(folder: &Path) -> WorkingDiff {
 
 /// The changes of the repository at `root`; `temporary` holds Ryuzi's own git directory meanwhile.
 fn read(root: &Path, temporary: &Path, stopped: Stopped<'_>) -> Option<WorkingDiff> {
-    let layout = Layout::read(root, stopped)?;
+    let layout = Layout::read(root, temporary, stopped)?;
     if layout.under_way() {
         return Some(WorkingDiff::Merging);
     }
-    let own = Own::create(
-        &layout,
-        temporary,
-        "* -filter -ident -working-tree-encoding\n",
-    )?;
+    let own = Own::create(&layout, temporary, "* -filter\n")?;
     let copy = own.copy("index", &index(&layout)?, &layout)?;
     let ask = |args: &[&str], most: usize| {
         let command = layout.command(&own.0, &copy, args);
-        let output = unattended::run_capped(command, LIMIT, most, stopped)?;
+        let output = unattended::run_alone(command, LIMIT, most, stopped)?;
         match output.status.success() {
             true => Ok(String::from_utf8_lossy(&output.stdout).into_owned()),
             false => Err(Unfinished::Failed(std::io::Error::other("git failed"))),
         }
     };
-    let head = unattended::command(
-        &layout.git,
-        root,
-        &["rev-parse", "--verify", "--quiet", "HEAD"],
-    );
-    let head = unattended::run(head, LIMIT, stopped).ok()?;
-    let committed = match head.status.code() {
-        Some(0) => true,
-        Some(1) => false,
-        _ => return None,
-    };
-    let base = match committed {
-        true => String::from_utf8(head.stdout).ok()?,
+    let committed = layout.commit.is_some();
+    let base = match layout.commit.clone() {
+        Some(commit) => commit,
         // The tree without a file.
-        false => ask(&["hash-object", "-t", "tree", "--stdin"], MOST_NAMED).ok()?,
+        None => ask(&["hash-object", "-t", "tree", "--stdin"], MOST_NAMED).ok()?,
     };
     let base = base.trim();
 
@@ -120,7 +106,12 @@ fn read(root: &Path, temporary: &Path, stopped: Stopped<'_>) -> Option<WorkingDi
     if committed {
         let others = ["ls-files", "-z", "--others", "--exclude-standard"];
         let others = ask(&others, MOST_NAMED).ok()?;
-        for path in others.split('\0').filter(|path| !path.is_empty()) {
+        let ours = |path: &str| {
+            let ours = layout.ours.as_deref();
+            ours.is_some_and(|ours| path.starts_with(ours))
+        };
+        let others = others.split('\0');
+        for path in others.filter(|path| !path.is_empty() && !ours(path)) {
             changes.files += 1;
             if listed.len() < MOST_LISTED {
                 listed.push(ChangedFile {
