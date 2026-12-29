@@ -142,6 +142,21 @@ fn a_run_that_ends_stops_its_automatic_update() {
     });
 }
 
+/// In safe mode no automatic update begins, where the run above asks the server at once.
+#[test]
+fn a_run_in_safe_mode_updates_nothing() {
+    let env = json!({"FORCE_AUTOUPDATE_PLUGINS": "1"});
+    assert_copy_stays(env, |run| {
+        let argv = ["-p", "hi", "--safe-mode"].map(str::to_owned);
+        let said = run.print_until(&argv, "Done.", |_| {
+            std::thread::sleep(Duration::from_secs(3));
+        });
+        assert_eq!(said, ("Done.\n".into(), String::new(), 0));
+        let asked = run.left(Vec::new()).requests;
+        assert!(asked.is_empty(), "{asked:?}");
+    });
+}
+
 /// An install that is stopped while it refreshes the marketplace goes no further.
 #[test]
 fn a_stopped_install_goes_no_further_than_its_refresh() {

@@ -11,6 +11,9 @@
 #[path = "background/attach.rs"]
 mod attach;
 mod common;
+#[allow(dead_code, reason = "shared with the safe mode tests")]
+#[path = "common/customized.rs"]
+mod customized;
 #[path = "background/disabled.rs"]
 mod disabled;
 #[path = "background/fence.rs"]
@@ -37,6 +40,8 @@ mod respawn;
 mod restart;
 #[path = "background/resume.rs"]
 mod resume;
+#[path = "background/safe_mode.rs"]
+mod safe_mode;
 #[path = "background/slash.rs"]
 mod slash;
 #[path = "background/worktree.rs"]

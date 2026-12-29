@@ -2,6 +2,7 @@
 //! fixtures/extensions/skills-panel-120x40.json).
 
 use super::{view, wrap, Key};
+use crate::adapters::output::safe_mode::{self, By};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Skill {
@@ -49,6 +50,9 @@ impl Panel {
     }
 
     pub fn rows(&self, width: usize, height: usize) -> Vec<String> {
+        if let Some(by) = safe_mode::by().filter(|_| self.entries.is_empty()) {
+            return safe_mode_rows(by, width);
+        }
         let count = self.entries.len();
         // chunk-0qyk3mjm.js O(n.length,"skill"), chunk-wpg1dt0m.js function O.
         let noun = if count == 1 { "skill" } else { "skills" };
@@ -74,6 +78,22 @@ impl Panel {
         rows.push("  ↑/↓ to navigate · Esc to close".into());
         rows.iter().map(|row| view::cut(row, width)).collect()
     }
+}
+
+/// The panel in safe mode, which loads no skill to list
+/// (fixtures/settings/safe-mode-120x40.json, skills).
+fn safe_mode_rows(by: By, width: usize) -> Vec<String> {
+    let way = by.way_out();
+    let rows = [
+        "▔".repeat(width),
+        "  Skills".into(),
+        String::new(),
+        "  No skills yet".into(),
+        format!("  Custom skills are off in safe mode · {way} to load them"),
+        String::new(),
+        "  Esc to close".into(),
+    ];
+    rows.iter().map(|row| view::cut(row, width)).collect()
 }
 
 // modules/chunk-0qyk3mjm.js Fae(Xrn(h,S)). Xrn and bAa (chunk-apeq4vjx.js)

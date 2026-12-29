@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
-use super::profile;
+use super::{profile, safe_mode};
 
 /// The largest theme file that is read, in bytes; a larger one is skipped.
 pub const MAX_BYTES: u64 = 262_144;
@@ -39,9 +39,11 @@ pub fn folder() -> Option<PathBuf> {
     profile::data_dir().map(|dir| dir.join("themes"))
 }
 
-/// The theme files of the profile's themes folder, by file name, and the files skipped.
+/// The theme files of the profile's themes folder, by file name, and the files skipped; none in
+/// safe mode.
 pub fn read() -> (Vec<ThemeFile>, Vec<Skipped>) {
-    folder().map(|folder| read_in(&folder)).unwrap_or_default()
+    let folder = folder().filter(|_| !safe_mode::on());
+    folder.map(|folder| read_in(&folder)).unwrap_or_default()
 }
 
 fn read_in(folder: &Path) -> (Vec<ThemeFile>, Vec<Skipped>) {

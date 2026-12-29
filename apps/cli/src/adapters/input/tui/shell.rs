@@ -44,7 +44,7 @@ use crate::adapters::input::debug::command as debug_command;
 use crate::adapters::input::session::{self as sessions, Opened};
 use crate::adapters::output::frame_timing::{self, Phases};
 use crate::adapters::output::{
-    clipboard, commands, daemon, files, history, process, profile, settings,
+    clipboard, commands, daemon, files, history, process, profile, safe_mode, settings,
 };
 use crate::application::assembly::Grants;
 use crate::application::hooks::Hook;
@@ -2222,7 +2222,10 @@ impl Shell<'_> {
                 let folder = folder.as_deref().unwrap_or(&self.workspace);
                 batch::expansion(&invocation.args, files::repository_root(folder).is_some())
             }
-            statusline::NAME => statusline::prompt(&invocation.args),
+            statusline::NAME => match safe_mode::by() {
+                Some(by) => statusline::refusal(by.way_out()),
+                None => statusline::prompt(&invocation.args),
+            },
             _ => {
                 let persistent = self.conversation.persistent_loops();
                 let tasks = || self.conversation.loop_tasks();
@@ -2289,6 +2292,9 @@ impl Shell<'_> {
             .map(|(_, count)| count)
             .sum();
         let changes = match (added, removed) {
+            (0, 0) if safe_mode::on() => {
+                "none added or removed; custom skills are disabled in safe mode".to_owned()
+            }
             (0, 0) => "none added or removed".to_owned(),
             (added, 0) => format!("{added} added"),
             (0, removed) => format!("{removed} removed"),

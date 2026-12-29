@@ -21,7 +21,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use super::workflow::QuickJs;
-use super::{files, profile, settings};
+use super::{files, profile, safe_mode, settings};
 use crate::application::workflow::lookup::{self, Definition, Found, Source};
 use crate::application::workflow::scripts::{slug, Scope};
 use crate::application::workflow::SCRIPT_BYTES;
@@ -41,8 +41,12 @@ pub struct Discovered {
 }
 
 /// The custom workflows a lookup from `cwd` finds; `print` for print mode, whose untrusted
-/// working directory reads every folder ([`untrusted_owners`]).
+/// working directory reads every folder ([`untrusted_owners`]). None in safe mode, which leaves
+/// the bundled ones.
 pub fn discover(cwd: &Path, print: bool) -> Discovered {
+    if safe_mode::on() {
+        return Discovered::default();
+    }
     let home = profile::home_dir();
     let user = profile::data_dir().map(|dir| dir.join("workflows"));
     let folders: Vec<PathBuf> = project_folders(cwd, home.as_deref())

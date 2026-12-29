@@ -114,7 +114,7 @@ The survey of 2026-12-17 traced 43 capabilities over F07 and F09 (notes in the r
 - The three file sources, their precedence for `model`, `env` and the permission rules, the trust dialog and its scope, concurrent trust grants and the print-mode untrusted notices are delivered and pinned by `apps/cli/tests/print.rs`, `apps/cli/tests/terminal_shell.rs` and `apps/cli/tests/tool_loop.rs`.
 - The permission rule forms, `--allowedTools`, `--disallowedTools`, `--add-dir` and `permissions.additionalDirectories` are delivered for the measured print cases. The `/permissions` panel and `/add-dir` are built, and several of their later fixtures are compared by no test.
 - An invalid file is skipped, and the Settings Error dialog works, but print mode writes no notice for a skipped file.
-- `--settings` is accepted only to turn bypass mode off. `--setting-sources`, `--safe-mode` and `--restricted` are shown in help only. File-based managed settings, policy helpers and the source locks are not built, and `/config` does not run.
+- `--settings` is accepted only to turn bypass mode off. `--setting-sources` and `--restricted` are shown in help only, and `--safe-mode` turns every customization source off (R7). File-based managed settings, policy helpers and the source locks are not built, and `/config` does not run.
 - Ryuzi withholds more than the reference in an untrusted print run: values that change a request's destination or credentials (ADR 0006), and project hooks and servers (ADR 0052).
 - The verbatim register part of this family is [research/register.md](research/register.md).
 
@@ -152,7 +152,7 @@ The survey of 2026-12-17 traced 43 capabilities over F07 and F09 (notes in the r
 
 ## Behaviour, edge cases and errors
 
-- An option Ryuzi parses but does not implement (`--setting-sources`, `--safe-mode`, `--restricted`) is refused with `ryuzi: unsupported invocation` and exit 1 until its row is delivered. The reference accepts it; the ledger row states the gap.
+- An option Ryuzi parses but does not implement (`--setting-sources`, `--restricted`) is refused with `ryuzi: unsupported invocation` and exit 1 until its row is delivered. The reference accepts it; the ledger row states the gap.
 - A project value that would broaden authority in an untrusted workspace (an allow rule, an added directory, a tracked local file's grants) is dropped with a notice, never applied silently.
 - Managed settings are unmeasured until their tickets record them in the disposable Docker container, which writes no folder or registry key of the development machine (product-parity/D35). Until then their gap names that measurement. The Windows folder path and the HKLM and HKCU policy keys stay on static reading until a disposable Windows machine exists.
 - A fixture that records a case no Ryuzi test compares leaves its row `partial` or `measured`, with the fixture named in the gap.

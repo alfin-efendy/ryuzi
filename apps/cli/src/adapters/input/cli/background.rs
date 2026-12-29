@@ -25,11 +25,13 @@ use super::{
     UsageError,
 };
 use crate::adapters::output::{
-    agents as agent_files, daemon, history, plugins, process, profile, repository, settings,
+    agents as agent_files, daemon, history, plugins, process, profile, repository, safe_mode,
+    settings,
 };
 use crate::application::tools::agent;
 use crate::domain::background::{
     self, ColdStart, CopyReason, Launch, Lookup, Resumed, Resumption, SessionOptions, IDLE_DETAIL,
+    SAFE_MODE,
 };
 
 /// `--bg` with `--print` (chunk-06334fgv.js, `Bt`).
@@ -70,9 +72,10 @@ static AGENTS_FLAGS: [&str; 6] = [
 /// A launch that may bypass permissions before a person agreed to it in the shell
 /// (bg-launch-options-piped.json, `bypass`).
 const BYPASS_UNCONFIRMED: &str = "--bg with bypassPermissions requires accepting the disclaimer first. Run `ryuzi --dangerously-skip-permissions` once interactively.";
-/// The options of `--bg` that take no value: those the agent view forwards, and `--yolo`
-/// (ADR 0061).
-const FLAGS: [&str; 5] = [
+/// The options of `--bg` that take no value: those the agent view forwards, `--yolo` (ADR 0061)
+/// and `--safe-mode`.
+const FLAGS: [&str; 6] = [
+    SAFE_MODE,
     "--strict-mcp-config",
     "--restricted",
     "--dangerously-skip-permissions",
@@ -569,6 +572,23 @@ fn resolved(mut options: Vec<String>, workspace: &Path) -> Result<Vec<String>, S
     Ok(options)
 }
 
+/// The `options` of a launch in safe mode, by the option, which its parser takes out, or by the
+/// variable, which the Session's process does not get: `--safe-mode` among those after the mark,
+/// so that the Session is in safe mode too, and stays in it each time it is started again. The
+/// comparator keeps it for its option alone (fixtures/settings/safe-mode-print.json, background).
+fn in_safe_mode(mut options: Vec<String>) -> Vec<String> {
+    let mark = options.iter().position(|word| word == background::LAUNCHED);
+    let mark = mark.unwrap_or_else(|| {
+        // Only a worktree stands before the mark.
+        let mode = options.iter().position(|word| word == "--permission-mode");
+        let at = mode.unwrap_or(options.len());
+        options.insert(at, background::LAUNCHED.to_owned());
+        at
+    });
+    options.insert(mark + 1, SAFE_MODE.to_owned());
+    options
+}
+
 /// The values of `option` among `words`, each option's value after its name.
 fn values<'a>(words: &'a [String], option: &'a str) -> impl Iterator<Item = &'a str> {
     (words.windows(2))
@@ -654,6 +674,15 @@ pub fn launch(
     if let Some((Some(Resumption::Continue(Some(job))), _)) = &taken {
         workspace = PathBuf::from(job["cwd"].as_str().unwrap_or_default());
     }
+    let options = match safe_mode::on() {
+        // The Session would go on with the options its job keeps, or with none.
+        true if taken.is_some() => {
+            let message = "Error: `ryuzi --bg` does not support --safe-mode with --resume yet.";
+            return refuse(message, 1);
+        }
+        true => in_safe_mode(options),
+        false => options,
+    };
     let options = match resolved(options, &workspace) {
         Ok(options) => options,
         Err(message) => {
@@ -1985,6 +2014,43 @@ mod tests {
         }
     }
 
+    /// fixtures/settings/safe-mode-print.json, `background`: the Session's options say that its
+    /// launch was in safe mode, behind the mark, and its process takes them.
+    #[test]
+    fn a_launch_in_safe_mode_gives_its_session_the_option() {
+        for (given, expected) in [
+            (&[][..], &["--launched", "--safe-mode"][..]),
+            (
+                &["--permission-mode", "plan"],
+                &["--launched", "--safe-mode", "--permission-mode", "plan"],
+            ),
+            (
+                &["-w", "tree", "--permission-mode", "plan"],
+                &[
+                    "-w",
+                    "tree",
+                    "--launched",
+                    "--safe-mode",
+                    "--permission-mode",
+                    "plan",
+                ],
+            ),
+            (&["-w"], &["-w", "--launched", "--safe-mode"]),
+            (
+                &["-w", "tree", "--launched", "--model", "m"],
+                &["-w", "tree", "--launched", "--safe-mode", "--model", "m"],
+            ),
+        ] {
+            let options = in_safe_mode(given.iter().map(|word| (*word).to_owned()).collect());
+            assert_eq!(options, expected, "{given:?}");
+            let id = "0c12c12c-1111-4222-8333-c12c12c00001";
+            let words = [&["--session-id", id][..], expected, &["--", "Go on."]].concat();
+            assert!(hosted(&words, Some("0c12c12c")).is_some(), "{words:?}");
+            let words: Vec<_> = words.iter().map(std::ffi::OsString::from).collect();
+            assert!(super::super::safe_mode(&words), "{words:?}");
+        }
+    }
+
     /// slash-background-120x40.json `expected.job.respawnFlags`: the process of a handed-over
     /// Session reads the shell's launch options as that shell did, and a wake takes them again.
     #[test]
@@ -2027,6 +2093,9 @@ mod tests {
         let mut woken = vec!["--resume", id];
         woken.extend(options);
         assert_eq!(taken(&woken), Some((None, false, model.clone(), 1)));
+        // The mode of the shell's launch goes along (safe-mode-print.json, `background`).
+        let safe = [&["--resume", id, "--safe-mode"][..], &options].concat();
+        assert_eq!(taken(&safe), Some((None, false, model.clone(), 1)));
         // slash-background-state-120x40.json, `effort`: a level the person chose leads them.
         let level = [&["--resume", id, "--effort", "max"][..], &options].concat();
         assert_eq!(taken(&level), Some((None, false, model.clone(), 1)));

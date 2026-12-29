@@ -498,7 +498,7 @@ fn parse_words(args: &[&str]) -> Result<Invocation, UsageError> {
     }
     let words = split_combined(args.iter().map(|word| (*word).to_owned()).collect());
     let args: Vec<&str> = words.iter().map(String::as_str).collect();
-    let args = without_screen_reader(&args);
+    let args = without(SCREEN_READER, &args);
     if let Some(launch) = tmux::parse(&args) {
         return launch;
     }
@@ -566,8 +566,10 @@ fn parse_prefilled(args: &[&str]) -> Result<Invocation, UsageError> {
     Ok(invocation)
 }
 
-/// [`parse_words`] once combined flags are split and the prefill options taken out.
+/// [`parse_words`] once combined flags are split and the prefill options taken out. The launch
+/// has read `--safe-mode` itself ([`safe_mode`]).
 fn parse_split(args: &[&str]) -> Result<Invocation, UsageError> {
+    let args = &without(SAFE_MODE, args)[..];
     let version = |verbose| Ok(Invocation::Version { verbose });
     let shell = |reopen, model| {
         Ok(Invocation::Interactive {
@@ -960,6 +962,7 @@ const SHELL_OPTIONS: &[(&[&str], Values, bool)] = &[
     (&["--session-id"], Values::One, false),
     (&["--fork-session"], Values::None, false),
     (&[SCREEN_READER], Values::None, true),
+    (&[SAFE_MODE], Values::None, true),
     (&[TEAMMATE_MODE], Values::One, true),
     (&[hidden::PROACTIVITY], Values::One, true),
 ];
@@ -975,12 +978,23 @@ const SCREEN_READER: &str = "--ax-screen-reader";
 /// `--`, in a launch that does not start with a command word.
 pub fn screen_reader(args: &[OsString]) -> bool {
     let words: Vec<&str> = args.iter().filter_map(|arg| arg.to_str()).collect();
-    without_screen_reader(&words).len() < words.len()
+    without(SCREEN_READER, &words).len() < words.len()
 }
 
-/// `args` without the screen-reader option, which a launch that starts with a command word keeps
-/// for the command, and which no word after `--` is.
-fn without_screen_reader<'a>(args: &[&'a str]) -> Vec<&'a str> {
+/// The option that starts a launch without customizations, read wherever it stands before any
+/// `--` (fixtures/settings/safe-mode-print.json, after-dashes).
+pub use crate::domain::background::SAFE_MODE;
+
+/// Whether a launch with `args` gives `--safe-mode`. The words a background Session's process
+/// starts with are its launch's, and are read alike.
+pub fn safe_mode(args: &[OsString]) -> bool {
+    let words: Vec<&str> = args.iter().filter_map(|arg| arg.to_str()).collect();
+    without(SAFE_MODE, &words).len() < words.len()
+}
+
+/// `args` without the option `flag`, which a launch that starts with a command word keeps for
+/// the command, and which no word after `--` is.
+fn without<'a>(flag: &str, args: &[&'a str]) -> Vec<&'a str> {
     if args
         .first()
         .is_some_and(|word| hidden::may_name_command(word))
@@ -991,7 +1005,7 @@ fn without_screen_reader<'a>(args: &[&'a str]) -> Vec<&'a str> {
     let mut words = args.iter().copied();
     while let Some(word) = words.next() {
         match word {
-            SCREEN_READER => continue,
+            word if word == flag => continue,
             // The draft, the pipe path and the teammate values are kept verbatim.
             word if hidden::TEAMMATE_OPTIONS.contains(&word)
                 || matches!(
@@ -2702,6 +2716,42 @@ mod tests {
             parsed(&["-p", "hi", "--ax-screen-reader"]),
             Ok(Invocation::Print(_))
         ));
+    }
+
+    /// fixtures/settings/safe-mode-print.json, `after-dashes`, and safe-mode-120x40.json, `exit`.
+    #[test]
+    fn the_safe_mode_option_counts_wherever_it_stands() {
+        let words = |args: &[&str]| args.iter().map(OsString::from).collect::<Vec<_>>();
+        for args in [
+            &["--safe-mode"][..],
+            &["--model", "m", "--safe-mode"],
+            &["--safe-mode", "--resume", "3b9c2f4e"],
+        ] {
+            assert!(
+                matches!(parsed(args), Ok(Invocation::Interactive { .. })),
+                "{args:?}"
+            );
+            assert!(safe_mode(&words(args)), "{args:?}");
+        }
+        for args in [
+            &["-p", "hi", "--safe-mode"][..],
+            &["--safe-mode", "-p", "hi"],
+        ] {
+            assert!(matches!(parsed(args), Ok(Invocation::Print(_))), "{args:?}");
+            assert!(safe_mode(&words(args)), "{args:?}");
+        }
+        for args in [
+            &["--", "--safe-mode"][..],
+            &["-p", "--", "--safe-mode"],
+            &["--prefill", "--safe-mode"],
+            &["mcp", "--safe-mode"],
+        ] {
+            assert!(!safe_mode(&words(args)), "{args:?}");
+        }
+        assert_eq!(
+            resume_flags(&words(&["--model", "m", "--safe-mode"])),
+            "--model m --safe-mode"
+        );
     }
 
     /// chunk-ht86dyvc.js: `--messaging-socket-path <path>` names an interactive launch's inbox,

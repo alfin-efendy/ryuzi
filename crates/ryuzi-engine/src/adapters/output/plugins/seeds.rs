@@ -11,7 +11,7 @@ use super::marketplaces::listed_elsewhere;
 use super::{
     from_home, inside, known_marketplaces, manifest_path, plugins_dir, read_object, write_json,
 };
-use crate::adapters::output::{profile, settings};
+use crate::adapters::output::{profile, safe_mode, settings};
 use crate::domain::plugin::{self, name, Scope};
 
 /// The seed folders, as the variable lists them.
@@ -37,7 +37,11 @@ pub(super) fn holding(location: &Path) -> Option<PathBuf> {
 /// Registers the marketplaces of the seed folders for the session that begins in `workspace`: each
 /// that is there, from the first folder that has it. What the user added or declares under the same
 /// name stays. With an enabled plugin that is not installed, an empty list of installs is made.
+/// Nothing is registered in safe mode.
 pub fn register(workspace: &Path) {
+    if safe_mode::on() {
+        return;
+    }
     let seeds = folders();
     let Some(folder) = profile::data_dir()
         .as_deref()

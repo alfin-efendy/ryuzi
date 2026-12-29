@@ -161,6 +161,9 @@ pub struct Judgement {
     /// With RYUZI_DISABLE_CRON set to a true value: no Cron tool is offered or found
     /// (fixtures/background/cron-print.json, disabled).
     pub(super) no_cron: bool,
+    /// In safe mode, which the launch puts in RYUZI_SAFE_MODE: the Workspace's file of scheduled
+    /// jobs is neither read nor written.
+    pub(super) safe_mode: bool,
     /// With RYUZI_LOOP_KEEPALIVE set to a true value: the shell gives a dynamic /loop whose tick
     /// schedules nothing one fallback wake-up.
     pub keep_loops: bool,
@@ -873,6 +876,7 @@ impl<E: Effects> Actions<E> {
                 coordinator: None,
                 cron: Default::default(),
                 no_cron: false,
+                safe_mode: false,
                 keep_loops: false,
                 persistent_loops: false,
                 proactivity: None,
@@ -934,8 +938,9 @@ impl<E: Effects> Actions<E> {
     }
 
     /// Takes the switches of the Cron tools and of /loop from the environment (ADR 0004), each
-    /// on for a true value: RYUZI_DISABLE_CRON turns the tools and /loop off,
-    /// RYUZI_LOOP_KEEPALIVE and RYUZI_LOOP_PERSISTENT change how a loop goes on.
+    /// on for a true value: RYUZI_DISABLE_CRON turns the tools and /loop off, RYUZI_SAFE_MODE
+    /// leaves the jobs on disk alone, RYUZI_LOOP_KEEPALIVE and RYUZI_LOOP_PERSISTENT change how a
+    /// loop goes on.
     pub fn with_cron(self, var: impl Fn(&str) -> Option<String>) -> Self {
         let on = |name| {
             let value = var(name).map(|value| value.trim().to_ascii_lowercase());
@@ -944,6 +949,7 @@ impl<E: Effects> Actions<E> {
         {
             let mut judged = self.judged();
             judged.no_cron = on("RYUZI_DISABLE_CRON");
+            judged.safe_mode = on("RYUZI_SAFE_MODE");
             judged.keep_loops = on("RYUZI_LOOP_KEEPALIVE");
             judged.persistent_loops = on("RYUZI_LOOP_PERSISTENT");
         }

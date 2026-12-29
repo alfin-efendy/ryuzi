@@ -43,6 +43,7 @@ pub mod quota;
 #[cfg(any(test, feature = "testing"))]
 pub mod recording;
 pub mod repository;
+pub mod safe_mode;
 mod saved_accounts;
 mod search;
 pub mod settings;

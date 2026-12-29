@@ -17,6 +17,7 @@ use super::rewind;
 use super::theme::Level;
 use super::view::{self, Entry, Frame, COMMAND, DETAILED_FOOTER, PRODUCT, VERSION};
 use super::wrap;
+use crate::adapters::output::safe_mode;
 use crate::application::tools::bash::NO_OUTPUT;
 
 /// The first frame waits this long after the banner unless a key comes first.
@@ -166,6 +167,7 @@ pub(super) fn lines(
     if !frame.workspace.is_empty() {
         lines.push(frame.workspace.to_owned());
     }
+    lines.extend(safe_mode::by().into_iter().flat_map(view::safe_mode_texts));
     for text in [&frame.info, &frame.startup, &frame.announcement]
         .into_iter()
         .flatten()
