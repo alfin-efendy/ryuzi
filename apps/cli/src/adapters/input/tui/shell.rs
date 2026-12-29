@@ -28,7 +28,7 @@ use super::result_clicks::{Hover, Target};
 use super::selection::{self, Cell, Selection};
 use super::skills::{Invocation, Refusal as CommandRefusal, Skills, Update};
 use super::spelling::Spelling;
-use super::status_line::StatusLine;
+use super::status_line::{self, StatusLine};
 use super::subagent_line::SubagentLine;
 use super::terminal::{self, Console, Event};
 use super::theme;
@@ -55,6 +55,7 @@ use crate::domain::looping;
 use crate::domain::permission::{self, Mode, Source};
 use crate::domain::renderer::{self, Renderer};
 use crate::domain::session::Entrypoint;
+use crate::domain::statusline;
 use crate::domain::worktree::{self, leaving::Leaving};
 
 /// How long 'Pending wakeup cancelled' stands: it still showed 7.2 s after the key and was gone
@@ -152,6 +153,8 @@ pub(super) struct Shell<'a> {
     /// The terminal title and progress state, written once the composer runs.
     pub(super) status: Option<terminal::Status>,
     pub(super) status_line: Option<StatusLine>,
+    /// Where the status line comes from, while the shell runs.
+    pub(super) status_files: Option<status_line::Files>,
     /// The screen-reader mode's state, when it is on.
     pub(super) reader: Option<Reader>,
     /// Where the decorated renderer shows the caret.
@@ -881,7 +884,10 @@ impl Shell<'_> {
                     self.conversation
                         .login(&provider, line, &mut self.transcript)
                 }
-                Effect::Transcript(entry) => self.transcript.push(entry),
+                Effect::Transcript(entry) => {
+                    self.conversation.end_leave();
+                    self.transcript.push(entry)
+                }
                 Effect::Focus(line) => self.toggle_focus(line),
                 // Without a prompt it does not wait for a running Turn or for queued messages,
                 // which stay behind (fixtures/background/slash-background-120x40.json, `busy`
@@ -1811,7 +1817,9 @@ impl Shell<'_> {
                 // The bundled prompt commands, which have no file.
                 Effect::SubmitCommand(invocation) if invocation.command.file.is_none() => {
                     match invocation.command.name.as_str() {
-                        batch::NAME | looping::NAME => self.run_bundled(invocation, now),
+                        batch::NAME | looping::NAME | statusline::NAME => {
+                            self.run_bundled(invocation, now)
+                        }
                         _ => self.debug(invocation, now),
                     }
                 }
@@ -2062,6 +2070,9 @@ impl Shell<'_> {
             self.workspace = launched.original;
             self.trusted = profile::workspace_trusted(&self.workspace);
             self.conversation.launch_from(&self.workspace);
+            if let Some(files) = &self.status_files {
+                files.follow(self.trusted.then(|| self.workspace.clone()));
+            }
         }
     }
 
@@ -2154,7 +2165,7 @@ impl Shell<'_> {
     /// The bundled /loop, whose instruction its arguments and the user's loop.md choose
     /// (fixtures/background/loop-120x40.json, loop-lifetime-print.json), and /batch, whose
     /// prompt depends on whether the folder the Session works in is in a git repository
-    /// (batch-command-120x40.json).
+    /// (batch-command-120x40.json), and /statusline (terminal/statusline-setup-120x40.json).
     fn run_bundled(&mut self, invocation: Invocation, now: Instant) {
         let body = match invocation.command.name.as_str() {
             batch::NAME => {
@@ -2162,6 +2173,7 @@ impl Shell<'_> {
                 let folder = folder.as_deref().unwrap_or(&self.workspace);
                 batch::expansion(&invocation.args, files::repository_root(folder).is_some())
             }
+            statusline::NAME => statusline::prompt(&invocation.args),
             _ => {
                 let persistent = self.conversation.persistent_loops();
                 let tasks = || self.conversation.loop_tasks();
@@ -3013,6 +3025,9 @@ impl Shell<'_> {
         // screen. Switching renderers later keeps the current transcript position.
         drawing.printed = 0;
         let mut first = picked;
+        // Before the settings are read, so that no change falls in between.
+        let files = status_line::Files::watch(self.workspace.clone(), console.waker());
+        self.status_files = Some(files);
         let terminal_settings = settings::terminal_settings(&self.workspace);
         // Shell::run starts only after the Workspace trust dialog has been accepted.
         self.composer.keybindings =
@@ -4016,6 +4031,9 @@ impl Shell<'_> {
         } else if self.first_composer {
             self.first_composer = false;
             self.composer.post_effort(self.conversation.effort_notice());
+        }
+        if let Some(config) = (self.status_files.as_ref()).and_then(status_line::Files::changed) {
+            self.status_line = StatusLine::renewed(self.status_line.take(), config);
         }
         if let Some(mut line) = self.status_line.take() {
             line.update(self, (width, height));

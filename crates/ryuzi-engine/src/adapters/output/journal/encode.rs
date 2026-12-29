@@ -18,6 +18,7 @@ fn rule_source(source: Source) -> &'static str {
         Source::Local => "localSettings",
         Source::CliArg => "cliArg",
         Source::Session => "session",
+        Source::Command => "command",
     }
 }
 
@@ -29,6 +30,7 @@ pub(super) fn rule_source_from(name: &str) -> Option<Source> {
         Source::Local,
         Source::CliArg,
         Source::Session,
+        Source::Command,
     ];
     (sources.into_iter()).find(|source| rule_source(*source) == name)
 }
@@ -46,6 +48,7 @@ fn skill_decision(decision: SkillDecision) -> Value {
             let source = match rule {
                 Source::User | Source::Project | Source::Local => "user_permanent",
                 Source::CliArg | Source::Session => "user_temporary",
+                Source::Command => "config",
             };
             json!({"decision":"accept","source":source,"reasonType":"rule",
                 "ruleSource":rule_source(rule)})

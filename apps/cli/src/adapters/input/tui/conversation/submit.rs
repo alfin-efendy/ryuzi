@@ -3,6 +3,8 @@ use super::loops::Scheduled;
 use super::*;
 use crate::application::session::ToolRecord;
 use crate::domain::looping;
+use crate::domain::permission::Rule;
+use crate::domain::statusline;
 use crate::domain::worktree::resuming;
 
 impl Conversation {
@@ -101,6 +103,7 @@ impl Conversation {
 
     /// Starts the automatic `compaction` that goes before `waiting`, whose line is `line`.
     fn compact_before(&mut self, compaction: PromptCompaction, line: String, waiting: Waiting) {
+        self.end_leave();
         let path = self.journal.as_ref().and_then(transcript_path);
         self.start_operation(line, "Compacting conversation…".into(), move |stop| {
             let (summary, _) = compaction
@@ -128,6 +131,10 @@ impl Conversation {
         let debug_command = invocation
             .as_ref()
             .is_some_and(|i| i.command.file.is_none() && i.command.name == "debug");
+        let granted = (invocation.as_ref())
+            .filter(|i| i.command.file.is_none() && i.command.name == statusline::NAME)
+            .map(|_| statusline::grants())
+            .unwrap_or_default();
         // The images whose chips the prompt holds follow its text in its message, then the paths
         // they are stored at, and a row under its echo shows each chip
         // (fixtures/terminal/image-paste-120x40.json, explore).
@@ -201,6 +208,7 @@ impl Conversation {
                     self.fallback.as_ref(),
                     Some(submission.draft),
                     (recorded, mode, true),
+                    (&self.judgement, granted),
                     attached,
                     hooks,
                     now,
@@ -245,6 +253,8 @@ impl Conversation {
     /// command's notification leaves only its row ([`Conversation::notify`]).
     pub(super) fn unrecorded(&mut self, failure: &PromptFailure, transcript: &mut Vec<Entry>) {
         let mut running = self.running.take();
+        // Its command does nothing, so what works in the background gains nothing by it.
+        self.end_leave();
         let passed = running.as_mut().and_then(|running| running.passed.take());
         self.job_reports.untold(passed);
         let scheduled = running.as_ref().is_some_and(|running| running.scheduled);
@@ -454,6 +464,7 @@ impl Conversation {
             self.fallback.as_ref(),
             None,
             (recorded, mode, false),
+            (&self.judgement, Vec::new()),
             Vec::new(),
             hooks,
             now,
@@ -577,6 +588,7 @@ impl Conversation {
             self.fallback.as_ref(),
             Some(draft),
             (recorded, mode, false),
+            (&self.judgement, Vec::new()),
             Vec::new(),
             hooks,
             now,
@@ -1265,6 +1277,11 @@ pub(super) fn start(
     prompt: Option<Draft>,
     // The prompt as the journal records it, the mode, and whether the user typed it.
     (recorded, mode, typed): (Message, Mode, bool),
+    // The Session's rules, and what the command that starts the Turn may do unasked: until the
+    // next Turn of any kind starts, so that a sub-agent the Turn leaves running keeps it until
+    // then, and nothing the user sends after a Turn that failed or was stopped has it
+    // (fixtures/terminal/statusline-setup-120x40.json).
+    (judgement, granted): (&tools::SharedJudgement, Vec<Rule>),
     attached: Vec<Attachment>,
     hooks: Option<driver::TurnHooks>,
     now: Instant,
@@ -1278,6 +1295,7 @@ pub(super) fn start(
         })
         .map(|model| model.id.clone());
     let report = Some(outgoing.title_route());
+    tools::judged(judgement).policy.grant_command(granted);
     let submitted = turns.submit_prompt(driver::Submission {
         options: driver::Options {
             fallback,

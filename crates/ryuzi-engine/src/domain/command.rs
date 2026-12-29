@@ -310,7 +310,8 @@ const BUILT_INS: &[(&str, &str, &[&str], &str, Origin)] = &[
     ("resume", "Resume a previous session", &["continue"], "[session ID or search term]", Origin::Local),
     ("skills", "List available skills", &[], "", Origin::Local),
     ("status", "Show version, account, model, MCP servers, and setup warnings", &[], "", Origin::Local),
-    ("statusline", "Set up the status line", &[], "", Origin::Prompt),
+    // Its prompt is Ryuzi's own (fixtures/terminal/statusline-setup-120x40.json).
+    (super::statusline::NAME, "Set up the status line", &[], "", Origin::Prompt),
     ("stickers", "Check Ryuzi sticker availability", &[], "", Origin::Local),
     ("theme", "Change the theme", &[], "", Origin::Local),
     ("tui", "Set the terminal UI renderer (classic | fullscreen)", &[], "[classic|fullscreen]", Origin::Local),
@@ -679,8 +680,9 @@ impl Catalog {
     pub fn model_prompt(&self, name: &str) -> Result<&Command, SkillError> {
         let command = self.all.iter().find(|c| c.name == name && c.file.is_some());
         // The bundled /batch is the user's alone (fixtures/background/batch-command-print.json,
-        // batch-skill).
-        if command.is_none() && name == super::batch::NAME {
+        // batch-skill), and so is /statusline (chunk-apeq4vjx.js, `disableModelInvocation`).
+        let own = [super::batch::NAME, super::statusline::NAME];
+        if command.is_none() && own.contains(&name) {
             return Err(SkillError::Disabled);
         }
         let command = command.ok_or(SkillError::Unknown)?;
@@ -1173,11 +1175,12 @@ mod tests {
         assert_eq!(catalog.model_prompt("bulk-00"), Err(SkillError::Disabled));
         assert_eq!(catalog.skill_listing(), expected);
         assert!(Catalog::default().skill_listing().is_empty());
-        // The bundled /batch is the user's alone, and no skill listing names it.
-        assert_eq!(
-            Catalog::default().model_prompt("batch"),
-            Err(SkillError::Disabled)
-        );
+        // The bundled /batch and /statusline are the user's alone, and no skill listing names them.
+        for name in ["batch", "statusline"] {
+            let catalog = Catalog::default();
+            let found = catalog.model_prompt(name).map(|it| &it.name);
+            assert_eq!(found, Err(SkillError::Disabled), "{name}");
+        }
         assert_eq!(
             Catalog::default().model_prompt("batches"),
             Err(SkillError::Unknown)

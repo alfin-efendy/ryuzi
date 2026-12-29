@@ -902,7 +902,7 @@ fn rule_warning(
         };
         let from = match source {
             Source::User | Source::Project | Source::Local => source_name(source),
-            Source::CliArg | Source::Session => return None,
+            Source::CliArg | Source::Session | Source::Command => return None,
         };
         let conflict = format!("\"{}\" {} rule", other.tool, kind.name());
         let to = source_name(destination);
@@ -926,6 +926,7 @@ fn source_name(source: Source) -> &'static str {
         Source::Project => "shared project settings",
         Source::Local => "project local settings",
         Source::Session => "current session",
+        Source::Command => "command configuration",
     }
 }
 
@@ -1013,6 +1014,7 @@ fn source_line(source: Source) -> &'static str {
         Source::Project => "From shared project settings",
         Source::Local => "From project local settings",
         Source::Session => "From current session",
+        Source::Command => "From command configuration",
     }
 }
 

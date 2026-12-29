@@ -1579,6 +1579,65 @@ fn test_root_refuses_a_drive_root() {
     common::vetted_root(drive);
 }
 
+/// /statusline is the shell's: text output says so and sends nothing
+/// (terminal/statusline-setup-120x40.json, print-text). A longer name is a prompt.
+#[test]
+fn print_refuses_the_statusline_command() {
+    let fixture = common::fixture("terminal/statusline-setup-120x40.json");
+    let recorded = &fixture["cases"]["print-text"];
+    let prompt = recorded["argv"].array()[1].str().to_owned();
+    for prompt in [prompt, "/statusline".to_owned()] {
+        let run = Run::with(&["-p".to_owned(), prompt], "", Some("claude-opus-5-5"));
+        assert_eq!(run.stdout(), recorded["stdout"].str());
+        assert_eq!(run.stderr(), "");
+        assert_eq!(run.output.status.code(), Some(0));
+        run.assert_no_request();
+    }
+    let run = Run::with(
+        &["-p".to_owned(), "/statuslines".to_owned()],
+        "",
+        Some("claude-opus-5-5"),
+    );
+    assert_ne!(run.stdout(), recorded["stdout"].str());
+}
+
+/// print and print-json: the JSON formats answer in their records, which the shell's /add-dir gets
+/// too, and send nothing.
+#[test]
+fn print_answers_the_statusline_command_in_its_records() {
+    let fixture = common::fixture("terminal/statusline-setup-120x40.json");
+    for case in ["print", "print-json"] {
+        let recorded = &fixture["cases"][case];
+        let argv = recorded["argv"].array().iter().map(|arg| arg.str());
+        for command in ["/statusline", "/add-dir"] {
+            let named = |text: &str| text.replace("/statusline", command);
+            let args: Vec<String> = argv.clone().map(named).collect();
+            let run = Run::with(&args, "", Some("claude-opus-5-5"));
+            let label = format!("{case} {command}: {}", run.stdout());
+            assert_eq!(run.stderr(), "", "{label}");
+            assert_eq!(run.output.status.code(), Some(0), "{label}");
+            run.assert_no_request();
+            let told: Vec<_> = run.stdout().lines().map(Json::parse).collect();
+            let expected = recorded["records"].array();
+            assert_eq!(told.len(), expected.len(), "{label}");
+            for (told, expected) in told.iter().zip(expected) {
+                let Json::Object(expected) = expected else {
+                    panic!("{label}");
+                };
+                for (key, value) in expected {
+                    let told = match key.as_str() {
+                        "model" | "content" => &told["message"][key.as_str()],
+                        _ => &told[key.as_str()],
+                    };
+                    assert_eq!(told.to_text(), named(&value.to_text()), "{label}: {key}");
+                }
+            }
+            let ids: Vec<_> = told.iter().map(|it| it["session_id"].str()).collect();
+            assert!(ids.iter().all(|id| *id == ids[0]), "{label}");
+        }
+    }
+}
+
 /// fixtures/settings/add-dir-120x40-and-print.json, print-slash and print-slash-noarg: a prompt
 /// that is the /add-dir command, with or without a path, is refused on stdout with exit status 0
 /// and sends nothing.

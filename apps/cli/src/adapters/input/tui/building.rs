@@ -916,6 +916,7 @@ pub(super) fn session<P: Profile>(
         boot,
         status: None,
         status_line: None,
+        status_files: None,
         reader: reader::Settings::read(launch.screen_reader, |name| std::env::var(name).ok())
             .map(Reader::new),
         caret: reader::Caret::read(|name| std::env::var(name).ok()),

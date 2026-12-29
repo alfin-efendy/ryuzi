@@ -1462,6 +1462,7 @@ impl Conversation {
             }
             return;
         }
+        self.end_leave();
         let result = match response {
             Ok(OperationResult::Summarized(boundary)) => {
                 self.operation = None;
@@ -2180,6 +2181,7 @@ impl Conversation {
     }
 
     pub fn reset_session(&mut self) {
+        self.end_leave();
         self.warned_billing
             .retain(|warning| *warning != accounts::GO_WARNING);
         self.footer.clear();
@@ -2254,6 +2256,7 @@ impl Conversation {
             };
             return vec![reason.into()];
         }
+        self.end_leave();
         let result = vec![format!("Session renamed to: {name}")];
         if let Err(error) = self.try_record(|journal| {
             journal.append(Record::Title(name.clone()))?;
@@ -2281,7 +2284,20 @@ impl Conversation {
     }
 
     pub fn command(&self, line: &str, result: &[String]) {
+        self.end_leave();
         self.record(|journal| journal.command(line, result));
+    }
+
+    /// Ends what the last Turn's command left to be done unasked, as the next Turn's start does:
+    /// the person submitted something that writes a row and asks the Model nothing. A dialog that
+    /// closes without a row does not, nor does anything while a Turn runs
+    /// (fixtures/terminal/statusline-setup-120x40.json, the leave-* cases).
+    pub(super) fn end_leave(&self) {
+        if self.running.is_none() {
+            tools::judged(&self.judgement)
+                .policy
+                .grant_command(Vec::new());
+        }
     }
 
     /// Whether the Session's journal keeps a record of it, which a later launch can resume.
