@@ -825,8 +825,6 @@ fn ctrl_e_keeps_the_draft_only_view_and_esc_q_or_ctrl_c_restores_the_composer() 
         wait_for("ctrl-c-detailed", "Showing detailed transcript"),
         keys("ctrl-c", &["Ctrl+C"]),
         wait_for("ctrl-c-after", "c09 draft"),
-        // The first Ctrl+C's exit window (800 ms) passes before the session ends.
-        sleep("window", 1000),
     ]);
     steps.extend(exit_by_ctrl_c_twice());
     let capture = launch(&probe, &ws, &mock, &steps);
@@ -855,9 +853,7 @@ fn ctrl_e_keeps_the_draft_only_view_and_esc_q_or_ctrl_c_restores_the_composer() 
                 assert_eq!(&shown(after, at), &want, "{key}: after row {at}");
             }
         }
-        if key != "ctrl-c" {
-            assert_eq!(shown(after, 39), typed_footer, "{key}: no exit hint");
-        }
+        assert_eq!(shown(after, 39), typed_footer, "{key}: no exit hint");
     }
     for label in ["ctrl-e-1", "ctrl-e-2"] {
         assert_eq!(

@@ -61,6 +61,7 @@ impl Composer {
         }
         // Only the key right after a vertical move continues it.
         let vertical = self.vertical.take();
+        let entered = input == Input::Key(Key::Enter);
         let replacement = self.replaced_prompt.take();
         let (effects, refresh) = match (input, replacement) {
             (Input::Key(Key::Enter), Some(old)) => {
@@ -139,6 +140,11 @@ impl Composer {
             self.end_clearing_for_redrawn_list(edited);
         }
         self.update_hints(lines, now);
+        // What Ctrl+C cleared comes before the line sent after it
+        // (fixtures/background/draft-interrupt-120x40.json, idle-one-upsent).
+        if entered && effects.iter().any(|it| matches!(it, Effect::History(_))) {
+            self.recall_cleared();
+        }
         self.keep_history(effects, now)
     }
 
@@ -150,21 +156,51 @@ impl Composer {
             .into_iter()
             .filter(|effect| match effect {
                 Effect::History(text) if enter_run_menu::kept_out(text) => false,
-                Effect::History(text) => {
-                    let new = self.history.last() != Some(text);
-                    if new {
-                        self.history.push(text.clone());
-                        self.history_at.push(now);
-                    }
-                    self.recall_order.push(RecallEntry {
-                        at: self.history.len() - 1,
-                        submitted,
-                    });
-                    new
-                }
+                Effect::History(text) => self.remember(text, submitted, now),
                 _ => true,
             })
             .collect()
+    }
+
+    /// Keeps `text` for Up and Ctrl+R. Whether it is not the line kept last.
+    fn remember(&mut self, text: &Draft, submitted: bool, now: Instant) -> bool {
+        let new = self.history.last() != Some(text);
+        if new {
+            self.history.push(text.clone());
+            self.history_at.push(now);
+        }
+        self.forget_cleared(Some(text));
+        self.recall_order.push(Recall::Line {
+            at: self.history.len() - 1,
+            submitted,
+        });
+        new
+    }
+
+    /// The draft Ctrl+C cleared joins what Up recalls, unless the history keeps no such line or
+    /// has it as its last (chunk-n6c43ec6.js `keepClearedDraft`).
+    fn recall_cleared(&mut self) {
+        let line = match self.cleared.take() {
+            Some((draft, true)) => format!("!{}", draft.text()).as_str().into(),
+            Some((draft, false)) => draft.snapshot(false, false),
+            None => return,
+        };
+        if !enter_run_menu::kept_out(&line) && self.history.last() != Some(&line) {
+            self.forget_cleared(Some(&line));
+            self.recall_order.push(Recall::Cleared(line));
+        }
+    }
+
+    /// Up recalls no cleared draft that reads `line` anymore, or none at all: they are of the
+    /// Session they were typed in.
+    pub(in super::super) fn forget_cleared(&mut self, line: Option<&Draft>) {
+        if line.is_none() {
+            self.cleared = None;
+        }
+        self.recall_order.retain(|entry| match entry {
+            Recall::Cleared(draft) => line.is_some_and(|line| line != draft),
+            Recall::Line { .. } => true,
+        });
     }
 
     pub fn edited(&mut self, result: Result<String, String>, now: Instant) {
@@ -271,9 +307,9 @@ impl Composer {
                     return vec![Effect::Exit];
                 }
                 // The Esc window, and its notice, run out on their own.
-                draft.clear();
                 self.last_exit = Some((ExitKey::CtrlC, read));
                 self.exit = Some((ExitKey::CtrlC, now));
+                self.clear_and_hold();
             }
             Key::CtrlD if !draft.is_empty() => draft.delete(),
             Key::CtrlD => {
@@ -403,6 +439,23 @@ impl Composer {
         Vec::new()
     }
 
+    /// Ctrl+C clears the draft and holds it for Up; one it held before joins the history. A draft of
+    /// blanks, and a history entry shown unedited, are not held (chunk-7efwbsvy.js `holdCleared`;
+    /// fixtures/background/draft-interrupt-120x40.json, idle-one-uptwice and agent-blank-up).
+    fn clear_and_hold(&mut self) {
+        let holds = !self.draft.text().trim().is_empty() && self.history_label().is_none();
+        let draft = std::mem::take(&mut self.draft);
+        if holds {
+            self.recall_cleared();
+            self.cleared = Some((draft, self.shell));
+        }
+    }
+
+    /// Whether Up or Ctrl+P brings back the draft Ctrl+C cleared.
+    pub(in super::super) fn brings_cleared_back(&self) -> bool {
+        self.draft.is_empty() && self.cleared.is_some()
+    }
+
     /// Up or Down: to the row above or below, at the column of the move just before when it
     /// left the draft as it is, else at the cursor's; on the first or last row, the history.
     fn vertical(&mut self, up: bool, before: Option<Vertical>, width: usize) {
@@ -450,11 +503,11 @@ impl Composer {
         // A second Up recalls the held prompt (queue-empty, q1-p2). Remove just the
         // submissions returned for editing, leaving intervening commands in place.
         for prompt in prompts.iter().rev() {
-            if let Some(at) = self
-                .recall_order
-                .iter()
-                .rposition(|entry| entry.submitted && self.history[entry.at] == *prompt)
-            {
+            let sent = |entry: &Recall| match entry {
+                Recall::Line { at, submitted } => *submitted && self.history[*at] == *prompt,
+                Recall::Cleared(_) => false,
+            };
+            if let Some(at) = self.recall_order.iter().rposition(sent) {
                 self.recall_order.remove(at);
             }
         }
@@ -476,8 +529,17 @@ impl Composer {
     }
 
     /// Up on the draft's first row: the next older entry of this launch's history in place of the
-    /// draft, with the cursor at its end; the draft is kept to come back to.
+    /// draft, with the cursor at its end; the draft is kept to come back to. On an empty draft the
+    /// one Ctrl+C cleared comes back first (fixtures/background/draft-interrupt-120x40.json,
+    /// idle-one-upedit).
     pub(super) fn history_up(&mut self) {
+        if self.brings_cleared_back() {
+            if let Some((cleared, shell)) = self.cleared.take() {
+                self.draft = cleared.snapshot(false, false);
+                self.shell = shell;
+            }
+            return;
+        }
         let index = self.browsing.as_ref().map_or(0, |browse| browse.index) + 1;
         let recalled = self.recalled();
         let Some(entry) = recalled.len().checked_sub(index).map(|at| recalled[at]) else {
@@ -526,24 +588,29 @@ impl Composer {
         });
     }
 
-    /// The places in the history of the entries Up recalls in the draft's mode: the shell
-    /// commands, which start with '!', in shell mode, the others otherwise
-    /// (fixtures/terminal/composer-shell-history-120x40.json).
-    fn recalled(&self) -> Vec<usize> {
+    /// The entries Up recalls in the draft's mode: the shell commands, which start with '!', in
+    /// shell mode, the others otherwise (fixtures/terminal/composer-shell-history-120x40.json).
+    fn recalled(&self) -> Vec<&Draft> {
         let mut entries = Vec::new();
+        let mut last = None;
         for entry in &self.recall_order {
-            if entries.last() != Some(&entry.at)
-                && self.history[entry.at].text().starts_with('!') == self.shell
-            {
-                entries.push(entry.at);
+            let line = match entry {
+                Recall::Line { at, .. } if last == Some(*at) => continue,
+                Recall::Line { at, .. } => &self.history[*at],
+                Recall::Cleared(draft) => draft,
+            };
+            if line.text().starts_with('!') == self.shell {
+                entries.push(line);
+                if let Recall::Line { at, .. } = entry {
+                    last = Some(*at);
+                }
             }
         }
         entries
     }
 
-    /// The history entry at `at` as the draft shows it: a shell command without its '!'.
-    fn recall(&self, at: usize) -> Draft {
-        let entry = &self.history[at];
+    /// `entry` as the draft shows it: a shell command without its '!'.
+    fn recall(&self, entry: &Draft) -> Draft {
         match self.shell {
             true => entry.text()[1..].into(),
             false => entry.clone(),

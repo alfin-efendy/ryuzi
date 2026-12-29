@@ -1192,6 +1192,8 @@ fn a_teammates_long_history_is_summarized_between_its_turns() {
     ));
     steps.push(wait_for_within("answered", "● ALPHA-TWO", WAIT));
     steps.push(wait_for("idle", "  idle"));
+    // In the view the first Ctrl+C would stop the teammate.
+    steps.extend(back());
     let window = [("RYUZI_AUTO_COMPACT_WINDOW", "100000".to_owned())];
     let (capture, bodies, _probe) = shell.run_in(&[], &window, steps);
 
