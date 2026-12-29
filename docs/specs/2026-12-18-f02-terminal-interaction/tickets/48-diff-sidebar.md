@@ -2,7 +2,7 @@
 id: f02-terminal-interaction/48
 type: story
 title: "The fullscreen transcript remembers the diff sidebar"
-status: draft
+status: in-progress
 blocked_by: [24]
 covers: [R74]
 areas: [screen/diff-sidebar]
@@ -53,4 +53,4 @@ Out of scope: producing the diff itself.
 
 ## Open questions
 
-Waits for f08-actions-and-tools/04 to supply the `/diff` panel.
+None. The `/diff` panel of f08-actions-and-tools/04 is in the base.
