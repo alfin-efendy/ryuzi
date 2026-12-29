@@ -480,7 +480,7 @@ pub fn source_file(workspace: &Path, source: Source) -> Option<PathBuf> {
         Source::User => user_settings_file(),
         Source::Project => Some(project.join("settings.json")),
         Source::Local => Some(project.join("settings.local.json")),
-        Source::CliArg | Source::Session => None,
+        Source::CliArg | Source::Session | Source::Command => None,
     }
 }
 

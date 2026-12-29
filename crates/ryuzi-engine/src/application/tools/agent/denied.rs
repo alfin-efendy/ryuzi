@@ -49,6 +49,7 @@ pub(super) fn settings_name(source: Source) -> &'static str {
         Source::Project => "projectSettings",
         Source::Local => "localSettings",
         Source::Session => "session",
+        Source::Command => "command",
     }
 }
 

@@ -684,13 +684,13 @@ fn a_picked_session_leaves_the_worktree_of_the_one_before_it() {
 
 /// Once the Session left the worktree of `-w`, /add-dir remembers a folder in the settings of the
 /// folder the shell was started in and does not make the removed one again. A Session picked with
-/// /resume takes no allow rule from there while nobody trusts it.
+/// /resume takes no allow rule from there while nobody trusts it, and its status line does not run.
 #[test]
 fn the_launch_leaves_its_worktree_with_the_session() {
     let scratch = Scratch::new("launch-leaves");
     let [ws, tree, added] = ["ws", "tree", "added"].map(|name| scratch.0.join(name));
     std::fs::create_dir_all(ws.join(".ryuzi")).unwrap();
-    let rule = r#"{"permissions":{"allow":["Bash(touch *)"]}}"#;
+    let rule = r#"{"permissions":{"allow":["Bash(touch *)"]},"statusLine":{"type":"command","command":"printf X"}}"#;
     std::fs::write(ws.join(".ryuzi/settings.json"), rule).unwrap();
     std::fs::create_dir(&added).unwrap();
     let mut boot = Boot::default();
@@ -698,6 +698,7 @@ fn the_launch_leaves_its_worktree_with_the_session() {
     shell.workspace.clone_from(&tree);
     let files = SettingsFiles(tree.clone());
     shell.conversation = shell.conversation.with_files(Box::new(files));
+    shell.status_files = Some(super::super::status_line::Files::watch(tree.clone(), || ()));
     shell.launched_into = Some(worktree_rules::Session {
         original: ws.clone(),
         path: tree.clone(),
@@ -711,6 +712,15 @@ fn the_launch_leaves_its_worktree_with_the_session() {
     let saved = std::fs::read_to_string(ws.join(".ryuzi/settings.local.json")).unwrap();
     assert!(saved.contains("additionalDirectories"), "{saved}");
     assert!(!tree.exists());
+    let until = Instant::now() + HANGS;
+    let line = loop {
+        if let Some(line) = shell.status_files.as_ref().unwrap().changed() {
+            break line;
+        }
+        assert!(Instant::now() < until);
+        thread::sleep(Duration::from_millis(5));
+    };
+    assert_eq!(line, None);
 
     let picked = Opened {
         id: "picked".into(),

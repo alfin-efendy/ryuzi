@@ -26,8 +26,8 @@ use unicode_width::UnicodeWidthStr;
 
 use super::{
     cli, debug, error_result, fail, failure, failure_usage, is_unanswered, json_line, model_counts,
-    ms, object, run_id, string, subagent_stats, uuid_v4, Configured, End, Failure, Pending, Priced,
-    Turn, INTERRUPTED,
+    ms, object, run_id, string, subagent_stats, unasked, uuid_v4, Configured, End, Failure,
+    Pending, Priced, Turn, INTERRUPTED,
 };
 use crate::adapters::output::anthropic::tool_result_json;
 use crate::adapters::output::{mcp, process};
@@ -1835,6 +1835,20 @@ fn synthetic_error(
     (text, category): (&str, Option<&str>),
     tail: Vec<(&str, String)>,
 ) {
+    let mut members = synthetic_reply(session, text, ("stop_sequence", string("")));
+    members.push(("timestamp", string(&now())));
+    members.extend(category.map(|category| ("error", string(category))));
+    members.extend(tail);
+    write(&object(&members));
+}
+
+/// The comparator's assistant record of `text` that no Model wrote, in `session`, up to its
+/// timestamp: it ends for the reason and the stop sequence `stop`.
+fn synthetic_reply(
+    session: &str,
+    text: &str,
+    (reason, sequence): (&str, String),
+) -> Vec<(&'static str, String)> {
     let zeros = r#"{"web_search_requests":0,"web_fetch_requests":0}"#;
     let cache = r#"{"ephemeral_1h_input_tokens":0,"ephemeral_5m_input_tokens":0}"#;
     let usage = format!(
@@ -1848,24 +1862,44 @@ fn synthetic_error(
         ("model", string("<synthetic>")),
         ("role", string("assistant")),
         ("stop_details", "null".to_owned()),
-        ("stop_reason", string("stop_sequence")),
-        ("stop_sequence", string("")),
+        ("stop_reason", string(reason)),
+        ("stop_sequence", sequence),
         ("type", string("message")),
         ("usage", usage),
         ("content", content),
         ("context_management", "null".to_owned()),
     ]);
-    let mut members = vec![
+    vec![
         ("type", string("assistant")),
         ("message", message),
         ("parent_tool_use_id", "null".to_owned()),
         ("session_id", string(session)),
         ("uuid", string(&uuid_v4())),
-        ("timestamp", string(&now())),
-    ];
-    members.extend(category.map(|category| ("error", string(category))));
-    members.extend(tail);
-    write(&object(&members));
+    ]
+}
+
+/// Answers a prompt that is a command of the shell alone with `answer`: as an assistant record
+/// that says why in stream-json, after its system/init, and as the result in both JSON formats
+/// (fixtures/terminal/statusline-setup-120x40.json, print and print-json).
+pub(super) fn unavailable(stream: bool, session: &str, started: Instant, answer: &str) {
+    let mut result = unasked(session, started, answer);
+    if stream {
+        let mut members = synthetic_reply(session, answer, ("end_turn", "null".to_owned()));
+        let source = format!("<local-command-stdout>{answer}</local-command-stdout>");
+        let source = ("local_command_source", string(&source));
+        members.insert(members.len() - 2, source);
+        let kind = object(&[("kind", string("unavailable_headless"))]);
+        members.extend([
+            ("timestamp", string(&now())),
+            ("local_command_outcome", kind),
+        ]);
+        write(&object(&members));
+        result.extend([
+            ("model_usage_since_last_result", "{}".to_owned()),
+            ("written_at", string(&now())),
+        ]);
+    }
+    write(&object(&result));
 }
 
 /// Answers a prompt that was not sent because no credential reaches the one Provider listing its
@@ -1960,7 +1994,7 @@ fn with_origin(members: &mut Vec<(&'static str, String)>, origin: Option<String>
 fn decision(grant: Grant) -> String {
     let (source, reason) = match grant {
         Grant::Rule(Source::User | Source::Project | Source::Local) => ("user_permanent", "rule"),
-        Grant::Rule(Source::CliArg) => ("config", "rule"),
+        Grant::Rule(Source::CliArg | Source::Command) => ("config", "rule"),
         Grant::Rule(Source::Session) => ("user_temporary", "rule"),
         Grant::Mode | Grant::PlanFile | Grant::Workspace => ("config", "mode"),
         Grant::SavedScript => ("config", "other"),

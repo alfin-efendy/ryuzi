@@ -3,12 +3,14 @@ use super::shell::Shell;
 use super::{printable, theme::Colours, wrap};
 use crate::adapters::output::{hooks, journal, settings};
 use crate::application::retry::Interrupt;
-use crate::domain::permission::Mode;
+use crate::domain::permission::{Mode, Source};
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 use serde_json::json;
+use std::path::PathBuf;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use unicode_segmentation::UnicodeSegmentation;
 
 #[derive(PartialEq)]
@@ -37,6 +39,107 @@ pub(super) struct StatusLine {
     output: String,
 }
 
+/// How often the settings files are looked at. The comparator shows a line set from outside about
+/// 1.5 s after the write (fixtures/terminal/statusline-setup-120x40.json, live-set).
+const LOOK: Duration = Duration::from_secs(1);
+/// How long the settings files rest before they are read, so that a file another program is still
+/// writing is not read.
+const SETTLED: Duration = Duration::from_millis(500);
+
+/// The status line of the settings files of a folder, read again when they change: a line set
+/// while the shell stands idle shows without a key (live-set, live-replaced and live-removed). A
+/// thread of its own looks at the files, so that a slow disk holds up no frame.
+pub(super) struct Files {
+    folders: Sender<Option<PathBuf>>,
+    lines: Receiver<Option<settings::StatusLine>>,
+}
+
+impl Files {
+    /// Watches the settings files of `folder`, and calls `wake` with each change. The files as
+    /// they are now are the caller's to read, after this.
+    pub fn watch(folder: PathBuf, wake: impl Fn() + Send + 'static) -> Self {
+        let mut look = Look::at(Some(folder));
+        let (folders, moved) = mpsc::channel();
+        let (publish, lines) = mpsc::channel();
+        thread::spawn(move || loop {
+            match moved.recv_timeout(if look.rests { SETTLED } else { LOOK }) {
+                Ok(folder) => look.follow(folder),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+            if look.settled() {
+                if publish.send(look.line()).is_err() {
+                    return;
+                }
+                wake();
+            }
+        });
+        Self { folders, lines }
+    }
+
+    /// Goes on with the files of `folder`, or with no line where it is not trusted.
+    pub fn follow(&self, folder: Option<PathBuf>) {
+        let _ = self.folders.send(folder);
+    }
+
+    /// The line the files give since the last call, if they changed.
+    pub fn changed(&self) -> Option<Option<settings::StatusLine>> {
+        self.lines.try_iter().last()
+    }
+}
+
+/// The settings files as the watching thread last saw them.
+struct Look {
+    folder: Option<PathBuf>,
+    seen: Vec<Option<(SystemTime, u64)>>,
+    /// They changed, and are read once a look finds them as the last one did.
+    rests: bool,
+}
+
+impl Look {
+    fn at(folder: Option<PathBuf>) -> Self {
+        let mut look = Self {
+            folder,
+            seen: Vec::new(),
+            rests: false,
+        };
+        look.seen = look.stamps();
+        look
+    }
+
+    fn follow(&mut self, folder: Option<PathBuf>) {
+        *self = Self::at(folder);
+        self.rests = true;
+    }
+
+    fn stamps(&self) -> Vec<Option<(SystemTime, u64)>> {
+        let sources = [Source::User, Source::Project, Source::Local];
+        let files = (self.folder.iter())
+            .flat_map(|folder| sources.map(|source| settings::source_file(folder, source)));
+        files
+            .map(|file| {
+                let stat = std::fs::metadata(file?).ok()?;
+                Some((stat.modified().ok()?, stat.len()))
+            })
+            .collect()
+    }
+
+    /// Whether the files changed and have rested since the last look.
+    fn settled(&mut self) -> bool {
+        let stamps = self.stamps();
+        if stamps != self.seen {
+            self.seen = stamps;
+            self.rests = true;
+            return false;
+        }
+        std::mem::take(&mut self.rests)
+    }
+
+    fn line(&self) -> Option<settings::StatusLine> {
+        settings::terminal_settings(self.folder.as_ref()?).status_line
+    }
+}
+
 impl Drop for StatusLine {
     fn drop(&mut self) {
         if let Some(run) = self.running.take() {
@@ -57,6 +160,27 @@ impl StatusLine {
             running: None,
             output: String::new(),
         }
+    }
+
+    /// The line `config` gives in place of `line`. Another command runs at once, and a run of the
+    /// old one is stopped, not waited for. What the old one showed stays until the new one has
+    /// ended (live-replaced-slowly and live-old-running).
+    pub fn renewed(line: Option<Self>, config: Option<settings::StatusLine>) -> Option<Self> {
+        let Some(mut line) = line else {
+            return config.map(Self::new);
+        };
+        if config.as_ref().map(|new| &new.command) != Some(&line.config.command) {
+            if let Some(run) = line.running.take() {
+                run.stop.set();
+            }
+            line.previous = None;
+        }
+        let config = config?;
+        if config.refresh != line.config.refresh {
+            line.refresh = config.refresh.and_then(|d| Instant::now().checked_add(d));
+        }
+        line.config = config;
+        Some(line)
     }
 
     pub fn hide_vim(&self) -> bool {
@@ -242,13 +366,84 @@ pub fn classic(line: &Line<'_>) -> String {
 }
 
 #[test]
-fn the_rows_hold_no_sequence_and_no_direction_mark() {
-    let mut line = StatusLine::new(settings::StatusLine {
-        command: String::new(),
+fn a_changed_settings_file_is_read_once_it_has_rested() {
+    let folder = std::env::temp_dir().join(format!("status-files-{}", std::process::id()));
+    std::fs::create_dir_all(folder.join(".ryuzi")).unwrap();
+    let write = |command: &str| {
+        let text = json!({"statusLine": {"type": "command", "command": command}});
+        std::fs::write(folder.join(".ryuzi/settings.json"), text.to_string()).unwrap();
+    };
+    let command = |look: &Look| look.line().map(|line| line.command);
+    let mut look = Look::at(Some(folder.clone()));
+    assert!(!look.settled() && !look.rests);
+    write("one");
+    assert!(!look.settled() && look.rests);
+    // Written again before it rested: it waits anew.
+    write("another");
+    assert!(!look.settled());
+    assert!(look.settled() && !look.settled());
+    assert_eq!(command(&look).as_deref(), Some("another"));
+    // A folder that is not trusted gives no line, also none of the user's own.
+    look.follow(None);
+    assert!(look.settled() && !look.settled());
+    assert_eq!(command(&look), None);
+    look.follow(Some(folder.clone()));
+    assert!(look.settled());
+    assert_eq!(command(&look).as_deref(), Some("another"));
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[cfg(test)]
+fn configured(command: &str) -> settings::StatusLine {
+    settings::StatusLine {
+        command: command.into(),
         padding: 0,
         refresh: None,
         hide_vim: false,
-    });
+    }
+}
+
+/// live-replaced-slowly and live-old-running: the old text stays for the new command's first run,
+/// and the old command is told to stop without holding up the frame until it has.
+#[test]
+fn another_command_takes_over_and_the_old_one_is_stopped() {
+    let running = || {
+        let (stop, (ended, waits)) = (Interrupt::default(), mpsc::channel::<()>());
+        let worker = thread::spawn(move || {
+            let _ = waits.recv();
+            None
+        });
+        (ended, stop.clone(), Run { stop, worker })
+    };
+    let mut line = StatusLine::new(configured("one"));
+    line.output = "ONE".into();
+    let (_held, stop, run) = running();
+    line.running = Some(run);
+    // The same command goes on, also with another padding.
+    let config = settings::StatusLine {
+        padding: 3,
+        ..configured("one")
+    };
+    let line = StatusLine::renewed(Some(line), Some(config)).unwrap();
+    assert!(line.running.is_some() && !stop.is_set());
+    assert_eq!(line.config.padding, 3);
+
+    let mut line = StatusLine::renewed(Some(line), Some(configured("two"))).unwrap();
+    assert!(line.running.is_none() && line.previous.is_none() && stop.is_set());
+    assert_eq!(
+        (line.output.as_str(), line.config.command.as_str()),
+        ("ONE", "two")
+    );
+
+    let (_held, stop, run) = running();
+    line.running = Some(run);
+    assert!(StatusLine::renewed(Some(line), None).is_none());
+    assert!(stop.is_set());
+}
+
+#[test]
+fn the_rows_hold_no_sequence_and_no_direction_mark() {
+    let mut line = StatusLine::new(configured(""));
     line.output =
         "\x1b[31mred\x1b[0m \x1b]8;;http://x\x1b\\link\x1b]8;;\x1b\\ \u{202e}rlo a\x07b".into();
     let rows = line.rows(80, 24, Colours::default());
