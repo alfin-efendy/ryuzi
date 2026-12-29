@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
 
@@ -24,6 +25,28 @@ fn git_folder() -> PathBuf {
     std::env::split_paths(&path)
         .find(|folder| folder.join("git.exe").is_file())
         .expect("git on PATH")
+}
+
+/// Has the folder at `path`, all that is in it and what git keeps about it count as last changed
+/// `days` days ago. What a link in it leads to stays as it is.
+pub fn age(path: &Path, days: u64) {
+    use std::os::windows::fs::OpenOptionsExt;
+    let at = SystemTime::now() - Duration::from_secs(days * 24 * 60 * 60);
+    let mut paths = vec![path.to_owned()];
+    if let Ok(file) = std::fs::read_to_string(path.join(".git")) {
+        paths.extend(file.strip_prefix("gitdir: ").map(|own| own.trim().into()));
+    }
+    while let Some(path) = paths.pop() {
+        if std::fs::symlink_metadata(&path).unwrap().is_dir() {
+            let entries = std::fs::read_dir(&path).unwrap();
+            paths.extend(entries.map(|entry| entry.unwrap().path()));
+        }
+        // FILE_WRITE_ATTRIBUTES, and FILE_FLAG_BACKUP_SEMANTICS, which opens a folder, with
+        // FILE_FLAG_OPEN_REPARSE_POINT, which opens a link itself.
+        let mut options = std::fs::File::options();
+        let options = options.access_mode(0x100).custom_flags(0x0220_0000);
+        options.open(&path).unwrap().set_modified(at).unwrap();
+    }
 }
 
 /// One recorded case, in a run root as long as the recording's: a git repository with one commit

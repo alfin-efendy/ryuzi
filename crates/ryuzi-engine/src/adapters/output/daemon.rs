@@ -42,7 +42,7 @@ use crate::domain::permission::Mode;
 use crate::domain::wakeup::Pending;
 use crate::domain::{background, peer};
 
-pub(in crate::adapters::output) use removal::shared;
+pub(in crate::adapters::output) use removal::{occupied, shared};
 pub use removal::{remove, Rm};
 
 #[cfg(windows)]

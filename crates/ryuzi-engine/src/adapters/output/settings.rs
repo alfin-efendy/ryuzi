@@ -13,6 +13,7 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
 use serde_json::{Map, Value};
 
@@ -1460,6 +1461,41 @@ pub fn worktree_settings(workspace: &Path) -> crate::domain::worktree::Settings 
     }
 }
 
+/// How old what Ryuzi keeps may get, for a cleanup that asks nobody: `cleanupPeriodDays` of the
+/// `--settings` source, else of the local, project and user files, the first that has it, and 30
+/// days when none does. While a file cannot be read, or one of them has another value than a whole
+/// number of days from 1, nothing is old and there is none: the reference then leaves everything
+/// (chunk-zfd91rnv.js `atn`, by static reading; fixtures/background/worktree-cleanup-print.json,
+/// period-10 and period-0).
+pub fn cleanup_period(workspace: &Path) -> Option<Duration> {
+    const DAY: u64 = 24 * 60 * 60;
+    let mut sources: Vec<Value> = flag_settings().cloned().into_iter().collect();
+    let files = [
+        Some(workspace.join(LOCAL_FILE)),
+        Some(workspace.join(PROJECT_FILE)),
+        user_settings_file(),
+    ];
+    for file in files.into_iter().flatten() {
+        match fs::read(file) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(_) => return None,
+            Ok(bytes) => {
+                let settings = serde_json::from_slice::<Value>(&bytes).ok();
+                sources.push(settings.filter(Value::is_object)?);
+            }
+        }
+    }
+    let mut days = None;
+    for said in sources.iter().map(|source| source.get("cleanupPeriodDays")) {
+        let said = match said {
+            None => continue,
+            Some(said) => said.as_u64().filter(|said| *said >= 1)?,
+        };
+        days = days.or(Some(said));
+    }
+    Some(Duration::from_secs(days.unwrap_or(30).checked_mul(DAY)?))
+}
+
 /// The `teammateMode` setting in force for `workspace`: from the first of the `--settings`
 /// source and the local, project and user settings files that sets one of its values. A source
 /// with any other value is passed over (fixtures/background/teammate-mode-120x40.json,
@@ -2275,6 +2311,37 @@ mod tests {
             };
             assert_eq!(admit(), expected, "{file}");
         }
+    }
+
+    /// The local file's period goes before the project's, and a value that is no whole number of
+    /// days in either of them, or a file that cannot be read, stops the cleanup.
+    #[test]
+    fn a_cleanup_needs_a_valid_period_in_every_file() {
+        let scratch = profile::tests::Scratch::new("cleanup-period");
+        let days = |local: &str, project: &str| {
+            for (file, text) in [(LOCAL_FILE, local), (PROJECT_FILE, project)] {
+                let path = scratch.0.join(file);
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(path, text).unwrap();
+            }
+            cleanup_period(&scratch.0).map(|period| period.as_secs() / (24 * 60 * 60))
+        };
+        let period = |days: &str| format!(r#"{{"cleanupPeriodDays":{days}}}"#);
+        assert_eq!(days("{}", "{}"), Some(30));
+        assert_eq!(days("{}", &period("10")), Some(10));
+        assert_eq!(days(&period("1"), &period("10")), Some(1));
+        for value in ["0", "-1", "1.5", "\"10\"", "null"] {
+            assert_eq!(days(&period("10"), &period(value)), None, "{value}");
+            assert_eq!(days(&period(value), "{}"), None, "{value}");
+        }
+        for broken in ["", "{", "[]"] {
+            assert_eq!(days(&period("10"), broken), None, "{broken}");
+        }
+        fs::remove_dir_all(scratch.0.join(".ryuzi")).unwrap();
+        assert_eq!(
+            cleanup_period(&scratch.0),
+            Some(Duration::from_secs(30 * 24 * 60 * 60))
+        );
     }
 
     fn file() -> PathBuf {

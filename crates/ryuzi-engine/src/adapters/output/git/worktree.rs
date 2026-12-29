@@ -18,6 +18,7 @@ use super::unattended::{self, unattended_ssh, Unfinished};
 use crate::adapters::output::{daemon, files, process};
 use crate::domain::worktree::{self, Settings};
 
+pub mod cleanup;
 pub mod leaving;
 pub(in crate::adapters::output) mod removal;
 pub mod resuming;
@@ -57,6 +58,7 @@ pub fn create(
     settings: &Settings,
     pid: u32,
 ) -> Result<worktree::Session, Refusal> {
+    let _entering = name.and_then(|name| cleanup_held_off(working, name));
     if let Some(name) = name {
         if let Some(there) = resuming::existing(working, name, pid)? {
             return Ok(there);
@@ -104,6 +106,7 @@ pub fn make_for_agent(
     pid: u32,
     stopped: &dyn Fn() -> bool,
 ) -> Result<worktree::Made, worktree::Unmade> {
+    let _entering = cleanup_held_off(working, name);
     if let Some(kept) = enter_kept(working, name, pid) {
         return Ok(kept);
     }
@@ -117,6 +120,13 @@ pub fn make_for_agent(
         stopped,
     )
     .map_err(unmade)
+}
+
+/// Holds the cleanup of old worktrees off the one of the name `name` until it is entered, or a new
+/// one is made while the old one goes, whose branch has the same name ([`cleanup::entering`]).
+fn cleanup_held_off(working: &Path, name: &str) -> Option<fs::File> {
+    let managed = files::repository_root(working)?.join(".ryuzi/worktrees");
+    cleanup::entering(&managed.join(worktree::folder(name)))
 }
 
 /// The worktree `name` that is already there, locked for the agent, as the reference enters an
@@ -332,28 +342,40 @@ fn again(mut read: impl FnMut() -> Result<String, String>) -> Result<String, Str
     listed
 }
 
-/// A linked worktree as git lists it, before its folder is looked at.
+/// A checkout as git lists it, before its folder is looked at.
 struct Listed {
     path: PathBuf,
     branch: Option<String>,
     head: Option<String>,
+    /// The reason of its lock, when it has one with a reason.
     lock: Option<String>,
+    /// It has a lock, with a reason or without one.
+    locked: bool,
+}
+
+/// The arguments that have git list its checkouts as [`listed`] reads them.
+const LIST: [&str; 4] = ["worktree", "list", "--porcelain", "-z"];
+
+/// The checkouts git named in `text`, the main one first.
+fn listed(text: &str) -> Vec<Listed> {
+    let entries = text.split("\0\0").filter_map(|entry| {
+        let field = |key: &str| entry.split('\0').find_map(|line| line.strip_prefix(key));
+        Some(Listed {
+            path: PathBuf::from(field("worktree ")?.replace('/', MAIN_SEPARATOR_STR)),
+            branch: field("branch refs/heads/").map(str::to_owned),
+            head: field("HEAD ").map(str::to_owned),
+            lock: field("locked ").map(str::to_owned),
+            locked: field("locked").is_some(),
+        })
+    });
+    entries.collect()
 }
 
 impl Git {
     fn linked(&self) -> Result<Vec<Listed>, String> {
-        let listed = again(|| self.run(&self.root, &["worktree", "list", "--porcelain", "-z"]))?;
+        let text = again(|| self.run(&self.root, &LIST))?;
         // Git lists the main checkout first. It is never a target for these tools.
-        let linked = listed.split("\0\0").skip(1).filter_map(|entry| {
-            let field = |key: &str| entry.split('\0').find_map(|line| line.strip_prefix(key));
-            Some(Listed {
-                path: PathBuf::from(field("worktree ")?.replace('/', MAIN_SEPARATOR_STR)),
-                branch: field("branch refs/heads/").map(str::to_owned),
-                head: field("HEAD ").map(str::to_owned),
-                lock: field("locked ").map(str::to_owned),
-            })
-        });
-        Ok(linked.collect())
+        Ok(listed(&text).into_iter().skip(1).collect())
     }
 
     fn registered(&self, path: &Path) -> Result<Option<Registration>, String> {

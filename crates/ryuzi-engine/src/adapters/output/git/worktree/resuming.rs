@@ -6,7 +6,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::{Git, Refusal, Registration};
+use super::{cleanup, Git, Refusal, Registration};
 use crate::adapters::output::{files, process};
 use crate::domain::removal::lock_pid;
 use crate::domain::worktree::resuming::{self, Place, Start, Stay};
@@ -15,8 +15,10 @@ use crate::domain::worktree::{self, Session};
 /// Where the Session whose journal keeps `stay` starts, resumed from `launch` by this process. Its
 /// own worktree is locked for this process unless another holds it: the lock of the ended one would
 /// hold nobody off, and `-w` of that name or `rm` could take the worktree away under the Session.
-/// The comparator leaves that lock (print-kept-twice).
+/// The comparator leaves that lock (print-kept-twice). An agent's worktree has no such lock, and is
+/// young from now on for the cleanup of old ones.
 pub fn start(mut stay: Stay, launch: &Path) -> Start {
+    let _entering = cleanup::entering(&stay.path);
     let place = place(&stay, launch);
     // A journal does not say where the Session may write once it leaves the worktree: that is
     // its own repository, or the folder of the launch.

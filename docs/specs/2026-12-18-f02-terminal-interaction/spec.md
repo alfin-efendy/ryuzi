@@ -4,8 +4,8 @@ spec_id: f02-terminal-interaction
 status: approved
 size: standard
 created: 2026-12-18
-approved: "2026-12-29 by alfin-efendy (delegated to the orchestrator: R32, R48, R57, R59, R60, R80 and R81 say what was recorded and built; the current state is short, 2026-12-29)"
-approved_digest: "sha256:26784456401e27e26aa76de0d034896bf0f48c5c26d0d772e626588194c51e66"
+approved: "2026-12-29 by alfin-efendy (delegated to the orchestrator)"
+approved_digest: "sha256:2936a3c76883b64563e4610d3a04f0652f84d250c285b7cd116ff0ff907f5503"
 language: id
 published: []
 tickets: ""

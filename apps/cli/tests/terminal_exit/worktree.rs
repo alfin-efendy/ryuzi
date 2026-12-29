@@ -3,10 +3,14 @@
 //! fixtures/background/worktree-shell-120x40.json typed, with the mock answering as recorded, and
 //! compares the screens and what git and the folder say after the program ended (F12 R58).
 
+use std::path::Path;
+
 use serde_json::Value;
 
-use super::common::shell::{keys, text, wait_exit, wait_for, wait_gone, Step, PRODUCT, VERSION};
-use super::common::worktree::{in_run, input, Bench, RUNNING};
+use super::common::shell::{
+    keys, row, text, wait_exit, wait_for, wait_gone, Step, PRODUCT, VERSION,
+};
+use super::common::worktree::{age, in_run, input, Bench, RUNNING};
 use super::composer;
 
 const CASES: &str = "worktree-shell-120x40.json";
@@ -340,4 +344,55 @@ fn a_background_shell_does_not_hold_the_worktree() {
         bench.git(&["branch", "--format=%(refname:short)"]),
         "main\n"
     );
+}
+
+/// The cleanup of agents' old worktrees runs beside the shell and shows nothing (F12 R61).
+#[test]
+#[ignore = "needs the Windows console host; run with --ignored"]
+fn the_cleanup_of_old_worktrees_shows_nothing() {
+    let bench = Bench::new(CASES, "resume-away");
+    let folder = bench.ws.join(".ryuzi").join("worktrees");
+    let [old, young] = [(1, 40), (2, 20)].map(|(number, days)| {
+        let name = format!("agent-a{number:016x}");
+        let path = folder.join(&name);
+        let (branch, target) = (format!("worktree-{name}"), path.to_string_lossy());
+        bench.git(&["worktree", "add", "-q", "-b", &branch, &target]);
+        let own = bench.git_in(&path, &["rev-parse", "--absolute-git-dir"]);
+        let base = bench.git(&["rev-parse", "HEAD"]);
+        std::fs::write(Path::new(own.trim()).join("RYUZI_BASE"), base).unwrap();
+        age(&path, days);
+        path
+    });
+    // The cleanup writes its record when it has ended.
+    let record = bench.probe.global_state_path();
+    let record = record.with_file_name("worktree-cleanup.json");
+    let record = record.to_string_lossy().replace(char::from(92), "/");
+    let wait = format!("!until [ -s '{record}' ]; do sleep 0.1; done; echo CLEANED-$((1+1))");
+    let steps = [
+        composer(),
+        text("wait", &wait),
+        keys("wait-key", &["Enter"]),
+        wait_for("cleaned", "CLEANED-2"),
+        // The command goes to the Model.
+        wait_for("reply", "FIRST-DONE"),
+        wait_gone("done", "esc to interrupt"),
+        text("exit-text", "/exit"),
+        keys("exit-key", &["Enter"]),
+        wait_exit("ended"),
+    ];
+    let delay = [("RYUZI_TEST_WORKTREE_CLEANUP_DELAY_MS", "0".to_owned())];
+    let capture = bench.launch_with(&bench.argv(&bench.case), &steps, &delay);
+    assert_eq!(capture.exit_code(), 0);
+    for screen in capture.screens() {
+        for at in 0..40 {
+            let shown = row(screen, at);
+            let told = ["agent-a", "Removed", "Kept"]
+                .iter()
+                .any(|word| shown.contains(word));
+            assert!(!told, "{shown}");
+        }
+    }
+    assert!(!old.exists() && young.join("README.md").is_file());
+    let branches = bench.git(&["branch", "--format=%(refname:short)"]);
+    assert_eq!(branches, "main\nworktree-agent-a0000000000000002\n");
 }

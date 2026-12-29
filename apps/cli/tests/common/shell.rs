@@ -1580,9 +1580,17 @@ impl Capture {
             rows.retain(|row| !row.trim().is_empty());
             rows
         });
+        // A program that panicked has left its screen, and the message with it.
+        let raw = String::from_utf8_lossy(&self.raw);
+        let panic = raw.find("panicked at ").map_or("", |at| {
+            let end = raw[at..]
+                .find("note: run with")
+                .map_or(raw.len(), |end| at + end);
+            &raw[at..end]
+        });
         format!(
             "last writes: {}; Ctrl+C read by the shell: {}; last output at {output} ms; exit: \
-             {:?}; screen:\n{}",
+             {:?}; {panic:?}; screen:\n{}",
             writes.join(", "),
             self.interrupt_reads(),
             self.result["exit"],

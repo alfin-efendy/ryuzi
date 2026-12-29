@@ -72,7 +72,18 @@ pub(in crate::adapters::output) fn run(
     limit: Duration,
     stopped: &dyn Fn() -> bool,
 ) -> Result<Output, Unfinished> {
-    run_to_end(command, limit, None, stopped)
+    run_to_end(command, limit, None, false, stopped)
+}
+
+/// Runs `command` as [`run`] does, for one of many short ones in a row. This one runs from its
+/// start and joins the job that ends it right after: a process that ends just when it starts
+/// another one leaves that one behind, and one that waits to be let run would wait for good.
+pub(in crate::adapters::output) fn run_at_once(
+    command: Command,
+    limit: Duration,
+    stopped: &dyn Fn() -> bool,
+) -> Result<Output, Unfinished> {
+    run_to_end(command, limit, None, true, stopped)
 }
 
 /// Runs `command` as [`run`] does, also ends it once it wrote more than `most` bytes to stdout, and
@@ -83,32 +94,46 @@ pub(in crate::adapters::output) fn run_capped(
     most: usize,
     stopped: &dyn Fn() -> bool,
 ) -> Result<Output, Unfinished> {
-    run_to_end(command, limit, Some(most), stopped)
+    run_to_end(command, limit, Some(most), false, stopped)
 }
 
 fn run_to_end(
     mut command: Command,
     limit: Duration,
     most: Option<usize>,
+    at_once: bool,
     stopped: &dyn Fn() -> bool,
 ) -> Result<Output, Unfinished> {
-    // A job on Windows, a process group elsewhere.
+    // A job on Windows, a process group elsewhere, where every process runs from its start.
     #[cfg(windows)]
     let job = {
-        tools::job::suspended_without_window(&mut command);
+        if !at_once {
+            tools::job::suspended_without_window(&mut command);
+        }
         tools::job::Job::new()
     };
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
+        let _ = at_once;
         command.process_group(0);
     }
     let mut child = command.spawn().map_err(Unfinished::Failed)?;
     #[cfg(windows)]
-    if let Err(error) = job.start(&child) {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(Unfinished::Failed(io::Error::other(error)));
+    {
+        let joined = match at_once {
+            // One that has ended by now can join no job.
+            true => job.join(&child).or_else(|error| match child.try_wait() {
+                Ok(Some(_)) => Ok(()),
+                _ => Err(error),
+            }),
+            false => job.start(&child),
+        };
+        if let Err(error) = joined {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(Unfinished::Failed(io::Error::other(error)));
+        }
     }
     #[cfg(unix)]
     let group = child.id() as libc::pid_t;

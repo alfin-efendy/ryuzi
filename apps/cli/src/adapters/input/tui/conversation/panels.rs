@@ -3,6 +3,10 @@ use super::*;
 use crate::adapters::output::workflows::{self, Saving};
 use crate::application::workflow::scripts::slug;
 
+/// What the hint of a background sub-agent's question goes on with (agent-modes-120x40.json,
+/// bg-default-none-esc).
+const STOPS_AGENTS: &str = " · ctrl+x ctrl+k twice to stop background agents";
+
 impl Conversation {
     /// The open panel's rows on a screen `width` columns wide and 40 rows high, the tests' screen.
     #[cfg(test)]
@@ -175,13 +179,15 @@ impl Conversation {
                         .map(|name| format!("from the {name} agent"))
                 });
                 let options = &mut Options::default();
-                Some(permission_rows_from(
-                    prompt,
-                    width,
-                    height,
-                    from.as_deref(),
-                    options,
-                ))
+                let mut rows =
+                    permission_rows_from(prompt, width, height, from.as_deref(), options);
+                // The way out of a sub-agent that asks again after each No.
+                if self.agents.asks_in_background() {
+                    if let Some(hint) = rows.pop_if(|row| row.starts_with(" Esc to cancel")) {
+                        rows.extend(wrap::hard(&format!("{hint}{STOPS_AGENTS}"), width));
+                    }
+                }
+                Some(rows)
             }
             Panel::Collect(dialog) => Some(dialog.rows_in(
                 width,

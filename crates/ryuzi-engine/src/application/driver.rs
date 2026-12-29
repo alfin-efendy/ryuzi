@@ -1789,9 +1789,9 @@ fn run<E: Effects>(
                         Ok(()) => {
                             #[cfg(any(test, feature = "testing"))]
                             stop.pause_step(tools::ToolStep::Question);
-                            client_reply(answer, &stop).unwrap_or(Answer::No)
+                            client_reply(answer, &stop).unwrap_or(Answer::Closed)
                         }
-                        Err(_) => Answer::No,
+                        Err(_) => Answer::Closed,
                     }
                 },
                 &mut |step, meta| {
@@ -2626,6 +2626,7 @@ impl<E: Effects + Send + 'static> Handle<E> {
             resumed: None,
             keep: None,
             ask: None,
+            asker: None,
         };
         let starting = launcher::Starting {
             session: self.owner.session.clone(),

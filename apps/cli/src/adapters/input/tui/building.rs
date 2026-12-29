@@ -20,9 +20,11 @@ use super::{
     memory, onboarding, permissions, powerup, printable, quit, reader, resume, terminal,
     terminal_setup, Boot, Ending, EnvironmentKey, Launched,
 };
+use crate::adapters::input::debug::{self, Level};
 use crate::adapters::input::session as sessions;
 use crate::adapters::input::{cli, combos, print, selection};
 use crate::adapters::output::assembly as assembly_files;
+use crate::adapters::output::git::worktree::cleanup;
 use crate::adapters::output::opencode::OpenCode;
 use crate::adapters::output::{
     agents, clipboard, commands, credentials, daemon, files, git_ignore, instructions, mcp, peers,
@@ -818,6 +820,8 @@ pub(super) fn session<P: Profile>(
     } else {
         peers::saved(&workspace)
     };
+    // Beside the shell, which shows nothing of it.
+    cleanup::start(&workspace, |line| debug::log(Level::Debug, line));
     // They start in the background through the Session, which gives the startup to poll.
     let servers =
         mcp::Startup::shell_servers(saved.user, project_servers, saved.local, launch.servers);

@@ -2065,6 +2065,8 @@ fn bash_in_a_hosted_session_has_no_background_job_variable() {
                 .then_some(())
         },
     );
+    // A question takes no Yes right after its first frame, as from a person who still types.
+    thread::sleep(Duration::from_millis(500));
     let answer = probe.control(json!({"op":"terminal","short":short,"input":"\r"}));
     assert_eq!(answer["ok"], true);
     wait_for(Duration::from_secs(60), "Bash to write the result", || {

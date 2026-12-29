@@ -4,6 +4,7 @@
 //! leaves stays in memory for the Session, and its next run goes on from it, with the message as
 //! its next prompt.
 
+use std::any::Any;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -116,6 +117,8 @@ pub(super) struct Resumed {
     pub(super) continued: bool,
     /// The worktree kept for it, where it goes on working.
     pub(super) worktree: Option<(PathBuf, String)>,
+    /// What locks that worktree for it until this run is over.
+    _held: Option<Box<dyn Any + Send>>,
     /// The inbox of the sub-agent whose message started this run, if one's did, which hears of
     /// its end while it runs itself (sub-agent-messages-print.json, p-ended-round).
     pub(super) resumer: Option<Inbox>,
@@ -183,9 +186,11 @@ impl<E: Effects> Actions<E> {
     ) -> Result<Queued, String> {
         let kept = inbox.take_kept(WINDING_DOWN);
         let kept = kept.ok_or(NOTHING_KEPT)?;
+        let worktree = kept.worktree.as_ref().map(|(path, _)| path);
+        // Before the look at the folder, which a cleanup of old ones may be taking away.
+        let held = worktree.and_then(|path| self.effects.hold_agent_worktree(path));
         // It would work in a folder that is not there (chunk-r8434nwf.js, worktree_gone; read
         // from source, unmeasured).
-        let worktree = kept.worktree.as_ref().map(|(path, _)| path);
         if (worktree.or(kept.child.folder.as_ref())).is_some_and(|path| !self.effects.is_dir(path))
         {
             inbox.keep(kept);
@@ -255,6 +260,7 @@ impl<E: Effects> Actions<E> {
             condensed: ran.condensed,
             continued: call.is_none(),
             worktree,
+            _held: held,
             resumer: self.inbox().filter(|_| call.is_some()).cloned(),
             run: inbox.reopen(child.started),
         }));
@@ -309,6 +315,7 @@ impl<E: Effects> Actions<E> {
             condensed: ran.condensed,
             continued: false,
             worktree: None,
+            _held: None,
             resumer: None,
             run: run.reopen(child.started),
         }));

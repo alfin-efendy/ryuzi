@@ -2,6 +2,7 @@
 //! files a read attaches. Beside them, what an Action carries through a Turn: the control of a
 //! running Action, a call's decision and report, and the question that puts a call to the user,
 //! with the user's answer.
+use std::any::Any;
 use std::borrow::Cow;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -606,6 +607,16 @@ pub trait Effects {
     fn find_worktree(&self, _working: &Path, _path: &Path) -> Option<worktree::Found> {
         None
     }
+    /// Has the worktree at `path` count as used from now on, before a Session works in it, so that
+    /// no cleanup of old ones takes it. False when one has taken it.
+    fn enter_worktree(&mut self, _path: &Path) -> bool {
+        true
+    }
+    /// The same for a sub-agent that goes on in its own worktree at `path`, which is locked for it
+    /// until the value is dropped. None when that cannot be, also when it is not there any more.
+    fn hold_agent_worktree(&mut self, _path: &Path) -> Option<Box<dyn Any + Send>> {
+        None
+    }
     /// Releases the Session's lock if it still holds one.
     fn unlock_worktree(&mut self, _session: &worktree::Session) -> Result<(), String> {
         Ok(())
@@ -903,8 +914,13 @@ pub enum Answer {
     Granted(Grant, Option<PathBuf>),
     /// The mode changed before this question was shown.
     Recheck,
-    /// Do not run it: the Turn stops, as after an interrupt.
+    /// The person's No: do not run it. The main conversation's Turn stops, as after an interrupt;
+    /// a sub-agent is told of the refusal and goes on.
     No,
+    /// The question closed without the person's word: its Client is gone, or what asked was
+    /// stopped. The call does not run, and the Turn stops, a sub-agent's too, which nobody would
+    /// see go on.
+    Closed,
     /// Do not run it, and give the Model these words of the user's as the reason; the Turn goes
     /// on (Tab to amend on No).
     NoWith(String),
@@ -1041,6 +1057,12 @@ impl Effects for Box<dyn Effects + Send> {
     }
     fn find_worktree(&self, working: &Path, path: &Path) -> Option<worktree::Found> {
         (**self).find_worktree(working, path)
+    }
+    fn enter_worktree(&mut self, path: &Path) -> bool {
+        (**self).enter_worktree(path)
+    }
+    fn hold_agent_worktree(&mut self, path: &Path) -> Option<Box<dyn Any + Send>> {
+        (**self).hold_agent_worktree(path)
     }
     fn unlock_worktree(&mut self, session: &worktree::Session) -> Result<(), String> {
         (**self).unlock_worktree(session)
