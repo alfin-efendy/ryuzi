@@ -615,6 +615,8 @@ fn a_stopped_sub_agent_takes_its_waiting_question_along() {
     let mut one = Delegating::new(&mut boot, true);
     one.key(100, Key::Char('x'));
     one.asks(100);
+    // With text in the draft Ctrl+C would clear that first.
+    one.key(150, Key::Backspace);
     one.key(200, Key::CtrlC);
     assert_eq!(one.shell.conversation.agent_count(), 0);
     one.until(200, |s| {

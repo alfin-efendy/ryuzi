@@ -125,6 +125,9 @@ pub struct Composer {
     search: Option<history_search::Search>,
     /// The draft Ctrl+S stashed, which the next submit brings back.
     stashed: Option<Draft>,
+    /// The draft Ctrl+C cleared, and whether it was in shell mode, until Up brings it back or
+    /// another clearing or a sent line puts it in the history.
+    cleared: Option<(Draft, bool)>,
     /// The drafts Ctrl+_ goes back to, oldest first, and when the last was kept.
     undo: Vec<Draft>,
     undo_kept: Option<Instant>,
@@ -2886,5 +2889,139 @@ bravo bottom row";
             press(&mut composer, up, now);
             assert_eq!(composer.draft().cursor(), 15, "{up:?} after the edge");
         }
+    }
+
+    /// The draft and the rule's label after the step `after` of the case `name` of
+    /// fixtures/background/draft-interrupt-120x40.json.
+    fn after_clearing(name: &str, after: &str) -> (String, Option<String>) {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../../tests/fixtures/background/draft-interrupt-120x40.json"
+        ))
+        .unwrap();
+        let mut cases = fixture["cases"].as_array().unwrap().iter();
+        let case = cases.find(|case| case["name"] == name).unwrap();
+        let mut rows = &serde_json::Value::Null;
+        for step in case["steps"].as_array().unwrap() {
+            if step["sameRows"] != true {
+                rows = &step["rows"];
+            }
+            if step["after"] == after {
+                break;
+            }
+        }
+        let rule = rows["36"].as_str().unwrap();
+        let label = rule.strip_prefix("─── ").map(|rule| {
+            let end = rule.find(" ─").unwrap();
+            rule[..end].to_owned()
+        });
+        let draft = rows["37"].as_str().unwrap();
+        let draft = draft.replace('\u{a0}', " ");
+        (draft.trim_start_matches(['❯', '!', ' ']).to_owned(), label)
+    }
+
+    /// draft-interrupt-120x40.json, idle-one-up, idle-one-upedit, idle-one-uptwice,
+    /// idle-one-upsent and idle-bang-up: Up on the empty draft brings back what Ctrl+C cleared,
+    /// before the history, until another clearing or a sent prompt puts it there.
+    #[test]
+    fn up_brings_a_cleared_draft_back() {
+        let run = |name: &str, sent: Option<&str>, first: &str, presses: &[(&str, Key)]| {
+            let now = Instant::now();
+            let mut at = now;
+            let mut composer = fresh();
+            if let Some(sent) = sent {
+                typed(&mut composer, sent, at);
+                press(&mut composer, Key::Enter, at);
+            }
+            typed(&mut composer, first, at);
+            for (after, key) in presses {
+                at += Duration::from_secs(2);
+                composer.idle_until(at);
+                match *after {
+                    "second" => typed(&mut composer, "draft two", at),
+                    "other" => typed(&mut composer, "Other.", at),
+                    // The history file never gets it: the recorded ones hold the sent lines alone.
+                    _ => {
+                        let effects = press(&mut composer, *key, at);
+                        assert!(!effects.contains(&Effect::History(first.into())), "{name}");
+                    }
+                }
+                let shown = (composer.draft().text(), composer.history_label());
+                assert_eq!(shown, after_clearing(name, after), "{name} {after}");
+                let end = composer.draft().text().chars().count();
+                if after.starts_with("up") {
+                    assert_eq!(composer.draft().cursor(), end, "{name} {after}");
+                }
+            }
+        };
+        let (c, up) = (Key::CtrlC, Key::Up);
+        let sent = Some("Run it.");
+        run(
+            "idle-one-up",
+            sent,
+            "draft one",
+            &[("press-1", c), ("up", up)],
+        );
+        run(
+            "idle-bang-up",
+            sent,
+            "!echo hi",
+            &[("press-1", c), ("up", up)],
+        );
+        run(
+            "idle-one-upedit",
+            sent,
+            "draft one",
+            &[
+                ("press-1", c),
+                ("x", Key::Char('x')),
+                ("delete", Key::Backspace),
+                ("up-1", up),
+                ("up-2", up),
+                ("down-1", Key::Down),
+                ("press-2", c),
+                ("up-3", up),
+            ],
+        );
+        run(
+            "idle-one-uptwice",
+            sent,
+            "draft one",
+            &[
+                ("press-1", c),
+                ("second", c),
+                ("press-2", c),
+                ("up-1", up),
+                ("up-2", up),
+                ("up-3", up),
+                ("up-4", up),
+            ],
+        );
+        run(
+            "idle-one-upsent",
+            sent,
+            "draft one",
+            &[
+                ("press-1", c),
+                ("other", c),
+                ("send", Key::Enter),
+                ("up-1", up),
+                ("up-2", up),
+                ("up-3", up),
+            ],
+        );
+    }
+
+    /// draft-interrupt-120x40.json, agent-blank-up: a cleared draft of blanks does not come back.
+    #[test]
+    fn up_brings_no_cleared_blanks_back() {
+        let now = Instant::now();
+        let mut composer = fresh();
+        typed(&mut composer, "Run it.", now);
+        press(&mut composer, Key::Enter, now);
+        typed(&mut composer, "   ", now);
+        press(&mut composer, Key::CtrlC, now);
+        press(&mut composer, Key::Up, now);
+        assert_eq!(composer.draft().text(), "Run it.");
+        assert_eq!(composer.history_label().as_deref(), Some("History 1/1"));
     }
 }

@@ -522,20 +522,37 @@ impl Shell<'_> {
             }
             // A press at the idle prompt that cancels the pending wake-up keeps the draft and does
             // not count toward the exit (fixtures/background/loop-lifetime-120x40.json, ctrl-c and
-            // ctrl-c-draft). Background agents are stopped by the same press (chunk-7efwbsvy.js;
-            // not measured).
-            if !panel
-                && !self.conversation.detailed()
-                && !self.conversation.busy()
-                && self.cancel_wake_up(now)
-                && !self.conversation.agents_running()
-            {
+            // ctrl-c-draft). Without a draft the same press stops the background agents
+            // (fixtures/background/draft-interrupt-120x40.json, wakeagent-one-late and
+            // wakeagent-none-late).
+            let detailed = self.conversation.detailed();
+            let drafted = !panel && !self.composer.draft().is_empty();
+            // A draft is cleared before the background agents are stopped, but in the view of
+            // one the press is that agent's (draft-interrupt-120x40.json, agent-*-late and
+            // viewed-one-late).
+            let clears = drafted && self.conversation.viewed_agent().is_none();
+            if !panel && !detailed && !self.conversation.busy() && self.cancel_wake_up(now) {
+                if !clears {
+                    self.conversation.stop_agents(&mut self.transcript);
+                }
+                return Vec::new();
+            }
+            let agents = self.conversation.agents_running();
+            // Over a draft and working agents the press only leaves the detailed transcript
+            // (draft-interrupt-120x40.json, transcript-one-late).
+            if drafted && detailed && agents {
+                self.conversation.leave_detailed();
                 return Vec::new();
             }
             // A press that stops the background agents says how to exit
             // (fixtures/background/second-interrupt-120x40.json).
-            let modal = panel || self.conversation.detailed() || self.conversation.agents_running();
+            let modal = panel || detailed || (agents && !clears);
             if self.composer.interrupt(read, modal) {
+                // The press before it may have cleared a draft and left them at work
+                // (draft-interrupt-120x40.json, agent-one-pair).
+                if !panel && !detailed {
+                    self.conversation.stop_agents(&mut self.transcript);
+                }
                 if self.ask_exit(None) {
                     return Vec::new();
                 }
@@ -544,7 +561,7 @@ impl Shell<'_> {
                 return Vec::new();
             } else if panel {
                 input = Input::Key(Key::Esc);
-            } else if self.conversation.stop_agents(&mut self.transcript) {
+            } else if !clears && self.conversation.stop_agents(&mut self.transcript) {
                 return Vec::new();
             }
         }
@@ -782,8 +799,10 @@ impl Shell<'_> {
             }
             // Up and Ctrl+P take the queued prompts back on the draft's first row, before the
             // history (chunk-vd2jpngb.js `Dr`; fixtures/terminal/suggestion-queue-keys-120x40.json).
+            // A draft Ctrl+C cleared comes back before them (chunk-7efwbsvy.js `q0`).
             Input::Key(Key::Up | Key::CtrlP)
                 if self.has_prompts()
+                    && !self.composer.brings_cleared_back()
                     && self.composer.up_reaches_history(view::text_width(width)) =>
             {
                 self.recall_waiting();
@@ -1277,6 +1296,26 @@ impl Shell<'_> {
                     && !self.composer.exit_armed(read) =>
             {
                 Key::Esc
+            }
+            // Another key bound to it, with no Turn to stop, cancels the pending wake-up or, with
+            // no draft, stops the background agents. It clears no draft and arms no exit, which
+            // Ctrl+C itself does (fixtures/background/draft-interrupt-120x40.json, *-rebound).
+            "app:interrupt"
+                if (chord || key.handler() != Key::CtrlC)
+                    && (!self.conversation.busy() || self.conversation.stopping())
+                    && self.export.is_none()
+                    && !self.conversation.modal()
+                    && !self.conversation.panel_open()
+                    && !self.conversation.detailed()
+                    && self.conversation.viewed_agent().is_none() =>
+            {
+                if !self.conversation.busy() {
+                    self.cancel_wake_up(now);
+                }
+                if self.composer.draft().is_empty() {
+                    self.conversation.stop_agents(&mut self.transcript);
+                }
+                return Ran::Done;
             }
             "app:interrupt" => Key::CtrlC,
             "app:exit" => Key::CtrlD,
