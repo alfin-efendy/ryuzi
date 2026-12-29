@@ -2,6 +2,7 @@
 //! editor can save it while the shell is open.
 
 use super::*;
+use crate::adapters::output::safe_mode;
 use serde_json::{json, Value};
 use std::fs;
 use std::io::{self, Write};
@@ -114,6 +115,8 @@ impl Profile {
         self.stamp = self.stamp();
         let platform = Platform::current();
         self.loaded = match fs::read_to_string(&self.path) {
+            // The default keys alone (fixtures/settings/safe-mode-120x40.json, keys).
+            _ if safe_mode::on() => None,
             Ok(raw) => Some(parse(&raw, platform)),
             Err(error) if error.kind() == io::ErrorKind::NotFound => None,
             Err(error) => Some(Loaded::error(platform, Diagnostic::read(error))),
@@ -143,18 +146,28 @@ impl Profile {
             Ok(created) => created,
             Err(error) => return vec![format!("Couldn't create {path}: {error}")],
         };
+        let later = safe_mode::by().map(later).unwrap_or_default();
         let result = match open(&self.path) {
             Ok(()) if created => vec![
                 format!("Created {path} with template."),
-                "Opened in your editor.".into(),
+                format!("Opened in your editor.{later}"),
             ],
-            Ok(()) => vec![format!("Opened {path} in your editor.")],
+            Ok(()) => vec![format!("Opened {path} in your editor.{later}")],
             Err(error) if created => vec![format!("Created {path}. {error}")],
             Err(error) => vec![format!("Your keybindings are in {path}. {error}")],
         };
         self.reload();
         result
     }
+}
+
+/// What /keybindings adds in safe mode, which does not read the file.
+fn later(by: safe_mode::By) -> String {
+    format!(
+        " (Safe mode: custom keybindings are disabled this session — changes take effect after \
+         you {}.)",
+        by.way_out()
+    )
 }
 
 // Keep an explicit null in the table: a removed Ctrl+G must not fall through

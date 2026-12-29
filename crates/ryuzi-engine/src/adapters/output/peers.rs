@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
-use super::profile;
+use super::{profile, safe_mode};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
@@ -73,8 +73,11 @@ pub struct Saved {
 /// The user scope's entries and those of `workspace`'s local scope. A state file that cannot be
 /// read gives none, and a member on a scope's path that is not an object gives none for that
 /// scope: a launch goes on without them and says nothing, as it does when it reads the trust
-/// record from the same file.
+/// record from the same file. Safe mode starts none of them.
 pub fn saved(workspace: &Path) -> Saved {
+    if safe_mode::on() {
+        return Saved::default();
+    }
     let Ok(file) = Scope::User.file(workspace) else {
         return Saved::default();
     };

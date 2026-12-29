@@ -20,7 +20,7 @@ use super::{
     seeds, write_json, Refusal,
 };
 use crate::adapters::output::settings::{self, Unloadable};
-use crate::adapters::output::{instructions, process, profile};
+use crate::adapters::output::{instructions, process, profile, safe_mode};
 use crate::application::retry::Interrupt;
 use crate::domain::plugin::market;
 use crate::domain::plugin::market_address::{described, masked};
@@ -744,8 +744,12 @@ const LONGEST_DELAY_MS: u32 = 10 * 60 * 1000;
 /// a shorter run ends without it. `None` when plugins do not update by themselves: they do with
 /// `FORCE_AUTOUPDATE_PLUGINS`, and else unless `DISABLE_AUTOUPDATER` or
 /// `RYUZI_DISABLE_NONESSENTIAL_TRAFFIC` is set (fixtures/extensions/plugin-autoupdate-print.json
-/// and plugin-marketplace-edges-print.json, auto-*).
+/// and plugin-marketplace-edges-print.json, auto-*). In safe mode no plugin is loaded, so none is
+/// updated either.
 pub fn update_in_background(workspace: &Path) -> Option<AutomaticUpdates> {
+    if safe_mode::on() {
+        return None;
+    }
     let off = is_on("DISABLE_AUTOUPDATER") || is_on("RYUZI_DISABLE_NONESSENTIAL_TRAFFIC");
     if off && !is_on("FORCE_AUTOUPDATE_PLUGINS") {
         return None;

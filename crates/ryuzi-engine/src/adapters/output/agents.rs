@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
-use super::{files, front_matter, mcp, profile};
+use super::{files, front_matter, mcp, profile, safe_mode};
 use crate::domain::agent::{Agent, Definition, Source, ToolServer, Tools};
 use crate::domain::permission::DeclaredMode;
 
@@ -26,8 +26,12 @@ pub fn project(workspace: &Path) -> Vec<Agent> {
     in_folders(&project_folders(workspace))
 }
 
-/// The folders [`project`] reads for `workspace`, as the repositories around it are now.
+/// The folders [`project`] reads for `workspace`, as the repositories around it are now; none in
+/// safe mode.
 pub fn project_folders(workspace: &Path) -> Vec<PathBuf> {
+    if safe_mode::on() {
+        return Vec::new();
+    }
     files::project_folders(workspace, "agents")
 }
 
@@ -48,8 +52,11 @@ pub fn files(workspace: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// The folder of the user's agents; none in safe mode.
 fn user_folder() -> Option<PathBuf> {
-    profile::profile_dir().map(|dir| dir.join("agents"))
+    profile::profile_dir()
+        .filter(|_| !safe_mode::on())
+        .map(|dir| dir.join("agents"))
 }
 
 pub(super) fn read_folder(folder: &Path, source: Source) -> Vec<Agent> {
@@ -116,8 +123,12 @@ fn agent(text: &str, source: Source) -> Option<Agent> {
 /// at that path, relative to `workspace` (fixtures/background/agent-options-print.json,
 /// def-json and def-file). Otherwise the whole text the launch ends with on stderr: the file
 /// is missing, or its text or `value` is no valid set of definitions (file-missing, json-bad,
-/// file-bad, schema-bad).
+/// file-bad, schema-bad). Safe mode reads neither (fixtures/settings/safe-mode-print.json,
+/// bad-agents).
 pub fn from_option(value: &str, workspace: &Path) -> Result<Vec<Agent>, String> {
+    if safe_mode::on() {
+        return Ok(Vec::new());
+    }
     if value.trim_start().starts_with('{') {
         return definitions(value).map_err(|error| invalid(&error, None));
     }

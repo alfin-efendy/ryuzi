@@ -32,7 +32,7 @@ use super::{
     cli, printable, process, profile, wrap, Ending, Line, Paragraph, Terminal, EXIT_WINDOW,
 };
 use crate::adapters::input::cli::view_options::ViewOptions;
-use crate::adapters::output::{catalog, daemon, history, settings};
+use crate::adapters::output::{catalog, daemon, history, safe_mode, settings};
 use crate::domain::background::{self, shown as plain, started_in, Launch, Source};
 use crate::domain::permission::{self, Mode};
 use crate::domain::removal::Consent;
@@ -1006,6 +1006,9 @@ fn show(
     let (Some(profile), Ok(workspace)) = (daemon::Profile::current(), env::current_dir()) else {
         return cli::unsupported();
     };
+    if safe_mode::on() {
+        options.dispatch_in_safe_mode();
+    }
     let filter = cwd.map(|cwd| workspace.join(cwd));
     let user_file = settings::user_settings_file();
     let (settings, stored) = settings::tool_settings(&workspace, user_file.as_deref());

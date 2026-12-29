@@ -1,0 +1,284 @@
+{
+  "case": "safe-mode-print",
+  "family": "F09",
+  "status": "characterized",
+  "platform": "Windows",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "host": "none: all three standard streams piped",
+  "conditions": [
+    "every source holds a mark of its own: CLAUDE.md of the user, the project, the local file and a subfolder; a rule of the user and of the project; auto memory; a skill, a command, an agent type, an output style and a workflow of the user and of the project; hooks of SessionStart, UserPromptSubmit and PreToolUse in the user and project settings; an MCP server of the user, project and local scope; an installed plugin 'inst' with a skill, a command, an agent type, hooks and a server",
+    "user settings also: outputStyle user-style, a custom theme, a status line, model claude-opus-5-5, env PROBE_ENV, permissions.deny WebSearch; project settings: permissions.allow Bash(echo:*)",
+    "the Workspace is trusted and its servers are approved",
+    "a hook and a server write their name to a file when they start"
+  ],
+  "steps": [
+    "claude -p 'Say done.' --output-format stream-json --verbose <args>, one run each with and without --safe-mode",
+    "'calls': one Turn that reads sub/note.txt, runs Bash, two Skill calls, an MCP tool, a Workflow, CronCreate with durable true and an Agent",
+    "'variable': the first command with CLAUDE_CODE_SAFE_MODE set to each value and no option",
+    "'background': claude --bg <args> BG_PROMPT, then the roster and the job's state.json"
+  ],
+  "expected": {
+    "everything": {
+      "without": {
+        "instructions": [
+          "user",
+          "project",
+          "local",
+          "user rule",
+          "project rule",
+          "auto memory index"
+        ],
+        "skills": [
+          "user-skill",
+          "project-skill",
+          "inst:inst-skill"
+        ],
+        "commands": [
+          "user-command",
+          "project-command",
+          "inst:inst-command"
+        ],
+        "agentTypes": [
+          "user-agent",
+          "project-agent",
+          "inst:inst-agent",
+          "statusline-setup"
+        ],
+        "workflows": [
+          "user-flow",
+          "project-flow"
+        ],
+        "outputStyle": "user-style",
+        "hooksRun": [
+          "user",
+          "project",
+          "inst"
+        ],
+        "mcpServersStarted": [
+          "muser",
+          "mproj",
+          "mlocal",
+          "minst"
+        ]
+      },
+      "safeMode": {
+        "instructions": [],
+        "skills": [],
+        "commands": [],
+        "agentTypes": [
+          "claude",
+          "Explore",
+          "general-purpose",
+          "Plan"
+        ],
+        "workflows": [],
+        "outputStyle": null,
+        "hooksRun": [],
+        "mcpServersStarted": []
+      },
+      "same": [
+        "the 14 tools",
+        "the Model of the settings",
+        "the settings' env",
+        "permissions.deny WebSearch",
+        "permissions.allow Bash(echo:*)",
+        "the outcome of every permission check in print mode"
+      ]
+    },
+    "variable": {
+      "values": [
+        {
+          "value": "1",
+          "safeMode": true
+        },
+        {
+          "value": "true",
+          "safeMode": true
+        },
+        {
+          "value": "yes",
+          "safeMode": true
+        },
+        {
+          "value": "on",
+          "safeMode": true
+        },
+        {
+          "value": "TRUE",
+          "safeMode": true
+        },
+        {
+          "value": " 1 ",
+          "safeMode": true
+        },
+        {
+          "value": "0",
+          "safeMode": false
+        },
+        {
+          "value": "",
+          "safeMode": false
+        },
+        {
+          "value": "false",
+          "safeMode": false
+        },
+        {
+          "value": "2",
+          "safeMode": false
+        },
+        {
+          "value": "safe",
+          "safeMode": false
+        }
+      ],
+      "unset": false
+    },
+    "calls": {
+      "bashSees": "CLAUDE_CODE_SAFE_MODE=1",
+      "nestedInstructions": "not added to the read",
+      "skill": "an error result: unknown skill",
+      "mcpTool": "an error result: no such tool",
+      "workflow": "an error result: not found, with the built-in ones named",
+      "agent": "an error result: not found, with the built-in types named",
+      "durableCron": "the job is made for the Session only; .claude/scheduled_tasks.json is not written",
+      "subAgent": "a sub-agent's own request carries none of the marks, and its calls run no hook"
+    },
+    "given": {
+      "off": [
+        "--mcp-config",
+        "--agents",
+        "--plugin-dir",
+        "the hooks, outputStyle and statusLine of --settings"
+      ],
+      "on": [
+        "--append-system-prompt"
+      ]
+    },
+    "agentOption": {
+      "args": [
+        "--safe-mode",
+        "--agent",
+        "project-agent"
+      ],
+      "exitCode": 1,
+      "providerRequests": 0,
+      "stderrNames": [
+        "project-agent",
+        "claude",
+        "Explore",
+        "general-purpose",
+        "Plan"
+      ]
+    },
+    "agent-setting": {
+      "agent": "project-agent",
+      "exitCode": 0,
+      "used": false
+    },
+    "bad-agents": {
+      "args": [
+        "--safe-mode",
+        "--agents",
+        "{bad"
+      ],
+      "exitCode": 0
+    },
+    "bad-plugin": {
+      "args": [
+        "--safe-mode",
+        "--plugin-dir",
+        "<missing folder>"
+      ],
+      "exitCode": 0
+    },
+    "bad-mcp": {
+      "args": [
+        "--safe-mode",
+        "--mcp-config",
+        "<missing file>"
+      ],
+      "exitCode": 1,
+      "providerRequests": 0
+    },
+    "loopFile": {
+      "command": "/loop",
+      "loop.md": "still read"
+    },
+    "typedCustomCommand": {
+      "commands": [
+        "/project-command",
+        "/project-skill",
+        "/project-flow"
+      ],
+      "bodySent": false,
+      "exitCode": 0
+    },
+    "after-dashes": {
+      "args": [
+        "-p",
+        "--",
+        "--safe-mode"
+      ],
+      "safeMode": false
+    },
+    "addDir": {
+      "args": [
+        "--safe-mode",
+        "--add-dir",
+        "<folder>"
+      ],
+      "customizationsOfTheFolder": "off"
+    },
+    "resume": {
+      "safeMode": "--resume <id> --safe-mode runs no hook and no server; the marks earlier Turns sent stay in the history",
+      "next": "a later --resume without the option loads everything again"
+    },
+    "background": {
+      "option": {
+        "args": [
+          "--bg",
+          "--safe-mode"
+        ],
+        "orAfter": [
+          "--safe-mode",
+          "--bg"
+        ],
+        "sessionArguments": [
+          "--safe-mode"
+        ],
+        "respawnFlags": [
+          "--safe-mode"
+        ],
+        "hooksRun": [],
+        "mcpServersStarted": []
+      },
+      "variable": {
+        "env": "CLAUDE_CODE_SAFE_MODE=1",
+        "sessionArguments": [],
+        "hooksRun": [
+          "user",
+          "project",
+          "inst"
+        ],
+        "mcpServersStarted": [
+          "muser",
+          "mproj",
+          "mlocal",
+          "minst"
+        ],
+        "statusLine": "ran"
+      }
+    }
+  },
+  "identity": {
+    "variable": "RYUZI_SAFE_MODE for CLAUDE_CODE_SAFE_MODE (ADR 0004)",
+    "files": "AGENTS.md for CLAUDE.md, .ryuzi for .claude (ADR 0005)",
+    "deviation": "A --bg launch in safe mode by the variable keeps the mode in Ryuzi: its Session gets --safe-mode, where the comparator's leaves it."
+  },
+  "notCovered": [
+    "managed settings, whose hooks and status line stay on (reference chunk-w2akvcxj.js)",
+    "a marketplace update that a normal launch would make",
+    "LSP servers and file suggestion commands"
+  ]
+}

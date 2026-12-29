@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 
 use super::{
     journal::{self, Entrypoint},
-    plugins, profile, settings, tools,
+    plugins, profile, safe_mode, settings, tools,
 };
 use crate::application::hooks::{
     AfterTool, Blocked, Completion, Context, Hook, Input, Outcome, Progress, PromptHooks,
@@ -311,6 +311,10 @@ impl Commands {
             project: Some(workspace.to_path_buf()),
             ..Self::default()
         };
+        // Safe mode runs no hook, and says nothing of those it leaves out.
+        if safe_mode::on() {
+            return (empty(), withheld);
+        }
         let mut commands = empty();
         let mut disabled = false;
         for source in files {

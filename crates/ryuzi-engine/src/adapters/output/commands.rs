@@ -14,7 +14,7 @@ use std::sync::LazyLock;
 
 use regex::{Captures, Regex};
 
-use super::{files, front_matter, profile, settings};
+use super::{files, front_matter, profile, safe_mode, settings};
 use crate::domain::command::{Command, Origin, PromptFile, SkillError, SkillPrompt};
 use crate::domain::looping::{self, Tasks};
 use crate::domain::plugin;
@@ -22,21 +22,23 @@ use crate::domain::plugin;
 const MAX_PROMPT_BYTES: u64 = 1024 * 1024;
 const MAX_COMMAND_DEPTH: usize = 64;
 
-/// Distinct user and project contribution directories, keeping the first source for each path.
+/// Distinct user and project contribution directories, keeping the first source for each path;
+/// none in safe mode.
 fn folders(
     workspace: &Path,
     data_dir: Option<&Path>,
     kind: &str,
 ) -> impl Iterator<Item = (PathBuf, Origin)> {
     let mut seen = HashSet::new();
+    let project = match safe_mode::on() {
+        true => Vec::new(),
+        false => files::project_folders(workspace, kind),
+    };
     data_dir
+        .filter(|_| !safe_mode::on())
         .map(|dir| (dir.join(kind), Origin::User))
         .into_iter()
-        .chain(
-            files::project_folders(workspace, kind)
-                .into_iter()
-                .map(|folder| (folder, Origin::Project)),
-        )
+        .chain(project.into_iter().map(|folder| (folder, Origin::Project)))
         .filter(move |(folder, _)| {
             seen.insert(folder.canonicalize().unwrap_or_else(|_| folder.clone()))
         })

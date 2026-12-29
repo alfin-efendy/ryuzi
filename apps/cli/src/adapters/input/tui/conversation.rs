@@ -172,6 +172,10 @@ fn compacted_entry(
 /// the Session works in.
 pub type SaveRule = Box<dyn FnMut(&Rule)>;
 
+/// What a shell in safe mode says of the Workspace's saved jobs
+/// (fixtures/settings/safe-mode-120x40.json, jobs).
+const JOBS_STAY_SAVED: &str = "∷ Scheduled tasks saved in the folder this session started in won't run, because the session is in safe mode. They stay saved. If you trust this folder, start a normal session there to run them.";
+
 /// The spinner's frames, played forward then back as the comparator plays its own on terminals
 /// other than Ghostty (static reading of its bundle; the frame is normalized in
 /// fixtures/terminal/stream-two-chunks-120x40.json), one every [`SPIN`], a period of Ryuzi's own.
@@ -2029,6 +2033,12 @@ impl Conversation {
         if reopened.id.is_none() {
             self.generate_titles = true;
             self.session_start(Hook::SessionStart, &mut rows);
+        }
+        if let Some((actions, _)) = &self.actions {
+            let mut actions = actions.lock().unwrap_or_else(|p| p.into_inner());
+            if actions.leaves_jobs_saved() {
+                rows.push(Entry::Wrapped(JOBS_STAY_SAVED.into()));
+            }
         }
         rows
     }

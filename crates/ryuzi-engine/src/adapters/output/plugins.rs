@@ -30,7 +30,9 @@ use serde_json::{json, Map, Value};
 
 use self::copying::Folder;
 use super::settings::{self, Unloadable};
-use super::{agents, commands, digest, files, instructions, process, profile, workflows};
+use super::{
+    agents, commands, digest, files, instructions, process, profile, safe_mode, workflows,
+};
 use crate::application::retry::Interrupt;
 use crate::domain::agent;
 use crate::domain::command::{Command, Origin};
@@ -105,6 +107,7 @@ pub fn prompt_commands(workspace: &Path, data_dir: Option<&Path>, dirs: &[String
     load_with(workspace, data_dir, dirs, false, true).commands()
 }
 
+/// The plugins of a launch; none in safe mode, the `--plugin-dir` folders included.
 fn load_with(
     workspace: &Path,
     data_dir: Option<&Path>,
@@ -112,6 +115,9 @@ fn load_with(
     read_extensions: bool,
     trusted: bool,
 ) -> Inventory {
+    if safe_mode::on() {
+        return Inventory::default();
+    }
     let enabled = settings::enabled_plugins(workspace, data_dir);
     let reading = Reading {
         extensions: read_extensions,

@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use serde_json::{Map, Value};
 
-use super::profile;
+use super::{profile, safe_mode};
 use crate::application::tools::web_search::Service;
 use crate::domain::cross_session::Setting;
 use crate::domain::permission::{Kind, Mode, Rule, Source, SourceSettings};
@@ -1608,7 +1608,8 @@ impl StatusLine {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TerminalSettings {
     pub status_line: Option<StatusLine>,
-    /// `subagentStatusLine.command` when its `type` is `command`; none while all hooks are off.
+    /// `subagentStatusLine.command` when its `type` is `command`; like `status_line`, none while
+    /// all hooks are off and in safe mode.
     pub subagent_status_line: Option<String>,
     /// `terminalTitleFromRename`: whether `/rename` sets the terminal title; true unless false.
     pub title_from_rename: bool,
@@ -1639,8 +1640,9 @@ pub fn terminal_settings(workspace: &Path) -> TerminalSettings {
             .unwrap_or(true)
     };
     let hooks_off = values.iter().find_map(|v| v["disableAllHooks"].as_bool()) == Some(true);
+    let lines_off = hooks_off || safe_mode::on();
     TerminalSettings {
-        status_line: if hooks_off {
+        status_line: if lines_off {
             None
         } else {
             values
@@ -1649,7 +1651,7 @@ pub fn terminal_settings(workspace: &Path) -> TerminalSettings {
         },
         subagent_status_line: values
             .iter()
-            .filter(|_| !hooks_off)
+            .filter(|_| !lines_off)
             .map(|v| &v["subagentStatusLine"])
             .find(|line| line["type"] == "command")
             .and_then(|line| Some(line["command"].as_str()?.to_owned())),
@@ -1887,8 +1889,12 @@ pub fn model_settings(workspace: &Path) -> [Option<String>; 3] {
 
 /// The `agent` setting: the agent the main conversation runs as, from the first of the local,
 /// the project and the user settings file of `workspace` that sets it as a string
-/// (fixtures/background/agent-options-print.json, set-user and set-project).
+/// (fixtures/background/agent-options-print.json, set-user and set-project). None in safe mode,
+/// where the agent it names is off (fixtures/settings/safe-mode-print.json, agent-setting).
 pub fn agent_setting(workspace: &Path) -> Option<String> {
+    if safe_mode::on() {
+        return None;
+    }
     let project = workspace.join(".ryuzi");
     [
         Some(project.join("settings.local.json")),

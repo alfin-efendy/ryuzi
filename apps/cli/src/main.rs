@@ -21,7 +21,7 @@ use adapters::output::profile::{self, print_trust, GlobalState};
 use adapters::output::tools::Local;
 use adapters::output::{
     commands, enrollment, files, git, git_ignore, instructions, mcp, plugins, process, repository,
-    settings, team_files, temporary, workflows,
+    safe_mode, settings, team_files, temporary, workflows,
 };
 use application::assembly;
 use application::chat::{
@@ -54,6 +54,16 @@ fn launch() -> ExitCode {
         }
         invocation => invocation,
     };
+    // Safe mode is decided here, once, before any customization is read (F09 R7).
+    match &invocation {
+        Ok(Invocation::Service { .. } | Invocation::Worker { .. }) => {
+            safe_mode::leave_to_sessions()
+        }
+        invocation => safe_mode::decide(
+            cli::safe_mode(&args),
+            matches!(invocation, Ok(Invocation::Hosted { .. })),
+        ),
+    }
     // A background Session's own process is its shell, with its prompt and its job (ADR 0089).
     // The job's variable is for this process only, not for the processes it starts.
     let (invocation, hosted) = match invocation {
@@ -322,6 +332,16 @@ fn launch() -> ExitCode {
                         return cli::refuse(&message, 1);
                     }
                 };
+                let mut relaunch = cli::background::carried_flags(
+                    &args
+                        .iter()
+                        .map(|word| word.to_string_lossy().into_owned())
+                        .collect::<Vec<_>>(),
+                );
+                // A Session the shell hands over does not get its variables.
+                if safe_mode::on() && !relaunch.iter().any(|word| word == cli::SAFE_MODE) {
+                    relaunch.insert(0, cli::SAFE_MODE.to_owned());
+                }
                 let launched = tui::Launched {
                     slash_commands,
                     chat,
@@ -342,12 +362,7 @@ fn launch() -> ExitCode {
                     hosted,
                     worktree: launched,
                     inbox,
-                    relaunch: cli::background::carried_flags(
-                        &args
-                            .iter()
-                            .map(|word| word.to_string_lossy().into_owned())
-                            .collect::<Vec<_>>(),
-                    ),
+                    relaunch,
                 };
                 tui::run(opening, launched)
             }

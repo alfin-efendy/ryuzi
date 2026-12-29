@@ -8,7 +8,7 @@ use std::sync::Arc;
 use serde_json::{Map, Value};
 
 use super::mcp::{self, Dynamic};
-use super::{agents, hooks, instructions, journal, peers, plugins, profile, settings};
+use super::{agents, hooks, instructions, journal, peers, plugins, profile, safe_mode, settings};
 use crate::application::assembly::{
     AgentFiles, Background, Folders, HookFiles, InstructionFiles, PermissionSettings, Ports,
     ToolServers,
@@ -55,7 +55,7 @@ impl Folders for Disk {
 }
 
 /// The tool servers of a launch: those `--mcp-config` gives, those the user's, the project's and
-/// the local scopes declare, and those of the installed `plugins`.
+/// the local scopes declare, and those of the installed `plugins`. In safe mode it has none.
 pub struct Servers<'a> {
     given: Vec<(String, Dynamic)>,
     plugins: &'a Inventory,
@@ -65,7 +65,10 @@ pub struct Servers<'a> {
 }
 
 impl<'a> Servers<'a> {
-    pub fn new(given: Vec<(String, Dynamic)>, plugins: &'a Inventory) -> Servers<'a> {
+    pub fn new(mut given: Vec<(String, Dynamic)>, plugins: &'a Inventory) -> Servers<'a> {
+        if safe_mode::on() {
+            given.clear();
+        }
         Servers {
             given,
             plugins,
@@ -94,6 +97,9 @@ impl ToolServers for Servers<'_> {
         // Workspace too (ADR 0052), and the settings that name `.mcp.json` servers do not
         // concern them.
         self.saved = peers::saved(workspace);
+        if safe_mode::on() {
+            return Ok(Vec::new());
+        }
         mcp::project_servers(workspace).map(|entries| {
             let names = entries.keys().cloned().collect();
             self.project = entries;
