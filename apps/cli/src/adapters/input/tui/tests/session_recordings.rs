@@ -269,6 +269,37 @@ fn print_resume_by_title_in_shell() {
     assert_eq!(provider.requests().len(), 2);
 }
 
+/// Up recalls a draft that Ctrl+C cleared until another Session is resumed, as until /clear
+/// (fixtures/background/draft-interrupt-120x40.json, idle-one-upclear; /resume from
+/// chunk-n6c43ec6.js `keepClearedDraft`, not recorded).
+#[test]
+fn a_cleared_draft_does_not_go_to_a_resumed_session() {
+    let scratch = Scratch::new("cleared-draft-resume");
+    let store = project(&scratch);
+    let mut boot = Boot::default();
+    let provider = anthropic().turns(vec![text("Reply one.")]).shared();
+    let id = "11111111-1111-4111-8111-111111111111";
+    launch(&mut boot, &store, id, &provider).prompt("First prompt.");
+    let resumed = format!("/resume {id}");
+    for (value, oldest) in [("no such title", "cleared"), (id, resumed.as_str())] {
+        let mut shell = launch(&mut boot, &store, "current", &provider);
+        for c in "cleared".chars() {
+            shell.key(Key::Char(c));
+        }
+        shell.key(Key::CtrlC);
+        let Some(Effect::Resume(source)) = shell.enter(&format!("/resume {value}")).pop() else {
+            panic!("missing resume effect for {value}");
+        };
+        let switched = shell
+            .resume_selected(source, None, |_, _| Ok(super::super::Answer::Proceed))
+            .unwrap();
+        assert_eq!(switched, value == id);
+        shell.key(Key::Up);
+        shell.key(Key::Up);
+        assert_eq!(shell.composer.draft().text(), oldest);
+    }
+}
+
 #[test]
 fn picker_title_sources() {
     use std::io::Write;
