@@ -186,6 +186,8 @@ struct Runner {
     /// The units it had read then, and with those of the text the step wrote.
     units_before: usize,
     units_written: Option<usize>,
+    /// Whether the step gave the console another size, which it repaints before the program does.
+    resized: bool,
     output_closed: bool,
     exit: Option<(u32, u64)>,
     observe: Vec<(String, PathBuf)>,
@@ -446,7 +448,7 @@ impl Runner {
                 continue;
             }
             let unanswered = (self.last_input).is_some_and(|input| self.last_output < input);
-            let unread = partly || unread && unanswered;
+            let unread = partly || unread && (unanswered || self.resized);
             let quiet = match (self.hurry(), unanswered) {
                 (true, _) => quiet.min(AFTER_EXIT_QUIET_MS),
                 _ if unread => quiet.max(UNREAD_MS),
@@ -719,6 +721,7 @@ impl Runner {
         let begin = self.ms();
         self.last_input = None;
         self.units_written = None;
+        self.resized = false;
         self.in_vain = false;
         if let Some(keys) = step.get("keys").and_then(Value::as_array) {
             self.press(keys, gap)?;
@@ -762,6 +765,7 @@ impl Runner {
                 return Err("resize needs columns and rows".into());
             }
             self.note_input();
+            self.resized = true;
             self.screen.resize(columns, rows);
             self.session
                 .resize(columns as u16, rows as u16)
@@ -1014,6 +1018,7 @@ fn run(scenario_path: &Path, out_dir: &Path) -> Result<()> {
         read_before: 0,
         units_before: 0,
         units_written: None,
+        resized: false,
         output_closed: false,
         exit: None,
         observe,
@@ -1532,6 +1537,31 @@ mod tests {
         let _ = std::fs::remove_file(&log);
         settle["inputLog"] = log.to_string_lossy().into();
         assert_eq!(screen_after("parts", &answer, settle, steps), "ready b cd");
+        let _ = std::fs::remove_file(&log);
+    }
+
+    /// The console's own repaint after a resize is not taken for the program's answer to it.
+    #[test]
+    fn a_settle_waits_for_a_program_that_has_yet_to_read_a_resize() {
+        let log = std::env::temp_dir().join(format!("conpty-resize-{}.log", std::process::id()));
+        let path = log.to_string_lossy().replace('\'', "''");
+        let line = |line: &str| format!("[IO.File]::AppendAllText('{path}', \"{line}`n\");");
+        let answer = format!(
+            "{}Start-Sleep -Milliseconds 2500;{}[Console]::Write(' resized')",
+            line("1 read 1 1`n1 done 1"),
+            line("1 read 2 0`n1 done 2")
+        );
+        let resize = serde_json::json!({
+            "label": "resize", "resize": { "columns": 60, "rows": 20 }
+        });
+        let settle = serde_json::json!({
+            "quietMs": 200, "unansweredMs": 200, "inputLog": log.to_string_lossy()
+        });
+        let _ = std::fs::remove_file(&log);
+        assert_eq!(
+            screen_after("resize", &answer, settle, &[resize]),
+            "ready resized"
+        );
         let _ = std::fs::remove_file(&log);
     }
 
