@@ -1146,6 +1146,67 @@ fn a_resumed_sub_agent_is_told_that_its_worktree_is_gone() {
     });
 }
 
+/// A sub-agent that a message resumes goes on in the worktree kept for it, however old that is: the
+/// cleanup of old worktrees leaves it from then on until the run is over. Once a cleanup took it,
+/// the send says that it is not there.
+#[test]
+fn a_resumed_sub_agent_holds_its_old_worktree() {
+    use ryuzi_engine::adapters::output::git::worktree::cleanup;
+    use std::time::SystemTime;
+    let test = "a_resumed_sub_agent_holds_its_old_worktree";
+    checkout(test, |root, parent| {
+        *parent = Actions::new(Default::default(), parent.places(), local());
+        parent.enable_agents(&Default::default(), Vec::new(), None);
+        let cleaned = |cutoff: SystemTime| {
+            let log = Mutex::new(Vec::new());
+            cleanup::remove_old(root, cutoff, &|line| {
+                log.lock().unwrap().push(line.to_owned())
+            })
+            .unwrap();
+            log.into_inner().unwrap().join("\n")
+        };
+        let later = || SystemTime::now() + Duration::from_secs(60);
+        let send = |parent: &mut Actions<Local>, mut calls: Vec<Content>| {
+            let turned = turn(parent, &Cancel::default(), |_| {
+                Ok(reply(std::mem::take(&mut calls)))
+            });
+            turned.unwrap().messages
+        };
+        send(parent, vec![agent("a", true)]);
+        let (mut worker, cancel) = parent.next_agent(local).unwrap();
+        let mut id = String::new();
+        let end = run(&mut worker, &cancel, &mut |_, own| {
+            own.clone_into(&mut id);
+            fs::write(worktree_of(root, own).join("note.txt"), "note").unwrap();
+            Ok(reply(Vec::new()))
+        });
+        parent.finish_agent(&id, end);
+        // Somebody took the note away: nothing but its age keeps the worktree now.
+        let folder = worktree_of(root, &id);
+        fs::remove_file(folder.join("note.txt")).unwrap();
+        let before = SystemTime::now();
+
+        let again = json!({"to":id,"summary":"look again","message":"Look again."});
+        send(parent, vec![call("s", "SendMessage", again.clone())]);
+        let (mut worker, cancel) = parent.next_agent(local).expect("the resumed sub-agent");
+        let end = run(&mut worker, &cancel, &mut |_, _| {
+            assert!(cleaned(before).contains("it is not old"));
+            assert!(cleaned(later()).contains("it is locked"));
+            assert!(folder.join("README.md").is_file());
+            Ok(reply(Vec::new()))
+        });
+        parent.finish_agent(&id, end);
+        drop(worker);
+
+        assert!(cleaned(later()).contains("Removed"));
+        assert!(!folder.exists());
+        let messages = send(parent, vec![call("t", "SendMessage", again)]);
+        let told = result_of(&messages, "t").content;
+        assert!(told.contains("no longer exists"), "{told}");
+        assert!(parent.next_agent(local).is_none());
+    });
+}
+
 /// A resumed sub-agent works where the conversation works by then, here in a worktree that print
 /// mode's entered since, and its environment update names that folder.
 #[test]

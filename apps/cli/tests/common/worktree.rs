@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
 
@@ -24,6 +25,16 @@ fn git_folder() -> PathBuf {
     std::env::split_paths(&path)
         .find(|folder| folder.join("git.exe").is_file())
         .expect("git on PATH")
+}
+
+/// Has the folder at `path` count as last changed `days` days ago.
+pub fn age(path: &Path, days: u64) {
+    use std::os::windows::fs::OpenOptionsExt;
+    // FILE_WRITE_ATTRIBUTES, and FILE_FLAG_BACKUP_SEMANTICS, which opens a folder.
+    let mut options = std::fs::File::options();
+    let options = options.access_mode(0x100).custom_flags(0x0200_0000);
+    let at = SystemTime::now() - Duration::from_secs(days * 24 * 60 * 60);
+    options.open(path).unwrap().set_modified(at).unwrap();
 }
 
 /// One recorded case, in a run root as long as the recording's: a git repository with one commit

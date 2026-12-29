@@ -124,6 +124,9 @@ mod workflow_stop;
 #[path = "print/worktree.rs"]
 mod worktree;
 #[cfg(windows)]
+#[cfg(windows)]
+#[path = "print/worktree_cleanup.rs"]
+mod worktree_cleanup;
 #[path = "print/worktree_tools.rs"]
 mod worktree_tools;
 #[path = "print/yield_poll.rs"]
