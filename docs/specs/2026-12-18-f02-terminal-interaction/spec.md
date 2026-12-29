@@ -149,7 +149,7 @@ Notes on the rows:
 [ledger.md](ledger.md) holds the state of each row. In short:
 
 - The screen, its two renderers, the header, the composer, the keybinding table with the keybindings file, the themes, Vim mode, history search, the stash, undo, image paste, notifications and the screen-reader output are built. They are compared with the recordings under `tests/fixtures/terminal/` by the terminal tests under `apps/cli/tests/` and the unit tests under `apps/cli/src/adapters/input/tui/`.
-- Not built are brief mode (R19) and the diff sidebar (R74), whose tickets are drafts, and the answer of `/statusline` in safe mode (R28), which waits for f09-settings-and-policy/05.
+- Not built are brief mode (R19) and the diff sidebar (R74), whose tickets are drafts.
 - The verbatim register part of this family is [research/register.md](research/register.md), and the interaction contract part is [research/interaction-contract.md](research/interaction-contract.md).
 
 ## Constraints

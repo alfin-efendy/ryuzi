@@ -32,6 +32,7 @@ use super::rewind;
 use super::selection::{self, Copying};
 use super::theme::{self, Colours, Role, Span};
 use super::wrap;
+use crate::adapters::output::safe_mode::{self, By};
 use crate::application::chat::{Billing, CredentialMask};
 use crate::application::tools::team::Part;
 use crate::domain::cross_session;
@@ -2373,6 +2374,8 @@ const STARTUP: &str = "▎ ";
 /// The glyph and space before an information notice under the header, whose later rows are two
 /// cells in (fixtures/authorization/read-outside-prompt-120x40.json, cases[2]).
 const INFO: &str = "ℹ ";
+/// The first text of safe mode's notice, after `⚠`.
+const SAFE_MODE_OFF: &str = "Safe mode: all customizations are off (AGENTS.md, skills, plugins, hooks, MCP, agents, and more)";
 
 /// The footer of the detailed transcript, as far as Ryuzi offers its keys.
 pub const DETAILED_FOOTER: &str = "  Showing detailed transcript · ctrl+o to toggle";
@@ -3120,6 +3123,12 @@ impl Frame<'_> {
         if let Some(message) = self.message {
             above.extend(message.lines().map(String::from));
         }
+        roles.resize(above.len(), Role::Plain);
+        let [off, way] = safe_mode_rows(safe_mode::by(), width);
+        roles.extend(off.iter().map(|_| Role::Warning));
+        roles.extend(way.iter().map(|_| Role::Notice));
+        above.extend(off);
+        above.extend(way);
         above.extend(info_rows(self.info.as_deref(), width));
         above.extend(startup_rows(self.startup.as_deref(), width));
         above.extend(announcement_rows(self.announcement.as_deref(), width));
@@ -4193,9 +4202,33 @@ fn info_rows(info: Option<&str>, width: usize) -> Vec<String> {
         .collect()
 }
 
+/// What safe mode says as long as the Session is open: what is off, and how to leave it.
+pub(super) fn safe_mode_texts(by: By) -> [String; 2] {
+    let way = by.way_out_first();
+    let way = format!("{way} to turn customizations back on");
+    [SAFE_MODE_OFF.to_owned(), way]
+}
+
+/// [`safe_mode_texts`] under the header, wrapped two cells in: the rows of
+/// each (fixtures/settings/safe-mode-120x40.json, start and variable).
+fn safe_mode_rows(by: Option<By>, width: usize) -> [Vec<String>; 2] {
+    let Some(by) = by else {
+        return Default::default();
+    };
+    let indented = |text: &str, first: &str| -> Vec<String> {
+        let rows = wrap::words(text, width.saturating_sub(2).max(1));
+        let lead = |at| if at == 0 { first } else { "  " };
+        (rows.into_iter().enumerate())
+            .map(|(at, row)| format!("{}{row}", lead(at)))
+            .collect()
+    };
+    let [off, way] = safe_mode_texts(by);
+    [indented(&off, "⚠ "), indented(&way, "  ")]
+}
+
 /// The classic renderer's rows printed once above its frame: the header, then the message, if
-/// any, between blank rows, the information notice, the notice under the header and the company
-/// announcement.
+/// any, between blank rows, the notice of safe mode, the information notice, the notice under the
+/// header and the company announcement.
 pub fn classic_header(
     width: usize,
     workspace: &str,
@@ -4212,6 +4245,11 @@ pub fn classic_header(
     rows.push(String::new());
     if let Some(message) = message {
         rows.push(message.into());
+        rows.push(String::new());
+    }
+    let safe = safe_mode_rows(safe_mode::by(), width).concat();
+    if !safe.is_empty() {
+        rows.extend(safe);
         rows.push(String::new());
     }
     let info = info_rows(info.as_deref(), width);
@@ -6423,6 +6461,27 @@ pub(super) mod tests {
             let found = row.chars().find(|c| c.is_control() || *c == '\u{202e}');
             assert_eq!(found, None, "{row:?}");
         }
+    }
+
+    /// fixtures/settings/safe-mode-120x40.json, `start` and `variable`.
+    #[test]
+    fn safe_mode_is_named_under_the_header() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../../tests/fixtures/settings/safe-mode-120x40.json"
+        ))
+        .unwrap();
+        for (by, case) in [(By::Option, "start"), (By::Variable, "variable")] {
+            let rows = safe_mode_rows(Some(by), 120).concat();
+            assert_eq!(
+                serde_json::json!(rows),
+                fixture["expected"][case]["notice"],
+                "{case}"
+            );
+        }
+        let [off, way] = safe_mode_rows(Some(By::Background), 40);
+        assert!(off[0].starts_with("⚠ Safe mode: ") && off[1].starts_with("  "));
+        assert!(off.iter().chain(&way).all(|row| wrap::cells(row) <= 40));
+        assert_eq!(safe_mode_rows(None, 120).concat(), Vec::<String>::new());
     }
 
     #[test]

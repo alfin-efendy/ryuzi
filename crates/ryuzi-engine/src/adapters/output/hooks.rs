@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 
 use super::{
     journal::{self, Entrypoint},
-    plugins, profile, settings, tools,
+    plugins, profile, safe_mode, settings, tools,
 };
 use crate::application::hooks::{
     AfterTool, Blocked, Completion, Context, Hook, Input, Outcome, Progress, PromptHooks,
@@ -232,7 +232,7 @@ pub struct Commands {
     bash: Option<std::path::PathBuf>,
     /// Whether the interactive shell runs the hooks, which their environment names.
     shell: bool,
-    /// Whether `disableAllHooks` turned every hook off.
+    /// Whether `disableAllHooks` or safe mode turned every hook off.
     disabled: bool,
     /// The folder of the launch, whose settings these hooks are.
     project: Option<std::path::PathBuf>,
@@ -306,12 +306,17 @@ impl Commands {
             Source::Workspace(settings::LOCAL_FILE),
         ];
         let mut withheld = Vec::new();
-        let empty = || Self {
+        let empty = |disabled| Self {
             shell: entrypoint == Entrypoint::Shell,
+            disabled,
             project: Some(workspace.to_path_buf()),
             ..Self::default()
         };
-        let mut commands = empty();
+        // Safe mode runs no hook, and says nothing of those it leaves out.
+        if safe_mode::on() {
+            return (empty(true), withheld);
+        }
+        let mut commands = empty(false);
         let mut disabled = false;
         for source in files {
             let Some(settings) = source.read(workspace) else {
@@ -361,13 +366,7 @@ impl Commands {
         }
         withheld.retain(|(_, count)| *count > 0);
         if disabled {
-            return (
-                Self {
-                    disabled,
-                    ..empty()
-                },
-                withheld,
-            );
+            return (empty(true), withheld);
         }
         commands.resolve_shell();
         (commands, withheld)

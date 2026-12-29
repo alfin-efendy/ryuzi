@@ -1,6 +1,7 @@
 use super::super::background_panel::Count;
 use super::loops::Scheduled;
 use super::*;
+use crate::adapters::output::safe_mode;
 use crate::application::session::ToolRecord;
 use crate::domain::looping;
 use crate::domain::permission::Rule;
@@ -133,6 +134,7 @@ impl Conversation {
             .is_some_and(|i| i.command.file.is_none() && i.command.name == "debug");
         let granted = (invocation.as_ref())
             .filter(|i| i.command.file.is_none() && i.command.name == statusline::NAME)
+            .filter(|_| !safe_mode::on())
             .map(|_| statusline::grants())
             .unwrap_or_default();
         // The images whose chips the prompt holds follow its text in its message, then the paths

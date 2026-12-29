@@ -1,0 +1,125 @@
+{
+  "case": "safe-mode-120x40",
+  "family": "F09",
+  "status": "characterized",
+  "platform": "Windows",
+  "comparator": "Claude Code 2.1.337 (sha256 prefix 22c67de30d21ccd5)",
+  "host": "pseudo-console, 120 columns by 40 rows",
+  "conditions": [
+    "the profile and the Workspace of safe-mode-print.json",
+    "keybindings.json binds ctrl+e to chat:externalEditor for 'keys'",
+    ".claude/scheduled_tasks.json holds one recurring job for 'jobs'"
+  ],
+  "steps": [
+    "start claude --safe-mode",
+    "a prompt and its answer",
+    "type /project- and /user-",
+    "Ctrl+E",
+    "/clear and a prompt",
+    "/hooks, /skills, /memory, /theme, /keybindings, /reload-skills, /workflows, /mcp, each then Escape",
+    "Ctrl+C twice; 'variable': the same with CLAUDE_CODE_SAFE_MODE=1 and no option"
+  ],
+  "expected": {
+    "start": {
+      "notice": [
+        "⚠ Safe mode: all customizations are off (AGENTS.md, skills, plugins, hooks, MCP, agents, and more)",
+        "  Restart without --safe-mode to turn customizations back on"
+      ],
+      "rows": [
+        5,
+        6
+      ],
+      "colours": [
+        "#ffc107",
+        "#999999"
+      ],
+      "statusLine": "not run",
+      "hooksRun": [],
+      "mcpServersStarted": []
+    },
+    "variable": {
+      "notice": [
+        "⚠ Safe mode: all customizations are off (AGENTS.md, skills, plugins, hooks, MCP, agents, and more)",
+        "  Unset RYUZI_SAFE_MODE to turn customizations back on"
+      ]
+    },
+    "menu": {
+      "typed": [
+        "/project-",
+        "/user-"
+      ],
+      "listed": []
+    },
+    "mentions": "the built-in agent types only",
+    "clear": {
+      "notice": "stays",
+      "marksSent": []
+    },
+    "resume": {
+      "notice": "stays",
+      "hooksRun": []
+    },
+    "keys": {
+      "custom ctrl+e": "does nothing",
+      "/keybindings adds": "(Safe mode: custom keybindings are disabled this session — changes take effect after you restart without --safe-mode.)"
+    },
+    "hooks": {
+      "listed": "the hooks of the settings, none of a plugin",
+      "notice": [
+        "  ⚠ Safe mode: hooks from settings files won't run this session.",
+        "    Session hooks created by /goal, agents and skills still run. Settings edits save but don't load until safe mode is",
+        "    off. Restart without --safe-mode to leave safe mode."
+      ]
+    },
+    "skills": {
+      "rows": [
+        "  Skills",
+        "",
+        "  No skills yet",
+        "  Custom skills are off in safe mode · restart without --safe-mode to load them",
+        "",
+        "  Esc to close"
+      ]
+    },
+    "memory": {
+      "notice": [
+        "  ℹ Safe mode: AGENTS.md files aren't loaded into this session.",
+        "    You can still edit them. Changes take effect after you restart without --safe-mode."
+      ]
+    },
+    "theme": {
+      "setting": "custom:probe",
+      "highlighted": "Auto (match terminal)",
+      "checked": null,
+      "custom": [],
+      "newCustomTheme": false,
+      "notice": [
+        "  Custom themes are disabled in safe mode — restart without --safe-mode to create or edit them. Your saved theme",
+        "  \"probe\" is a custom theme; selecting a preset here replaces it"
+      ]
+    },
+    "reloadSkills": "(none added or removed; custom skills are disabled in safe mode)",
+    "workflows": "No dynamic workflows yet",
+    "jobs": {
+      "ran": [],
+      "file": "unchanged",
+      "notice": [
+        "∷ Scheduled tasks saved in the folder this session started in won't run, because the session is in restricted or",
+        "  safe mode. They stay saved. If you trust this folder, start a normal session there to run them."
+      ]
+    },
+    "dialogs": {
+      "projectServers": "still asked; the approved server does not start",
+      "externalImports": "still asked",
+      "trust": "unchanged"
+    },
+    "exit": "the resume command repeats --safe-mode; with the variable it does not"
+  },
+  "identity": {
+    "text": "the comparator's texts with AGENTS.md for CLAUDE.md and RYUZI_SAFE_MODE for CLAUDE_CODE_SAFE_MODE (ADR 0004, ADR 0005). Ryuzi has no restricted mode, /goal or auto memory yet: its texts do not name them."
+  },
+  "notCovered": [
+    "managed hooks and the managed status line",
+    "a teammate's view in safe mode"
+  ]
+}

@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
+use super::safe_mode;
 use crate::application::tools::mcp::{
     Answer, CallResult, Mcp, Retry, Server, ServerTask, Tasks, Tool,
 };
@@ -685,13 +686,17 @@ impl Startup {
         )
     }
 
-    /// The same selection, including explicit HTTP declarations at launch.
+    /// The same selection, including explicit HTTP declarations at launch; none in safe mode, the
+    /// command line's included.
     pub fn shell_servers(
         user: Map<String, Value>,
         project: Vec<(String, StdioConfig)>,
         local: Map<String, Value>,
         dynamic: Vec<(String, ShellConfig)>,
     ) -> Vec<StartupServer> {
+        if safe_mode::on() {
+            return Vec::new();
+        }
         let saved = |entries: Map<String, Value>| -> Vec<(String, Option<StdioConfig>)> {
             let read = |(name, entry): (String, Value)| {
                 let config = file_config::<StdioConfig>(&name, entry);

@@ -19,7 +19,9 @@ use super::javascript;
 use super::keys::Key;
 use super::markdown::{Mark, Marked};
 use super::option_clicks::Options;
+use super::wrap;
 use crate::adapters::input::debug;
+use crate::adapters::output::safe_mode::{self, By};
 use crate::adapters::output::themes::{self, Skipped};
 use crate::identity::{PRODUCT, VERSION};
 
@@ -912,6 +914,23 @@ pub(super) struct Picker {
     /// The themes folder, as the name step shows it.
     folder: String,
     screen: Screen,
+    /// What stands in the place of the custom themes in safe mode, which reads none and offers no
+    /// new one (fixtures/settings/safe-mode-120x40.json, theme).
+    safe: Option<String>,
+}
+
+/// Why the picker lists no custom theme in the safe mode `by` turned on, with the theme `setting`.
+fn no_custom_themes(by: By, setting: &str) -> String {
+    let mut text = format!(
+        "Custom themes are disabled in safe mode — {} to create or edit them.",
+        by.way_out()
+    );
+    if let Some(slug) = setting.strip_prefix("custom:") {
+        text += &format!(
+            " Your saved theme \"{slug}\" is a custom theme; selecting a preset here replaces it"
+        );
+    }
+    text
 }
 
 impl Picker {
@@ -939,12 +958,13 @@ impl Picker {
             base: theme.base(),
             folder,
             screen: Screen::List,
+            safe: safe_mode::by().map(|by| no_custom_themes(by, setting)),
         }
     }
 
     /// The rows of the list: the built-in themes, the custom themes and 'New custom theme…'.
     fn count(&self) -> usize {
-        THEMES.len() + self.customs.len() + 1
+        THEMES.len() + self.customs.len() + usize::from(self.safe.is_none())
     }
 
     /// The custom theme of the list's row `index`.
@@ -1116,9 +1136,19 @@ impl Picker {
         let text = |rows: &[String], row: usize, from: usize, style: Style| -> Span {
             (row, from, rows[row].chars().count(), style)
         };
+        if let Some(safe) = &self.safe {
+            for row in wrap::words(safe, width.saturating_sub(4).max(1)) {
+                rows.push(format!("  {row}"));
+                if let Some(palette) = palette {
+                    spans.push(text(&rows, rows.len() - 1, 2, palette.secondary));
+                }
+            }
+            rows.push(String::new());
+        }
         let labels = self
             .labels()
-            .chain(std::iter::once(("New custom theme…", false)));
+            .chain(std::iter::once(("New custom theme…", false)))
+            .take(self.count());
         for (index, (label, custom)) in labels.enumerate() {
             let highlighted = index == self.highlight;
             let checked = self.current == Some(index);
@@ -1440,8 +1470,10 @@ pub(super) enum Role {
     Edit(usize),
     /// One of the composer's rules.
     Rule,
-    /// The notice on the right above the composer.
+    /// The notice on the right above the composer, and the way out of safe mode.
     Notice,
+    /// What safe mode turned off (fixtures/settings/safe-mode-120x40.json, start).
+    Warning,
     /// The footer's row.
     Footer,
 }
@@ -1863,6 +1895,11 @@ fn paint_roles(
                     if cell == "─" {
                         set(x, x + 1, fg(palette.rule(bar)));
                     }
+                }
+            }
+            Role::Warning => {
+                if let Some(colour) = palette.token("warning") {
+                    set(0, end, fg(colour));
                 }
             }
             Role::Notice => {

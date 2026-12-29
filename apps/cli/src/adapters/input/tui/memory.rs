@@ -4,7 +4,7 @@ use std::cell::{Ref, RefCell};
 use std::path::Path;
 
 use super::{keys::Key, view, wrap};
-use crate::adapters::output::profile;
+use crate::adapters::output::{profile, safe_mode};
 use crate::application::chat::Counts;
 use crate::domain::context::Instruction;
 use crate::domain::model::ModelRef;
@@ -244,6 +244,10 @@ impl Browser {
             );
             rows.push("  ↑/↓ to scroll · PgUp/PgDn · Home/End · Esc to go back".into());
         } else {
+            if let Some(by) = safe_mode::by() {
+                rows.extend(safe_mode_rows(by).map(|row| view::cut(&row, width)));
+                rows.push(String::new());
+            }
             if files.is_empty() {
                 rows.push("  No instruction files loaded.".into());
             }
@@ -260,6 +264,17 @@ impl Browser {
         }
         rows
     }
+}
+
+/// Why no file is loaded in safe mode (fixtures/settings/safe-mode-120x40.json, memory).
+fn safe_mode_rows(by: safe_mode::By) -> [String; 2] {
+    [
+        "  ℹ Safe mode: AGENTS.md files aren't loaded into this session.".into(),
+        format!(
+            "    You can still edit them. Changes take effect after you {}.",
+            by.way_out()
+        ),
+    ]
 }
 
 /// Where `key` moves the first row shown from `at`, of a text that ends in sight from row `last`

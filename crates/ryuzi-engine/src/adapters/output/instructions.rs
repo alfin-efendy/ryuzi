@@ -12,7 +12,7 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 
 use super::profile::{self, GlobalState};
-use super::{files, git, repository};
+use super::{files, git, repository, safe_mode};
 use crate::application::tools::Attachments;
 use crate::domain::context::{
     system_blocks, Context, Environment, Instruction, Kind, SystemOptions,
@@ -85,9 +85,9 @@ pub fn load(places: &Places<'_>) -> Loaded {
 /// files, the git context and the attribution reminder, which goes only when the Session offers
 /// the Bash tool (`offers_bash`); and the environment message, which names every `additional`
 /// working directory. `added` are the `--add-dir` folders whose instruction files are read too
-/// when `RYUZI_ADDITIONAL_DIRECTORIES_AGENTS_MD` is set; `RYUZI_DISABLE_AGENTS_MDS` leaves out
-/// every instruction file, and with it what a read would attach. An import from outside the
-/// working directory loads only with the `hasAgentsMdExternalIncludesApproved` of the `projects`
+/// when `RYUZI_ADDITIONAL_DIRECTORIES_AGENTS_MD` is set; `RYUZI_DISABLE_AGENTS_MDS` and safe mode
+/// leave out every instruction file, and with it what a read would attach. An import from outside
+/// the working directory loads only with the `hasAgentsMdExternalIncludesApproved` of the `projects`
 /// entry trust is read from: the repository root, or else `working`.
 pub fn session(
     mode: &str,
@@ -98,7 +98,7 @@ pub fn session(
     offers_bash: bool,
 ) -> (Context, Option<ReadAttachments>, Vec<Instruction>) {
     let home = profile::home_dir();
-    let loaded = match truthy("RYUZI_DISABLE_AGENTS_MDS") {
+    let loaded = match safe_mode::on() || truthy("RYUZI_DISABLE_AGENTS_MDS") {
         true => None,
         false => {
             let folder = approval_folder(working, home.as_deref());

@@ -542,9 +542,26 @@ fn job_of(task: &Map<String, Value>) -> Job {
 }
 
 impl<E: Effects> Actions<E> {
+    /// The Workspace's file of durable jobs; none in safe mode, which leaves it alone.
     fn tasks_file(&self) -> Option<PathBuf> {
+        let safe_mode = self.judged().safe_mode;
+        (!safe_mode).then(|| self.workspace_tasks_file())?
+    }
+
+    fn workspace_tasks_file(&self) -> Option<PathBuf> {
         let root = self.judged().places.root().map(Path::to_path_buf)?;
         Some(FILE.iter().fold(root, |path, part| path.join(part)))
+    }
+
+    /// Whether safe mode keeps jobs saved in the Workspace from running, for the shell to say so
+    /// (fixtures/settings/safe-mode-120x40.json, jobs).
+    pub fn leaves_jobs_saved(&mut self) -> bool {
+        let judged = self.judged();
+        let left = judged.safe_mode && !judged.no_cron;
+        drop(judged);
+        let file = self.workspace_tasks_file().filter(|_| left);
+        file.and_then(|file| saved_in(&mut self.effects, &file))
+            .is_some_and(|saved| !saved.tasks.is_empty())
     }
 
     /// Held from the read of the durable file to its replacement, so that no change of another
@@ -863,7 +880,8 @@ impl<E: Effects> Actions<E> {
         let expression = call.text("cron").unwrap_or_default().to_owned();
         let prompt = call.text("prompt").unwrap_or_default().to_owned();
         let recurring = switch(&call.input, "recurring") != Some(false);
-        let durable = switch(&call.input, "durable") == Some(true);
+        let asked = switch(&call.input, "durable") == Some(true);
+        let durable = asked && !self.judged().safe_mode;
         let mut job = Job {
             id: new_id(),
             cron: expression,
@@ -891,6 +909,10 @@ impl<E: Effects> Actions<E> {
             true => {
                 "Saved to .ryuzi/scheduled_tasks.json, where it survives a restart: after this \
                  session, the next ryuzi shell opened in this workspace runs it."
+            }
+            false if asked => {
+                "Session-only: this session was started in safe mode, which saves no job to disk, \
+                 so the job ends when Ryuzi exits."
             }
             false => "Session-only: nothing is written to disk, and the job ends when Ryuzi exits.",
         };
@@ -1617,6 +1639,33 @@ mod tests {
         assert_eq!(saved(&mut actions).len(), 1);
         ran(&mut actions, &delete(&id)).unwrap();
         assert_eq!(saved(&mut actions), Vec::<Value>::new());
+    }
+
+    /// fixtures/settings/safe-mode-print.json, calls, and safe-mode-120x40.json, jobs: in safe
+    /// mode the saved jobs neither run nor change, and a durable one stays in the Session.
+    #[test]
+    fn safe_mode_leaves_the_workspace_file_alone() {
+        let mut memory = Memory::default();
+        let file = places().working[0]
+            .join(".ryuzi")
+            .join("scheduled_tasks.json");
+        let durable = json!({"cron": "* * * * *", "prompt": "Daily.", "durable": true});
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        ran(&mut actions, &create(1, durable.clone())).unwrap();
+        let saved = actions.effects.read(&file).unwrap();
+        assert!(!actions.leaves_jobs_saved());
+        drop(actions);
+
+        let on = |name: &str| (name == "RYUZI_SAFE_MODE").then(|| "1".to_owned());
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory).with_cron(on);
+        assert!(actions.leaves_jobs_saved());
+        actions.look_for_jobs(i64::MAX / 2);
+        assert!(actions.missed_scheduled(i64::MAX / 2).is_none());
+        assert!(actions.due_scheduled(i64::MAX / 2).is_none());
+        let (text, record) = ran(&mut actions, &create(2, durable)).unwrap();
+        assert!(text.contains("started in safe mode"), "{text}");
+        assert_eq!(record["durable"], json!(false));
+        assert_eq!(actions.effects.read(&file).unwrap(), saved);
     }
 
     #[test]

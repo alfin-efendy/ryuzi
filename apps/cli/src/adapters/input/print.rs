@@ -1095,9 +1095,10 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
     // (fixtures/print/stream-json-session-state-records.json, name-emit). Plugin start-up, when
     // asked for, is started before them and completed after them
     // (fixtures/print/stream-json-plugin-install.json, sync-name-emit). With the hooks off, in
-    // simple mode or by disableAllHooks, system/ui_invalidate comes just before system/init
-    // (fixtures/print/stream-json-ui-invalidate.json, simple and simple-name-emit;
-    // fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json, cases 0 to 3).
+    // simple mode, by disableAllHooks or in safe mode, system/ui_invalidate comes just before
+    // system/init (fixtures/print/stream-json-ui-invalidate.json, simple and simple-name-emit;
+    // fixtures/extensions/enabled-plugins-and-disable-all-hooks-print.json, cases 0 to 3;
+    // fixtures/settings/safe-mode-print.json, everything).
     let (model, id) = (run.model.clone(), session.id.clone());
     let states = StateEvents::from(|name| env::var_os(name));
     let installs = records::installs_plugins(|name| env::var(name).ok());

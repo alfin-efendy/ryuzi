@@ -334,7 +334,8 @@ pub type AfterTool =
     Box<dyn FnOnce(&ToolUse, Completion<'_>, Duration, PostProgress) -> Vec<Message> + Send>;
 
 pub trait PromptHooks {
-    /// Whether the settings turned every hook off for the Session (`disableAllHooks`).
+    /// Whether every hook is off for the Session, by the settings (`disableAllHooks`) or by safe
+    /// mode.
     fn all_off(&self) -> bool {
         false
     }

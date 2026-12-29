@@ -7,11 +7,12 @@ use std::path::{Path, PathBuf};
 
 use super::{Invocation, Reopen};
 use crate::adapters::output::{instructions, mcp, profile, settings};
-use crate::domain::background::{DISPATCHED, LAUNCHED};
+use crate::domain::background::{DISPATCHED, LAUNCHED, SAFE_MODE};
 use crate::domain::permission::{Mode, Places, Source, SourceSettings};
 
 /// The options of `agents` and `--bg` that take no value.
-const FLAGS: [&str; 5] = [
+const FLAGS: [&str; 6] = [
+    SAFE_MODE,
     "--strict-mcp-config",
     "--restricted",
     "--dangerously-skip-permissions",
@@ -63,6 +64,16 @@ impl ViewOptions {
         };
         if let Some(mode) = settled.filter(|mode| mode.widens(inherited)) {
             self.mode = Some(mode);
+        }
+    }
+
+    /// Has each dispatched Session start in safe mode.
+    pub fn dispatch_in_safe_mode(&mut self) {
+        if self.words.is_empty() {
+            self.words.push(DISPATCHED.to_owned());
+        }
+        if !self.words.iter().any(|word| word == SAFE_MODE) {
+            self.words.push(SAFE_MODE.to_owned());
         }
     }
 
@@ -184,7 +195,7 @@ fn carried(
     if let Some(value) = last("--setting-sources") {
         groups.push(vec![format!("--setting-sources={value}")]);
     }
-    for name in ["--strict-mcp-config", "--restricted"] {
+    for name in ["--strict-mcp-config", "--restricted", SAFE_MODE] {
         if has(name) {
             groups.push(vec![name.into()]);
         }
@@ -363,7 +374,10 @@ pub fn taken(words: &[&str]) -> Option<Taken> {
         match word {
             "--effort" => taken.effort = Some(level(words.next()?)?),
             "--inherit-permission-mode" => taken.inherited = Some(Mode::parse(words.next()?)?),
-            "--strict-mcp-config" | "--restricted" | "--allow-dangerously-skip-permissions" => {
+            SAFE_MODE
+            | "--strict-mcp-config"
+            | "--restricted"
+            | "--allow-dangerously-skip-permissions" => {
                 taken.shell.push(word.to_owned());
             }
             "--settings"
@@ -682,6 +696,22 @@ pub(crate) mod tests {
         assert_eq!(run.view(&twice, None).map(|_| ()), Ok(()));
         let all: Vec<&str> = [options[1..9].concat(), options[11].to_vec()].concat();
         assert_eq!(run.view(&all, None).map(|_| ()), Ok(()));
+    }
+
+    /// A Session the view dispatches is in the view's safe mode, by its option or its variable.
+    #[test]
+    fn a_view_in_safe_mode_dispatches_in_safe_mode() {
+        let run = Run::new("safe-mode");
+        let by_option = run.view(&["--safe-mode"], None).unwrap();
+        let mut by_variable = run.view(&[], None).unwrap();
+        assert!(by_variable.words.is_empty());
+        by_variable.dispatch_in_safe_mode();
+        for mut options in [by_option, by_variable] {
+            options.dispatch_in_safe_mode();
+            assert_eq!(options.words, [DISPATCHED, SAFE_MODE]);
+            let taken = taken(&[DISPATCHED, SAFE_MODE]).unwrap();
+            assert_eq!(taken.shell, [SAFE_MODE]);
+        }
     }
 
     /// The Session's process takes back the view's words, those its shell does not read apart, and

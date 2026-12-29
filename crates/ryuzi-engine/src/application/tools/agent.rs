@@ -391,6 +391,9 @@ pub struct Switches {
     pub teams: bool,
     /// `RYUZI_EXPERIMENTAL_OBSERVER_AGENTS`: the observers agent types declare run.
     pub observers: bool,
+    /// `RYUZI_SAFE_MODE`, which the launch sets for `--safe-mode` too: no statusline-setup, whose
+    /// work safe mode does not show (fixtures/settings/safe-mode-print.json, everything).
+    pub safe_mode: bool,
     /// Coordinator mode, which no variable of these switches: worker is the one built-in type
     /// and there is no fork (fixtures/background/coordinator-print.json, coord-general and
     /// coord-fork).
@@ -418,6 +421,7 @@ impl Switches {
             auto_background: !no_background && truthy("RYUZI_AUTO_BACKGROUND_TASKS"),
             teams: truthy("RYUZI_EXPERIMENTAL_AGENT_TEAMS"),
             observers: truthy("RYUZI_EXPERIMENTAL_OBSERVER_AGENTS"),
+            safe_mode: truthy("RYUZI_SAFE_MODE"),
             coordinator: false,
         }
     }
@@ -445,6 +449,7 @@ impl BuiltIn {
         };
         (offered.into_iter())
             .filter(|_| shell || !switches.no_built_in)
+            .filter(|kind| !(switches.safe_mode && *kind == BuiltIn::StatusLine))
             .filter(|kind| {
                 !(switches.no_explore_plan && matches!(kind, BuiltIn::Explore | BuiltIn::Plan))
             })

@@ -2538,14 +2538,12 @@ fn print_boundaries_stay_non_successful_without_a_request() {
     // tests/stream_json.rs covers the aliases and orders from print-long-name-and-repeat.json,
     // option-orders-and-repeats.json, stream-json-two-deltas.json and input-and-value-errors.json.
     let stream = &["-p", output, "stream-json", "--verbose"][..];
-    let safe = [stream, &["--safe-mode"]].concat();
     let mixed = [stream, &[output, "json"]].concat();
     let repeated = [stream, &[input, "text", input, "text"]].concat();
-    let lists: [(&[&str], &str); 15] = [
+    let lists: [(&[&str], &str); 14] = [
         (&["-p", "--verbose"], line),
         (&["-p", output, "text", "--verbose"], line),
         (&["-p", output, "json", "--verbose"], line),
-        (&safe, line),
         (&mixed, line),
         (&repeated, line),
         (&["-p", prompt, output, "json", output, "text"], ""),

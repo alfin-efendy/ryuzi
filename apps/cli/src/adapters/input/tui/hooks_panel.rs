@@ -1,6 +1,7 @@
 //! Read-only /hooks list and detail (fixtures/extensions/hooks-panel-120x40.json
 //! and project-hooks-and-command-detail-120x40.json).
 use super::{view, wrap, Key};
+use crate::adapters::output::safe_mode::{self, By};
 use crate::adapters::output::settings::hooks::{Hook, Source, EVENTS};
 use crate::adapters::output::settings::{LOCAL_FILE, PROJECT_FILE};
 use crate::domain::plugin::Scope;
@@ -53,6 +54,10 @@ impl Panel {
             )
         };
         let mut rows = vec!["▔".repeat(width), "  Hooks".into(), summary, String::new()];
+        if let Some(by) = safe_mode::by() {
+            rows.extend(safe_mode_rows(by, width));
+            rows.push(String::new());
+        }
         let notice = format!(
             "This menu is read-only. To add or change a hook, edit settings.json or ask {}.",
             view::PRODUCT
@@ -199,5 +204,18 @@ fn detail(hook: &Hook, width: usize) -> Vec<String> {
         String::new(),
         "  Esc to go back".into(),
     ]);
+    rows
+}
+
+/// What safe mode says of the hooks the panel lists, which it does not run
+/// (fixtures/settings/safe-mode-120x40.json, hooks).
+fn safe_mode_rows(by: By, width: usize) -> Vec<String> {
+    let more = format!(
+        "Settings edits save but don't load until safe mode is off. {} to leave safe mode.",
+        by.way_out_first()
+    );
+    let mut rows = vec!["  ⚠ Safe mode: hooks from settings files won't run this session.".into()];
+    let more = wrap::words(&more, width.saturating_sub(4).max(1));
+    rows.extend(more.into_iter().map(|row| format!("    {row}")));
     rows
 }

@@ -131,6 +131,11 @@ pub const DISPATCHED: &str = "--dispatched";
 /// (bg-launch-options-piped.json, `sessionArgs`).
 pub const LAUNCHED: &str = "--launched";
 
+/// The option of a Session whose launch was in safe mode, by the option or by the variable: the
+/// Session's process reads no variable of that launch, so its words alone keep it there, each
+/// time it is started again (fixtures/settings/safe-mode-print.json, background).
+pub const SAFE_MODE: &str = "--safe-mode";
+
 /// Whether `word` marks the options after it as the agent view's or a `--bg` launch's.
 pub fn is_mark(word: &str) -> bool {
     matches!(word, DISPATCHED | LAUNCHED)
@@ -206,7 +211,7 @@ impl Launch {
     /// with: with the marked options or the permission mode that the job keeps, and without
     /// a prompt of its own, with the one the job was started with and never sent
     /// (chunk-jf5bp8cv.js `Aqi`, `intent`). A shell's other launch options go with its
-    /// conversation, or with a Session it left before any prompt.
+    /// conversation, or with a Session it left before any prompt, all but safe mode.
     pub fn start_anew(&mut self, job: &Value) {
         self.resumed = None;
         let kept = kept_options(job);
@@ -215,6 +220,8 @@ impl Launch {
         let marked = job["respawnFlags"][0].as_str().is_some_and(is_mark);
         if marked || mode || unsaid {
             self.options = kept;
+        } else if kept.iter().any(|option| option == SAFE_MODE) {
+            self.options = [LAUNCHED, SAFE_MODE].map(str::to_owned).to_vec();
         }
         if self.prompt.is_none() {
             self.prompt = (job["intent"].as_str())
@@ -1984,6 +1991,29 @@ mod tests {
         );
         shell.options.truncate(2);
         assert!(shell.job(9)["respawnFlags"].is_null());
+    }
+
+    /// A Session that a shell in safe mode handed over starts anew in safe mode, without its
+    /// shell's other options.
+    #[test]
+    fn a_session_that_starts_anew_stays_in_safe_mode() {
+        let mut job = launch(Some("Say hello.")).job(9);
+        for (kept, options) in [
+            (
+                &["--safe-mode", "--model", "m"][..],
+                &["--launched", "--safe-mode"][..],
+            ),
+            (
+                &["--launched", "--safe-mode"],
+                &["--launched", "--safe-mode"],
+            ),
+            (&["--model", "m"], &[]),
+        ] {
+            job["respawnFlags"] = json!(kept);
+            let mut anew = launch(None);
+            anew.start_anew(&job);
+            assert_eq!(anew.options, options, "{kept:?}");
+        }
     }
 
     /// agent-view-actions-120x40.json, `shell-empty`: a Session its shell left before any prompt
