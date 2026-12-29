@@ -1253,8 +1253,8 @@ fn stalled_reason(stall: Duration) -> String {
     format!("Agent stalled: no progress for {seconds}s (stream watchdog did not recover)")
 }
 
-/// Asks the Client on `ask`, as the sub-agent `id`, what a `question` about `call` needs, and waits for
-/// the answer until `cancel` stops the sub-agent. Without an answer, or a Client that can give
+/// Asks the Client on `ask`, as the sub-agent `id`, what a `question` about `call` needs, and waits
+/// for the answer until `cancel` stops the sub-agent. Without an answer, or a Client that can give
 /// one, the question is closed.
 fn ask_client(
     ask: &Sender<Asked>,
