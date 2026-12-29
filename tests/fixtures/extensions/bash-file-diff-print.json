@@ -8,7 +8,8 @@
   "caseFile": "stock/tip-t-f08-04/driver/f08_04.py",
   "command": "pwsh -NoProfile -File <orchestrator>/tmp/stock-run.ps1 -Dir <orchestrator>/stock/tip-t-f08-04 -File driver/f08_04.py -Case <case>",
   "smokePin": "22c67de30d21ccd5",
-  "date": "2026-12-29"
+  "date": "2026-12-29",
+  "safeModeFile": "stock/tip-t-f08-04/driver/review_safe.py: safe-mode (its safe-print), and in bypassPermissions safe-print-bypass, 2026-12-30"
  },
  "host": "none: stdin, stdout and stderr piped; the process runs in a hidden console",
  "conditions": [
@@ -29,7 +30,7 @@
   "echo hi"
  ],
  "summary": "Five Bash calls of one Turn, with their hook inputs. With `bashEditDiffEnabled` in the user settings, with CLAUDE_CODE_BASH_EDIT_DIFF=1 or in bypassPermissions a command that changed files has a `bashEditDiff` in the hook's tool_response: up to five files with hunks, the number of further ones, and the names of the changed, created and deleted files. A binary file is only counted. A failed command, one that changed nothing and one outside a repository have none. CLAUDE_CODE_BASH_EDIT_DIFF=0 and a false in the local settings switch it off; a true in the local settings alone does not switch it on.",
- "coverage": "Recorded once each. The stream-json `tool_use_result` of each call equals the hook's tool_response in every case, but for a member `screened`, true, which the stream's bashEditDiff has beside it.",
+ "coverage": "Recorded once each. The stream-json `tool_use_result` of each call equals the hook's tool_response in every case, but for a member `screened`, true, which the stream's bashEditDiff has beside it. With --safe-mode no hook runs, the stream's bashEditDiff is the same, and its `screened` is false.",
  "normalizations": [
   "<run> stands for the run's folder."
  ],
@@ -1366,6 +1367,29 @@
       }
      }
     ]
+   }
+  },
+  {
+   "name": "safe-mode",
+   "argv": [
+    "-p",
+    "Run it.",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--safe-mode",
+    "--permission-mode",
+    "default"
+   ],
+   "env": {},
+   "userSettings": {
+    "bashEditDiffEnabled": true
+   },
+   "localSettings": {},
+   "workspace": "a repository whose one commit holds the files",
+   "expect": {
+    "hooks": [],
+    "stream": "as in setting"
    }
   }
  ]

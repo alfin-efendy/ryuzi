@@ -8,7 +8,8 @@
   "caseFile": "stock/tip-t-f08-04/driver/f08_04.py",
   "command": "pwsh -NoProfile -File <orchestrator>/tmp/stock-run.ps1 -Dir <orchestrator>/stock/tip-t-f08-04 -File driver/f08_04.py -Case <case>",
   "smokePin": "22c67de30d21ccd5",
-  "date": "2026-12-29"
+  "date": "2026-12-29",
+  "safeModeFile": "stock/tip-t-f08-04/driver/review_safe.py: safe-mode (its safe-bash), and in bypassPermissions safe-bash-bypass with the same rows, 2026-12-30"
  },
  "host": "conpty-capture 120x40; the screens are its emulator's rows",
  "conditions": [
@@ -614,6 +615,44 @@
      "many6.txt",
      "many7.txt",
      "many8.txt"
+    ]
+   }
+  },
+  {
+   "name": "safe-mode",
+   "argv": [
+    "--safe-mode",
+    "--permission-mode",
+    "default"
+   ],
+   "env": {},
+   "userSettings": {
+    "theme": "auto",
+    "tui": "default",
+    "bashEditDiffEnabled": true
+   },
+   "commands": [
+    "sed -i 's/line 3$/line three/' a.txt && echo hello > new.txt && rm gone.txt"
+   ],
+   "screens": {
+    "t1": [
+     "❯ Run it.",
+     "",
+     "● Bash(sed -i 's/line 3$/line three/' a.txt && echo hello > new.txt && rm gone.txt)",
+     "  ⎿  Updated a.txt +1 -1",
+     "      1  line 1",
+     "      2  line 2",
+     "      3 -line 3",
+     "      3 +line three",
+     "      4  line 4",
+     "      5  line 5",
+     "      6  line 6",
+     "  ⎿  Deleted gone.txt -1",
+     "      1 -bye",
+     "  ⎿  Created new.txt +1",
+     "      1 +hello",
+     "  ⎿  (files that changed while this command ran, by the command or by another process; a convenience view, not a",
+     "     review or audit of the command)"
     ]
    }
   }

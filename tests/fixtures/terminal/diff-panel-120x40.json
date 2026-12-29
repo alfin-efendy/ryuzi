@@ -9,7 +9,8 @@
   "command": "pwsh -NoProfile -File <orchestrator>/tmp/stock-run.ps1 -Dir <orchestrator>/stock/tip-t-f08-04 -File driver/f08_04.py -Case <case>",
   "smokePin": "22c67de30d21ccd5",
   "date": "2026-12-29",
-  "reviewFile": "stock/tip-t-f08-04/driver/review_ask.py: last-file (its panel-bottom), escape-turn (panel-esc-turn), escape-vim (panel-vim) and the ask- cases, 2026-12-30"
+  "reviewFile": "stock/tip-t-f08-04/driver/review_ask.py: last-file (its panel-bottom), escape-turn (panel-esc-turn), escape-vim (panel-vim) and the ask- cases, 2026-12-30",
+  "safeModeFile": "stock/tip-t-f08-04/driver/review_safe.py: safe-mode (its safe-diff), 2026-12-30"
  },
  "host": "conpty-capture 120x40; the screens are its emulator's rows",
  "conditions": [
@@ -4744,6 +4745,156 @@
       "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
       "  ⏸ manual mode on · ? for shortcuts"
      ]
+    }
+   ]
+  },
+  {
+   "name": "safe-mode",
+   "argv": [
+    "--safe-mode",
+    "--permission-mode",
+    "default"
+   ],
+   "env": {},
+   "userSettings": {
+    "theme": "auto",
+    "tui": "default"
+   },
+   "turns": "The first Turn (\"Change the third line.\") makes line 3 of a.txt `line three`; the second (\"Write the notes and change the number, please.\") writes notes.md (`# Notes`, a blank line, `first`) and makes `let x = 1;` of src/lib.rs `let x = 2;`.",
+   "steps": [
+    {
+     "step": "open",
+     "rows": [
+      "╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮",
+      "│ Uncommitted changes (git diff HEAD)                                                                                  │",
+      "│                                                                                                                      │",
+      "│ 3 files changed +2 -2                                                                                                │",
+      "│ source: Current ▾                                                                                                    │",
+      "│                                                                                                                      │",
+      "│ ❯ a.txt                                                                                                        +1 -1 │",
+      "│   notes.md                                                                                                 untracked │",
+      "│   src/lib.rs                                                                                                   +1 -1 │",
+      "│                                                                                                                      │",
+      "│ ↑/↓ to select · Enter to view · Esc to close                                                                         │",
+      "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+     ],
+     "inverse": [
+      [6, 2, 9]
+     ]
+    },
+    {
+     "step": "a1-Down",
+     "key": "Down",
+     "rows": [
+      "╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮",
+      "│ Uncommitted changes (git diff HEAD)                                                                                  │",
+      "│                                                                                                                      │",
+      "│ 3 files changed +2 -2                                                                                                │",
+      "│ source: Current ▾                                                                                                    │",
+      "│                                                                                                                      │",
+      "│   a.txt                                                                                                        +1 -1 │",
+      "│ ❯ notes.md                                                                                                 untracked │",
+      "│   src/lib.rs                                                                                                   +1 -1 │",
+      "│                                                                                                                      │",
+      "│ ↑/↓ to select · Enter to view · Esc to close                                                                         │",
+      "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+     ],
+     "inverse": [
+      [7, 2, 12]
+     ]
+    },
+    {
+     "step": "a2-Enter",
+     "key": "Enter",
+     "rows": [
+      "╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮",
+      "│ Uncommitted changes (git diff HEAD)                                                                                  │",
+      "│                                                                                                                      │",
+      "│ 3 files changed +2 -2                                                                                                │",
+      "│ source: Current ▾                                                                                                    │",
+      "│                                                                                                                      │",
+      "│ notes.md (untracked)                                                                                                 │",
+      "│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │",
+      "│ New file not yet staged.                                                                                             │",
+      "│ Run `git add :/notes.md` to see line counts.                                                                         │",
+      "│                                                                                                                      │",
+      "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+     ],
+     "inverse": []
+    },
+    {
+     "step": "a3-Escape",
+     "key": "Escape",
+     "rows": [
+      "╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮",
+      "│ Uncommitted changes (git diff HEAD)                                                                                  │",
+      "│                                                                                                                      │",
+      "│ 3 files changed +2 -2                                                                                                │",
+      "│ source: Current ▾                                                                                                    │",
+      "│                                                                                                                      │",
+      "│   a.txt                                                                                                        +1 -1 │",
+      "│ ❯ notes.md                                                                                                 untracked │",
+      "│   src/lib.rs                                                                                                   +1 -1 │",
+      "│                                                                                                                      │",
+      "│ ↑/↓ to select · Enter to view · Esc to close                                                                         │",
+      "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+     ],
+     "inverse": [
+      [7, 2, 12]
+     ]
+    },
+    {
+     "step": "a4-Right",
+     "key": "Right",
+     "rows": "as before",
+     "inverse": [
+      [7, 2, 12]
+     ]
+    },
+    {
+     "step": "a5-Enter",
+     "key": "Enter",
+     "rows": [
+      "╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮",
+      "│ Uncommitted changes (git diff HEAD)                                                                                  │",
+      "│                                                                                                                      │",
+      "│ 3 files changed +2 -2                                                                                                │",
+      "│ source: Current ▾                                                                                                    │",
+      "│                                                                                                                      │",
+      "│ notes.md (untracked)                                                                                                 │",
+      "│ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────── │",
+      "│ New file not yet staged.                                                                                             │",
+      "│ Run `git add :/notes.md` to see line counts.                                                                         │",
+      "│                                                                                                                      │",
+      "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+     ],
+     "inverse": []
+    },
+    {
+     "step": "a6-Escape",
+     "key": "Escape",
+     "rows": [
+      "╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────✕─╮",
+      "│ Uncommitted changes (git diff HEAD)                                                                                  │",
+      "│                                                                                                                      │",
+      "│ 3 files changed +2 -2                                                                                                │",
+      "│ source: Current ▾                                                                                                    │",
+      "│                                                                                                                      │",
+      "│   a.txt                                                                                                        +1 -1 │",
+      "│ ❯ notes.md                                                                                                 untracked │",
+      "│   src/lib.rs                                                                                                   +1 -1 │",
+      "│                                                                                                                      │",
+      "│ ↑/↓ to select · Enter to view · Esc to close                                                                         │",
+      "╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯"
+     ],
+     "inverse": [
+      [7, 2, 12]
+     ]
+    },
+    {
+     "step": "a7-Escape",
+     "key": "Escape",
+     "rows": null
     }
    ]
   }

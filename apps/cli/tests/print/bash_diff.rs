@@ -77,7 +77,12 @@ fn replay(name: &str, like: &str, variables: &[(&str, &str)]) {
     let (argv, commands) = (list(&case["argv"]), list(&fixture["commands"]));
     let (inputs, results) = run(&dirs, settings, &argv, &commands, variables);
     let recorded = find(like)["expect"]["hooks"].clone();
-    assert_eq!(json!(inputs), recorded, "{name}: the hook's inputs");
+    // In safe mode no hook runs.
+    let heard = match name {
+        "safe-mode" => &case["expect"]["hooks"],
+        _ => &recorded,
+    };
+    assert_eq!(&json!(inputs), heard, "{name}: the hook's inputs");
 
     // The stream tells the same of each call.
     let recorded: Vec<Value> = (recorded.as_array().unwrap().iter())
@@ -139,7 +144,7 @@ fn run(
     let told = |text: &str| -> Value {
         serde_json::from_str(&text.replace(workspace, "<run>\\\\ws")).unwrap()
     };
-    let inputs = fs::read_to_string(&logged).unwrap();
+    let inputs = fs::read_to_string(&logged).unwrap_or_default();
     let inputs: Vec<Value> = (inputs.lines().filter(|line| !line.is_empty()))
         .map(|line| {
             let input = told(line);
@@ -238,6 +243,12 @@ fn the_variable_tells_the_hook_what_changed() {
 fn without_either_only_bypass_permissions_tells_it() {
     replay("off", "off", &[]);
     replay("bypass", "bypass", &[]);
+}
+
+/// The diff is no customization: safe mode leaves the setting and the permission mode as they are.
+#[test]
+fn safe_mode_tells_the_stream_alone() {
+    replay("safe-mode", "setting", &[]);
 }
 
 #[test]

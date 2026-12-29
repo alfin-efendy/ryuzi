@@ -306,6 +306,14 @@ fn without_either_only_bypass_permissions_shows_it() {
     replay_calls("bypass", "bypass", &[]);
 }
 
+/// Neither the diff of a command nor the panel is a customization that safe mode turns off.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn safe_mode_shows_both_diffs() {
+    replay_calls("safe-mode", "safe-mode", &[]);
+    walk("safe-mode", "default");
+}
+
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn a_git_command_says_that_its_diff_is_skipped() {
