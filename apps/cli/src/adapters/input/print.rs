@@ -703,7 +703,7 @@ impl<E: Effects + Send + 'static> Priced for Handle<E> {
     }
 }
 
-/// The shell's commands that text output answers without a request.
+/// The shell's commands that print mode answers without a request.
 const SHELL_ONLY: [&str; 2] = ["/add-dir", statusline::LINE];
 
 /// The message `prompt` sends: the bundled `/batch` as the shell sends a command, its tags and
@@ -760,10 +760,9 @@ fn workflow_command(prompt: &str, catalog: Option<&Catalog>) -> Option<Message> 
 }
 
 /// The command of [`SHELL_ONLY`] that `prompt` starts, with or without arguments.
-fn shell_only(options: &PrintOptions, prompt: &str) -> Option<&'static str> {
+fn shell_only(prompt: &str) -> Option<&'static str> {
     let name = prompt.split_whitespace().next()?;
-    let mut commands = SHELL_ONLY.into_iter();
-    commands.find(|command| options.output == OutputFormat::Text && *command == name)
+    SHELL_ONLY.into_iter().find(|command| *command == name)
 }
 
 /// Whether `prompt` is the /list-agents command, with or without arguments, which it ignores.
@@ -823,7 +822,8 @@ impl Launch {
         let session = prompts.as_ref().and_then(|input| {
             let (prompts, _) = input.as_ref().ok()?;
             if input_error(&options, prompts).is_some()
-                || shell_only(&options, &prompts.first()?.text).is_some()
+                || options.output == OutputFormat::Text
+                    && shell_only(&prompts.first()?.text).is_some()
             {
                 return None;
             }
@@ -966,15 +966,17 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
         Ok(prices) => prices,
         Err(reason) => return cli::refuse(reason, 1),
     };
-    // /add-dir and /statusline are the shell's: print mode answers them on stdout and sends nothing
+    // /add-dir and /statusline are the shell's: text output answers them on stdout and sends nothing
     // (fixtures/settings/add-dir-120x40-and-print.json, print-slash and print-slash-noarg;
     // fixtures/terminal/statusline-setup-120x40.json, print-text), after
     // creating the temporary directory as the comparator does (evidence
     // 2536c73b-9e09-4414-b880-6b397057026d). A reader that has gone ends it quietly, as a root
     // query's does.
-    if let Some(command) = shell_only(&options, prompt) {
+    let unavailable =
+        shell_only(prompt).map(|command| format!("{command} isn't available in this environment."));
+    if let (Some(answer), OutputFormat::Text) = (&unavailable, options.output) {
         temporary::create_directory();
-        return cli::answer(&format!("{command} isn't available in this environment.\n"));
+        return cli::answer(&format!("{answer}\n"));
     }
     // /list-agents prints this Session's name and its reachable agents, none in a print run, on
     // stdout and sends nothing (fixtures/background/list-agents-command-print.json).
@@ -1125,6 +1127,17 @@ pub fn run<P: FnOnce(), E: Effects + Send + 'static>(
             written = Some(records);
         }
     };
+    // The JSON formats answer a command of the shell in their records, and send nothing either
+    // (fixtures/terminal/statusline-setup-120x40.json, print and print-json).
+    if let Some(answer) = &unavailable {
+        init(&run.actions(), run.key_source);
+        let stream = options.output == OutputFormat::StreamJson;
+        records::unavailable(stream, &id, started, answer);
+        if stream {
+            states.write(&id, "idle");
+        }
+        return ExitCode::SUCCESS;
+    }
     let prompted = (prompt.as_str(), mentioned.attached.as_slice());
     let pending = match run.user_prompt(&mut session, prompted, &options, started, &mut init) {
         Ok(pending) => pending,
@@ -2104,7 +2117,13 @@ fn blocked(
     if output == OutputFormat::Text {
         return cli::answer(&format!("{result}\n"));
     }
-    cli::answer(&json_line(&object(&[
+    cli::answer(&json_line(&object(&unasked(session, started, &result))))
+}
+
+/// The members of the result `text` of a prompt that was answered without a request, in `session`
+/// since `started`.
+fn unasked(session: &str, started: Instant, text: &str) -> Vec<(&'static str, String)> {
+    vec![
         ("is_error", "false".into()),
         ("duration_api_ms", "0".into()),
         ("num_turns", "0".into()),
@@ -2119,13 +2138,13 @@ fn blocked(
         ("subagent_stats", subagent_stats(&agent::Stats::default())),
         ("safety_stops", "0".into()),
         ("subtype", string("success")),
-        ("result", string(&result)),
+        ("result", string(text)),
         ("type", string("result")),
         ("duration_ms", ms(started, Instant::now())),
         ("uuid", string(&uuid_v4())),
         ("queued_turn_count", "0".into()),
         ("result_index", "0".into()),
-    ])))
+    ]
 }
 
 /// The configured Model, after setting up the temporary directory and writing `notices`; `None`
