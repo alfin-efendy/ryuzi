@@ -1701,7 +1701,7 @@ pub struct Subagent {
 /// How a sub-agent's run ended: with its final message, the tokens of its last reply and the
 /// number of its answered calls; without one, for this reason; ended by a failed request, with
 /// the comparator's reason ([`TERMINATED`]) and what the calling Model is told after it, or not
-/// started, with Ryuzi's; or stopped by a refused call or an interrupt.
+/// started, with Ryuzi's; or stopped by an interrupt or a question that nobody answers.
 enum Ended {
     Completed(String, u64, usize),
     Failed(String),

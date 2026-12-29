@@ -63,11 +63,16 @@ pub struct WaitingPrompt {
     pub notes: Vec<Message>,
 }
 
-/// What a workflow's agent is told when its call was refused: the first sentence is the one a
-/// sub-agent gets in plan mode, the rest Ryuzi's own words.
+/// What a sub-agent, a workflow's agent included, is told when the person refused its call: the
+/// recorded first sentence (fixtures/background/agent-modes-120x40.json, texts.refused), the rest
+/// Ryuzi's own words.
 const REFUSED: &str = "Permission for this tool use was denied. The user refused this call, so \
                        it changed nothing. Try another way to do your task, or say in your final \
                        message what you could not do.";
+/// The same with the words the person added to the No, which follow it (chunk-9mrg4cy5.js,
+/// `cancelAndAbort`; not recorded).
+const REFUSED_WITH: &str = "Permission for this tool use was denied. The user refused this call, \
+                            so it changed nothing, and said:\n";
 
 /// The result of a whole call in a reply the Provider's safety check stopped. The comparator had
 /// started such a call; Ryuzi starts none before its reply ends (fixtures/print/
@@ -236,7 +241,8 @@ pub(super) type BeforeTool<'a> = dyn FnMut(&ToolUse, Mode, bool) -> Option<hooks
 /// reply gives it ([`kept`]). A call that needs approval is put to
 /// `ask`. A call the user refuses, or one interrupted by `cancel`, gets the rejection, each later
 /// call of the same reply gets the cancellation without running, and the Turn stops there without
-/// another request. Words the user adds to a Yes follow the reply's results in the same message,
+/// another request; a sub-agent is told of the refusal alone and goes on, its later calls too.
+/// Words the user adds to a Yes follow the reply's results in the same message,
 /// and words added to a No are the reason the refused call is given; either way the Turn goes on.
 /// Every tool use the Turn adds to the history has its result: a reply that holds tool uses but
 /// stopped for another reason ends the Turn with [`MISSING`] for each, except at the output limit
@@ -809,16 +815,6 @@ pub fn run_with_hooks<E: Effects>(
                         Answer::No if actions.goes_on_after_no => {
                             break (ToolResult::not_run(&call.id, REFUSED), Report::Denied)
                         }
-                        // subagent-write-modes-120x40, plan, esc-clean: decline this
-                        // Write and let the agent report the denial to its caller.
-                        Answer::No
-                            if child
-                                && call.name == "Write"
-                                && actions.judged().shell_mode() == Mode::Plan =>
-                        {
-                            let text = "Permission for this tool use was denied.";
-                            break (ToolResult::not_run(&call.id, text), Report::Denied);
-                        }
                         // A teammate goes on after a refusal (team-in-process-120x40.json,
                         // t-perms: the next request carries it), and so does an observer
                         // (observer-120x40.json, asks).
@@ -828,12 +824,20 @@ pub fn run_with_hooks<E: Effects>(
                         {
                             break (ToolResult::not_run(&call.id, team::DENIED), Report::Denied);
                         }
-                        Answer::No if call.name == "Write" => {
+                        // So does any other sub-agent, in its call and in the background
+                        // (agent-modes-120x40.json, fg-default-none-esc and bg-default-none-esc;
+                        // of a Write there, of every tool in chunk-9mrg4cy5.js, `Czs`). The No
+                        // of a dialog that a stop closed ends it as before.
+                        Answer::No if child && !cancel.stopped() && !cancel.is_cancelled() => {
+                            break (ToolResult::not_run(&call.id, REFUSED), Report::Denied);
+                        }
+                        Answer::No | Answer::Closed if call.name == "Write" => {
                             rejected_write = true;
                             tool_record = Some(ToolRecord::Rejected);
                             break (ToolResult::not_run(&call.id, REJECTED), Report::Rejected);
                         }
                         Answer::No
+                        | Answer::Closed
                         | Answer::PlanEntered
                         | Answer::Selected(_)
                         | Answer::Annotated(..)
@@ -842,6 +846,16 @@ pub fn run_with_hooks<E: Effects>(
                         | Answer::Chat(_)
                         | Answer::PlanApproved { .. } => {
                             break (ToolResult::not_run(&call.id, REJECTED), Report::Rejected)
+                        }
+                        // A workflow's agent, a teammate and an observer get the words of the main one.
+                        Answer::NoWith(said)
+                            if child
+                                && !actions.goes_on_after_no
+                                && actions.judged().teammate.is_none()
+                                && actions.agents.watching.is_none() =>
+                        {
+                            let text = format!("{REFUSED_WITH}{said}");
+                            break (ToolResult::not_run(&call.id, text), Report::Declined);
                         }
                         Answer::NoWith(said) => {
                             break (
@@ -1695,5 +1709,196 @@ mod tests {
             actions.places().working,
             [PathBuf::from(r"D:\p\ws"), PathBuf::from(r"D:\p\x")]
         );
+    }
+
+    /// What came of a Turn whose reply launches a sub-agent within its call.
+    struct Delegated {
+        turn: Turn,
+        /// The calls that were asked about.
+        asked: Vec<String>,
+        /// The results the requests carried, by the ID of their call.
+        results: Vec<(String, String)>,
+        requests: usize,
+        files: Vec<PathBuf>,
+        commands: usize,
+    }
+
+    /// The main conversation launches one sub-agent, whose replies are `child`, and the person
+    /// answers with `answer`. A call `stopped after` is followed by a stop once it was answered.
+    fn delegated(
+        child: Vec<Vec<Content>>,
+        cancel: &Cancel,
+        answer: &mut dyn FnMut(&ToolUse) -> Answer,
+    ) -> Delegated {
+        let agent = |id: &str| {
+            let input = r#"{"description":"Work","prompt":"Look.","run_in_background":false}"#;
+            vec![Content::ToolUse(call(id, "Agent", input))]
+        };
+        let mut replies = vec![agent("outer")];
+        replies.extend(child);
+        replies.push(vec![Content::Text("MAIN_DONE".into())]);
+        let mut replies = replies.into_iter();
+        let mut memory = Memory::default();
+        let mut actions = answering(Policy::default(), &mut memory);
+        actions.enable_agents(&Default::default(), Vec::new(), None);
+        let (mut asked, mut results, mut requests) = (Vec::new(), Vec::new(), 0);
+        let turn = super::run_turn(
+            &mut actions,
+            &[],
+            &mut |request| {
+                let messages = match &request {
+                    TurnRequest::Conversation(messages, ..) => *messages,
+                    TurnRequest::Isolated(request, ..) => &request.messages,
+                    TurnRequest::WebFetch(_) => unreachable!("nothing is fetched"),
+                };
+                requests += 1;
+                if let Some(Message::UserBlocks(blocks)) = messages.last() {
+                    results.extend(blocks.iter().filter_map(|block| match block {
+                        Content::ToolResult(result) => {
+                            Some((result.tool_use_id.clone(), result.content.clone()))
+                        }
+                        _ => None,
+                    }));
+                }
+                let content = replies.next().unwrap();
+                let calls = matches!(content.last(), Some(Content::ToolUse(_)));
+                Ok(reply(content, if calls { "tool_use" } else { "end_turn" }))
+            },
+            &mut |call, _| {
+                asked.push(call.id.clone());
+                answer(call)
+            },
+            &mut |step| {
+                if matches!(step, Step::AgentAnswered(call, ..) if call.id == "stopped after") {
+                    cancel.stop();
+                }
+            },
+            cancel,
+            &mut |_, _| Ok(()),
+        )
+        .unwrap();
+        drop(actions);
+        Delegated {
+            turn,
+            asked,
+            results,
+            requests,
+            files: memory.files.keys().cloned().collect(),
+            commands: memory.commands.len(),
+        }
+    }
+
+    fn write_call(id: &str) -> Content {
+        let input = format!(r#"{{"file_path":"{id}.txt","content":"x"}}"#);
+        Content::ToolUse(call(id, "Write", &input))
+    }
+
+    /// F12 R14 (agent-modes-120x40.json, fg-default-none-esc): a sub-agent is told that the person
+    /// refused its call, which does not run, and goes on; the next call of the same reply is asked
+    /// about by itself. The Turn that waits for the sub-agent gets its final message.
+    #[test]
+    fn a_sub_agent_goes_on_after_a_refused_call() {
+        let bash = Content::ToolUse(call("bash", "Bash", r#"{"command":"mkdir marker"}"#));
+        for (no, told) in [
+            (Answer::No, REFUSED.to_owned()),
+            (
+                Answer::NoWith("Not there.".into()),
+                format!("{REFUSED_WITH}Not there."),
+            ),
+        ] {
+            let child = vec![
+                vec![write_call("one"), bash.clone(), write_call("two")],
+                vec![Content::Text("CHILD_DONE".into())],
+            ];
+            let done = delegated(
+                child,
+                &Cancel::default(),
+                &mut |call| match call.id.as_str() {
+                    "two" => Answer::Yes,
+                    _ => no.clone(),
+                },
+            );
+            assert_eq!(done.asked, ["one", "bash", "two"]);
+            assert!(!done.turn.stopped);
+            assert_eq!(done.requests, 4);
+            for (at, id) in ["one", "bash"].into_iter().enumerate() {
+                assert_eq!(done.results[at], (id.to_owned(), told.clone()));
+            }
+            assert!(told.starts_with("Permission for this tool use was denied. "));
+            let (outer, ended) = &done.results[3];
+            assert_eq!(outer, "outer");
+            assert!(ended.contains("CHILD_DONE"), "{ended}");
+            assert_eq!(done.commands, 0);
+            let files: Vec<_> = done
+                .files
+                .iter()
+                .filter_map(|file| file.file_name())
+                .collect();
+            assert_eq!(files, ["two.txt"]);
+        }
+    }
+
+    /// A question that closes without the person's word ends the Turn that asked it, also of an
+    /// agent that goes on after the person's No: a sub-agent, whose caller's Turn ends with it, and
+    /// a workflow's agent. No call runs and nothing more is sent.
+    #[test]
+    fn a_question_that_closes_ends_any_agents_turn() {
+        let child = vec![vec![write_call("one"), write_call("two")]];
+        let done = delegated(child, &Cancel::default(), &mut |_| Answer::Closed);
+        assert_eq!(done.asked, ["one"]);
+        assert!(done.turn.stopped);
+        assert_eq!(done.requests, 2);
+        assert!(done.files.is_empty());
+
+        for (answer, stops) in [(Answer::Closed, true), (Answer::No, false)] {
+            let mut memory = Memory::default();
+            let mut actions = answering(Policy::default(), &mut memory);
+            actions.goes_on_after_no = true;
+            let mut requests = 0;
+            let turn = super::run_turn(
+                &mut actions,
+                &[],
+                &mut |_| {
+                    requests += 1;
+                    Ok(match requests {
+                        1 => reply(vec![write_call("one")], "tool_use"),
+                        _ => reply(vec![Content::Text("Done".into())], "end_turn"),
+                    })
+                },
+                &mut |_, _| answer.clone(),
+                &mut |_| {},
+                &Cancel::default(),
+                &mut |_, _| Ok(()),
+            )
+            .unwrap();
+            drop(actions);
+            assert_eq!((turn.stopped, requests), (stops, if stops { 1 } else { 2 }));
+            assert!(memory.files.is_empty());
+        }
+    }
+
+    /// A stop that comes with the person's No, after it or just before, ends the sub-agent, and
+    /// the Turn that waits for it, without another request, and the call does not run.
+    #[test]
+    fn a_stop_at_a_sub_agents_question_ends_it() {
+        for stop in [Cancel::stop, Cancel::cancel] {
+            let cancel = Cancel::default();
+            let child = vec![vec![write_call("one"), write_call("two")]];
+            let done = delegated(child, &cancel, &mut |_| {
+                stop(&cancel);
+                Answer::No
+            });
+            assert_eq!(done.asked, ["one"]);
+            assert!(done.turn.stopped);
+            assert_eq!(done.requests, 2);
+            assert!(done.files.is_empty());
+        }
+        // The refusal was told already: the next call is not asked about.
+        let child = vec![vec![write_call("stopped after"), write_call("two")]];
+        let done = delegated(child, &Cancel::default(), &mut |_| Answer::No);
+        assert_eq!(done.asked, ["stopped after"]);
+        assert!(done.turn.stopped);
+        assert_eq!(done.requests, 2);
+        assert!(done.files.is_empty());
     }
 }

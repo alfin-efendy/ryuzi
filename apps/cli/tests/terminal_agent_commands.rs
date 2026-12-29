@@ -15,7 +15,7 @@ use common::json::Json;
 use common::mock::{text_script, tool_use_script, MockProvider};
 use common::shell::{
     exit_by_ctrl_c_twice, forward, keys, observe_text, post, text, tree, wait_for, wait_for_within,
-    Capture, Probe,
+    Capture, Probe, Step,
 };
 use serde_json::{json, Value};
 use std::env;
@@ -2923,4 +2923,184 @@ fn a_fork_works_in_a_worktree_of_its_own() {
             "{line}: {update}"
         );
     }
+}
+
+/// The keys that refuse a call in its dialog: Escape, No, and No with the words `NOT_THIS_ONE`.
+fn refusals() -> [(&'static str, Vec<Step>); 3] {
+    let no = || vec![keys("down-1", &["Down"]), keys("down-2", &["Down"])];
+    let mut plain = no();
+    plain.push(keys("no", &["Enter"]));
+    let mut words = no();
+    words.extend([
+        keys("amend", &["Tab"]),
+        text("words", "NOT_THIS_ONE"),
+        wait_for("typed", "NOT_THIS_ONE"),
+        keys("no", &["Enter"]),
+    ]);
+    [
+        ("Escape", vec![keys("escape", &["Escape"])]),
+        ("No", plain),
+        ("No with words", words),
+    ]
+}
+
+/// The recorded launch `case` of agent-modes-120x40.json, whose sub-agent writes one.txt and then
+/// two.txt, with the first Write refused in each of the [`refusals`], of which Escape is the
+/// recorded one, and the second allowed: the sub-agent is told of the refusal and goes on, and
+/// the main conversation hears of its end.
+fn refuses_a_write(case: &str) {
+    const REVIEWER: &str = "REVIEWER_PROMPT";
+    let fixture = common::fixture("background/agent-modes-120x40.json");
+    let launch = (fixture["launches"].array().iter()).find(|launch| launch["case"].str() == case);
+    let steps = launch.unwrap()["steps"].array();
+    let background = case.starts_with("bg-");
+    let (one, two) = ("toolu_one", "toolu_two");
+    for (way, refusal) in refusals() {
+        let probe = Probe::new();
+        let ws = probe.dir("ws");
+        probe.seed_profile(&[&ws]);
+        let delegate = json!({"description": "Review it", "prompt": "Review CHILD_TASK.",
+            "subagent_type": "reviewer", "run_in_background": false});
+        let call = |id: &str, tool: &str, input: &Value| {
+            tool_use_script(&format!("msg_{id}"), id, tool, &input.to_string())
+        };
+        let write = |id: &str, file: &str| {
+            let path = ws.join(file).display().to_string();
+            call(
+                id,
+                "Write",
+                &json!({"file_path": path, "content": "TEXT\n"}),
+            )
+        };
+        let said = |text: &str| text_script(&format!("msg_{text}"), text);
+        let agent = "toolu_agent";
+        let mut queue = vec![
+            routed(
+                &[],
+                &[REVIEWER, agent],
+                None,
+                call(agent, "Agent", &delegate),
+            ),
+            routed(&[agent], &[REVIEWER, "MAIN_ONE"], None, said("MAIN_ONE")),
+            routed(&[REVIEWER], &[one], None, write(one, "one.txt")),
+            routed(&[REVIEWER, one], &[two], None, write(two, "two.txt")),
+            routed(&[REVIEWER, two], &[], None, said("CHILD_DONE")),
+        ];
+        if background {
+            queue.push(routed(&["MAIN_ONE"], &[REVIEWER], None, said("MAIN_NOTED")));
+        }
+        let args = queued_replies(&probe, &queue);
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let mock = MockProvider::start_with(&probe.dir("mock"), &args);
+        let types = json!({"reviewer": {"description": "DESC", "prompt": REVIEWER,
+            "tools": ["Read", "Write"]}});
+        let types = types.to_string();
+        let mut keyed = vec![
+            wait_for("composer", MODEL),
+            text("type-run", "Delegate it."),
+            keys("submit-run", &["Enter"]),
+        ];
+        // In the background the first question can come before the launching Turn has ended.
+        if background {
+            keyed.push(wait_for(
+                "waits",
+                "Waiting for 1 background agent to finish",
+            ));
+        }
+        keyed.push(wait_for("dialog", "Do you want to create one.txt?"));
+        keyed.extend(refusal);
+        let last = if background { "MAIN_NOTED" } else { "MAIN_ONE" };
+        keyed.extend([
+            wait_for("answered", "Do you want to create two.txt?"),
+            text("yes", "1"),
+            wait_for("main-write", last),
+        ]);
+        keyed.extend(exit_by_ctrl_c_twice());
+        let mut env = vec![("ANTHROPIC_BASE_URL", mock.base_url())];
+        if !background {
+            env.push(("RYUZI_DISABLE_BACKGROUND_TASKS", "1".to_owned()));
+        }
+        let args = ["--model", MODEL, "--agents", &types];
+        let capture = probe.launch_with(&args, &ws, (120, 40), &keyed, &env);
+        let requests: Vec<Value> = mock.finish().iter().map(body).collect();
+
+        // The rows of each recorded step above the footer, without the sign that blinks, the
+        // times, the tokens and the verb of a Turn's end. The rows below the call's own, while it
+        // waits, give the files' whole paths here.
+        let shown = |row: &str| {
+            let row = row.trim_start_matches(['●', ' ']);
+            if row.starts_with('✻') && row.contains("· done ") {
+                return "✻".to_owned();
+            }
+            let timed = [" finished · ", " tool uses · "];
+            let end = timed.iter().find_map(|mark| row.find(mark));
+            row[..end.unwrap_or(row.len())].to_owned()
+        };
+        for step in steps.iter().filter(|step| step["label"].str() != "ended") {
+            let label = step["label"].str();
+            assert!(capture.waited(label), "{way}, {label}");
+            let waits = !background && label != "main-write";
+            // The last row of a dialog is its hint, which names the way out of a sub-agent in the
+            // background.
+            let hint = (label != "main-write").then_some(39);
+            let rows = (6..35).filter(|n| !(waits && (9..27).contains(n)));
+            let rows = rows.chain(hint);
+            for n in rows.filter(|n| step["rows"].get(n.to_string().as_str()).is_some()) {
+                assert_eq!(
+                    shown(&row(&capture, label, n)),
+                    shown(&recorded(step, n)),
+                    "{way}, {label}, row {n}"
+                );
+            }
+        }
+        assert_eq!(capture.exit_code(), 0, "{way}");
+
+        assert_eq!(requests.len(), queue.len(), "{way}");
+        assert!(!ws.join("one.txt").exists(), "{way}");
+        assert_eq!(fs::read_to_string(ws.join("two.txt")).unwrap(), "TEXT\n");
+        let child = |request: &&Value| request.to_string().contains(REVIEWER);
+        let child: Vec<&Value> = requests.iter().filter(child).collect();
+        let refused = result_of(child[1], one);
+        let told = refused["content"].as_str().unwrap();
+        assert_eq!(refused["is_error"], true, "{way}: {told}");
+        assert!(
+            told.starts_with("Permission for this tool use was denied. "),
+            "{way}: {told}"
+        );
+        assert_eq!(
+            told.ends_with("NOT_THIS_ONE"),
+            way == "No with words",
+            "{told}"
+        );
+        // The end the main conversation is told of is that of a sub-agent that completed.
+        let main = requests
+            .iter()
+            .rfind(|request| !request.to_string().contains(REVIEWER));
+        let main = main.unwrap();
+        let end = match background {
+            true => last_user_blocks(main).join("\n"),
+            false => result_of(main, agent).to_string(),
+        };
+        assert!(end.contains("CHILD_DONE"), "{way}: {end}");
+        assert_eq!(
+            end.contains("<status>completed</status>"),
+            background,
+            "{way}: {end}"
+        );
+    }
+}
+
+/// F12 R14 (bg-default-none-esc): a background sub-agent whose call the person refuses goes on.
+/// Before, the No ended it and nobody was told: the shell waited for it for good.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_background_sub_agent_goes_on_after_a_refused_call() {
+    refuses_a_write("bg-default-none-esc");
+}
+
+/// The same within its call (fg-default-none-esc): the Turn that waits for it goes on too.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_foreground_sub_agent_goes_on_after_a_refused_call() {
+    refuses_a_write("fg-default-none-esc");
 }

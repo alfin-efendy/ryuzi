@@ -1124,9 +1124,10 @@ impl Shell<'_> {
             Key::Other(_) => Err(Vec::new()),
             key => Ok(Bound::Input(Input::Key(key.unbound()))),
         };
-        let focused = self.focused_contexts();
+        let mut focused = self.focused_contexts();
+        let agent_asks = self.export.is_none() && self.conversation.agent_asks();
         // The /powerup panel's chords are its own (list-bindings-120x40.json, select:accept).
-        if !focused.contains(&Context::Chat) && !self.conversation.powerup_open() {
+        if !focused.contains(&Context::Chat) && !self.conversation.powerup_open() && !agent_asks {
             self.composer.cancel_chord();
         }
         // Ctrl+C copies a selection and clears it, and arms no exit
@@ -1168,6 +1169,15 @@ impl Shell<'_> {
                 panel.bind(self.composer.key_table());
                 self.composer
                     .bind_kept(&focused, decoded, read, &|binding| panel.keeps(binding))
+            }
+            // Of the composer's keys a sub-agent's question leaves the stop chord.
+            _ if agent_asks => {
+                focused.push(Context::Chat);
+                self.composer
+                    .bind_kept(&focused, decoded, read, &|binding| {
+                        binding.context != Context::Chat
+                            || binding.action.as_deref() == Some("chat:killAgents")
+                    })
             }
             _ => self.composer.bind(&focused, decoded, read),
         };

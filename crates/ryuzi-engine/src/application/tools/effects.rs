@@ -914,8 +914,13 @@ pub enum Answer {
     Granted(Grant, Option<PathBuf>),
     /// The mode changed before this question was shown.
     Recheck,
-    /// Do not run it: the Turn stops, as after an interrupt.
+    /// The person's No: do not run it. The main conversation's Turn stops, as after an interrupt;
+    /// a sub-agent is told of the refusal and goes on.
     No,
+    /// The question closed without the person's word: its Client is gone, or what asked was
+    /// stopped. The call does not run, and the Turn stops, a sub-agent's too, which nobody would
+    /// see go on.
+    Closed,
     /// Do not run it, and give the Model these words of the user's as the reason; the Turn goes
     /// on (Tab to amend on No).
     NoWith(String),

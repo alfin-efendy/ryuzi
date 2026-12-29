@@ -75,8 +75,8 @@ fn an_agent_call_whose_block_streams_is_read_without_empty_parentheses() {
 }
 
 /// A sub-agent's own call is `Done` only when it ran without an error: one that failed, was refused
-/// or denied reads its error, and one the user refused or stopped reads the interruption, as any
-/// call does (chunk-d6s07s7y.js `Jt`, chunk-kg3gryd5.js `yE`).
+/// or denied, by the user too, reads its error, and one that was stopped reads the interruption, as
+/// any call does (chunk-d6s07s7y.js `Jt`, chunk-kg3gryd5.js `yE`).
 #[test]
 fn a_sub_agents_own_call_reads_why_it_failed_or_did_not_run() {
     let mut boot = Boot::default();
@@ -143,7 +143,8 @@ fn a_sub_agents_own_call_reads_why_it_failed_or_did_not_run() {
         "Write (stopped.txt)",
         interrupted,
         "Write (no.txt)",
-        interrupted,
+        "Error: The user said:",
+        "no",
         "Error: Failed. Late.",
     ];
     assert_eq!(lines, expected);

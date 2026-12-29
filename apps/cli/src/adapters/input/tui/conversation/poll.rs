@@ -229,7 +229,7 @@ impl Conversation {
                 Event::Collect(_) | Event::Plan(..) | Event::Ask(..)
                     if running.cancel.stopped() =>
                 {
-                    // Dropping the reply sender answers No.
+                    // Dropping the reply sender closes the question.
                     continue;
                 }
                 Event::Collect(dialog) => {

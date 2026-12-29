@@ -1122,6 +1122,7 @@ impl Beside {
                 resumed: Some(self.resumed.clone()),
                 keep: None,
                 ask: None,
+                asker: None,
             });
             let launcher = handle.launcher(actions, handed.outgoing);
             launcher.launch(child, self.ask.clone(), handed.cancel);
@@ -1307,6 +1308,188 @@ fn a_sub_agents_command_ending_first_keeps_the_agents_own_completion() {
     let told = actions.lock().unwrap().notification_batch();
     assert_eq!(told.len(), 1);
     assert_eq!(told[0].ended.task.id, id);
+}
+
+/// Two calls that each need a permission, and the reply that a sub-agent told of a refusal would get.
+fn asks_twice(child: &Replies) {
+    let calls = vec![bash("install", "npm install"), bash("test", "npm test")];
+    child.send((calls, Usage::default())).unwrap();
+    child
+        .send((vec![text("WENT_ON")], Usage::default()))
+        .unwrap();
+}
+
+/// A question that closes without the person's word ends the sub-agent that asked, as a stop does:
+/// its Client drops the question, or is gone. Its calls do not run, it asks about no other and
+/// sends no other request, which nobody would see and the user would pay for.
+#[test]
+fn a_question_that_nobody_answers_ends_the_sub_agent() {
+    for gone in [false, true] {
+        let provider = Arc::new(Loopback::default());
+        let c = provider.conversation("Say C.");
+        let mut handle = Handle::new(environment());
+        let ran = Ran::default();
+        let actions = launching(&ran);
+        let ((_, done, _), asked) = launch_one(&provider, &mut handle, &actions, &ran);
+        let asked = (!gone).then_some(asked);
+        asks_twice(&c);
+        if let Some(asked) = &asked {
+            let (_, Event::Ask(_, _, reply)) = asked.recv_timeout(WAIT).expect("permission") else {
+                panic!("a permission question");
+            };
+            drop(reply);
+        }
+        let end = done.recv_timeout(WAIT).expect("completion");
+        assert_eq!(end.outcome, Outcome::Stopped, "gone: {gone}");
+        assert_eq!(provider.sent("Say C."), 1, "gone: {gone}");
+        assert!(ran.0.lock().unwrap().is_empty());
+        assert!(asked.is_none_or(|asked| asked.try_recv().is_err()));
+    }
+}
+
+/// The results of a sub-agent's calls as its transcript gets them, and whether each is kept as a
+/// No that stopped it.
+#[derive(Clone, Default)]
+struct Results(Arc<Mutex<Vec<(String, bool)>>>);
+
+impl Transcript for Results {
+    fn open(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn record(
+        &mut self,
+        message: &Message,
+        detail: Option<RecordDetail<'_>>,
+    ) -> Result<(), String> {
+        if let Message::UserBlocks(blocks) = message {
+            if let Some(Content::ToolResult(result)) = blocks.first() {
+                let rejected = matches!(detail, Some(RecordDetail::Tool(ToolRecord::Rejected)));
+                let kept = (result.content.clone(), rejected);
+                self.0.lock().unwrap().push(kept);
+            }
+        }
+        Ok(())
+    }
+
+    fn ended(&mut self, _: bool) {}
+}
+
+/// The journal of a sub-agent keeps the call that the person refused as one that was denied, which
+/// reads again as refused, and not as the No that stops a Turn.
+#[test]
+fn a_refused_call_of_a_sub_agent_is_kept_as_denied() {
+    let provider = Arc::new(Loopback::default());
+    let c = provider.conversation("Say C.");
+    let mut handle = Handle::new(environment());
+    let ran = Ran::default();
+    let actions = launching(&ran);
+    let mut chat = signed_in_to(provider.clone());
+    let main = provider.conversation("Launch one.");
+    for reply in [agent("call-c", "C", "Say C."), text("Launched.")] {
+        main.send((vec![reply], Usage::default())).unwrap();
+    }
+    let outgoing = queue(&mut handle, &mut chat, "Launch one.", &actions);
+    let (ask, asked) = mpsc::channel();
+    let (child, cancel) =
+        ChildRequest::next(&mut actions.lock().unwrap(), || ran.clone()).expect("a sub-agent");
+    let kept = Results::default();
+    let child = child.with_transcript(Box::new(kept.clone()));
+    let (_, done) = handle
+        .launcher(&actions, outgoing)
+        .launch(child, ask, cancel);
+    let call = vec![bash("install", "npm install")];
+    c.send((call, Usage::default())).unwrap();
+    c.send((vec![text("Done.")], Usage::default())).unwrap();
+    let (_, Event::Ask(_, _, reply)) = asked.recv_timeout(WAIT).expect("permission") else {
+        panic!("a permission question");
+    };
+    reply.send(Answer::No).unwrap();
+    let end = done.recv_timeout(WAIT).expect("completion");
+    assert!(matches!(end.outcome, Outcome::Completed(_)));
+    let kept = kept.0.lock().unwrap();
+    let [(content, rejected)] = &kept[..] else {
+        panic!("one result: {kept:?}");
+    };
+    assert!(!rejected);
+    assert_eq!(tools::refusal("Bash", content), Report::Denied);
+    assert!(ran.0.lock().unwrap().is_empty());
+}
+
+/// As [`a_question_that_nobody_answers_ends_the_sub_agent`], of a sub-agent within its call, which
+/// asks through the Turn that waits for it: that Turn stops with it.
+#[test]
+fn a_question_within_a_call_that_nobody_answers_ends_its_turn() {
+    for gone in [false, true] {
+        let provider = Arc::new(Loopback::default());
+        let main = provider.conversation("Launch one.");
+        let c = provider.conversation("Say C.");
+        let mut chat = signed_in_to(provider.clone());
+        let mut handle = Handle::new(environment());
+        let ran = Ran::default();
+        let actions = shell_actions(&ran);
+        let switches = Switches {
+            no_background: true,
+            ..Switches::default()
+        };
+        (actions.lock().unwrap()).enable_agents_with(
+            &Default::default(),
+            Vec::new(),
+            None,
+            switches,
+        );
+        for reply in [agent("call-c", "C", "Say C."), text("WENT_ON")] {
+            main.send((vec![reply], Usage::default())).unwrap();
+        }
+        asks_twice(&c);
+        let journal = Arc::new(Mutex::new(Recorder::new(Box::new(Kept::default()))));
+        let turn = turn_of(
+            &mut chat,
+            "Launch one.",
+            Some((actions.clone(), None)),
+            Some(journal),
+        );
+        let submitted = handle.submit(turn);
+        let mut events = Some(submitted.events);
+        while let Some(told) = &events {
+            match told.recv_timeout(WAIT).expect("an event") {
+                Event::Ask(call, _, reply) => {
+                    assert_eq!(call.id, "install");
+                    drop(reply);
+                    if gone {
+                        events = None;
+                    }
+                }
+                Event::End { result, .. } => {
+                    assert!(result.unwrap().unwrap().stopped);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        drop(events);
+        // Joins the Turn's thread, and with it the sub-agent.
+        drop(handle);
+        assert_eq!(provider.sent("Say C."), 1, "gone: {gone}");
+        assert_eq!(provider.sent("Launch one."), 1, "gone: {gone}");
+        assert!(ran.0.lock().unwrap().is_empty());
+    }
+}
+
+/// As [`a_question_that_nobody_answers_ends_the_sub_agent`], of a teammate: its Turn ends, which
+/// the lead is told, and it waits for mail.
+#[test]
+fn a_teammates_question_that_nobody_answers_ends_its_turn() {
+    let run = Compacting::new(|_| AutoCompact::default());
+    asks_twice(&run.mate);
+    let (_, Event::Ask(_, _, reply)) = run.asked.recv_timeout(WAIT).expect("permission") else {
+        panic!("a permission question");
+    };
+    drop(reply);
+    until(|| run.team.members()[0].idle);
+    assert!(run.asked.try_recv().is_err());
+    assert_eq!(run.provider.sent("Report ready."), 1);
+    run.team.stop("alpha");
 }
 
 /// AC3: two sub-agents with known usage of their own, A's reply 25 input tokens ($0.0001) and B's
@@ -1670,6 +1853,7 @@ fn a_parked_sub_agents_next_turn_starts_without_a_refusal() {
         resumed: None,
         keep: None,
         ask: None,
+        asker: None,
     });
     let (_, done) = launcher.launch(child, ask, cancel);
     // The description, which the notice of its end repeats, names the conversation it goes to.

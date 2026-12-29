@@ -1798,8 +1798,9 @@ impl Call {
     }
 
     /// The lines of a sub-agent's own call and what answered it. One that failed or did not run
-    /// reads why, as any call's error is read, and one the user refused or stopped reads the
-    /// interruption (chunk-d6s07s7y.js `Jt`, chunk-kg3gryd5.js `yE`; no recording shows either).
+    /// reads why, as any call's error is read, also one the user refused, after which the
+    /// sub-agent goes on, and one that was stopped reads the interruption (chunk-d6s07s7y.js `Jt`,
+    /// chunk-kg3gryd5.js `yE`; no recording shows either).
     pub(super) fn agent_answered(
         call: &ToolUse,
         result: &ToolResult,
@@ -1809,7 +1810,7 @@ impl Call {
         let content = result.content.as_str();
         let failed = !matches!(result.outcome, Outcome::Ran(None | Some(false)));
         let output = match report {
-            Report::Rejected | Report::Declined => INTERRUPTION.to_owned(),
+            Report::Rejected => INTERRUPTION.to_owned(),
             _ if failed => {
                 let error = unwrapped(content);
                 tool_error(error.strip_prefix("Error: ").unwrap_or(error))

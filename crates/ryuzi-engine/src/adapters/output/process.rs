@@ -121,8 +121,18 @@ pub fn take_input_late() {
     }
 }
 
+/// For how many percent of the time from `before` to `now` the machine's processors were idle, each
+/// of them for how long they were idle and for how long they ran in all. A time that went
+/// back counts as none, as in tools/conpty-capture: a panic here would end the shell under test.
+#[cfg(any(test, feature = "testing"))]
+fn idle_percent(before: [u64; 2], now: [u64; 2]) -> u64 {
+    let [idle, all] = [0, 1].map(|at| now[at].saturating_sub(before[at]));
+    idle * 100 / all.max(1)
+}
+
 #[cfg(feature = "testing")]
 mod progress {
+    use super::idle_percent;
     use std::fs::File;
     use std::io::Write;
     use std::sync::{Mutex, OnceLock};
@@ -209,8 +219,7 @@ mod progress {
             (None, Some((read, before))) => {
                 // A read after `at` waits still: from now on, near enough.
                 log.waiting = None;
-                let [idle, all] = processors();
-                let idle = (idle - before[0]) * 100 / (all - before[1]).max(1);
+                let idle = idle_percent(before, processors());
                 format!("{} {idle}", read.elapsed().as_millis())
             }
             (None, None) => "0 0".into(),
@@ -770,6 +779,14 @@ mod tests {
         let pid = child.id();
         child.wait().unwrap();
         assert!(gone(pid));
+    }
+
+    /// Processor times that went back between two reads end no program that a test runs.
+    #[test]
+    fn processor_times_that_went_back_are_no_idle_time() {
+        assert_eq!(idle_percent([100, 200], [125, 300]), 25);
+        assert_eq!(idle_percent([100, 200], [99, 300]), 0);
+        assert_eq!(idle_percent([100, 200], [99, 199]), 0);
     }
 
     /// A running process has a start time, the same each time it is read.
