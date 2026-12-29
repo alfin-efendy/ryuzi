@@ -122,8 +122,8 @@ pub fn take_input_late() {
 }
 
 /// For how many percent of the time from `before` to `now` the machine's processors were idle, each
-/// of them for how long they were idle and for how long they ran in all. The system can give a
-/// little less at the later time, as tools/conpty-capture allows for too.
+/// of them for how long they were idle and for how long they ran in all. A time that went
+/// back counts as none, as in tools/conpty-capture: a panic here would end the shell under test.
 #[cfg(any(test, feature = "testing"))]
 fn idle_percent(before: [u64; 2], now: [u64; 2]) -> u64 {
     let [idle, all] = [0, 1].map(|at| now[at].saturating_sub(before[at]));
