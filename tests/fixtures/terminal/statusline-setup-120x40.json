@@ -1,0 +1,4603 @@
+{
+ "case": "statusline-setup-120x40",
+ "family": "F02",
+ "status": "characterized",
+ "evidenceId": "ce61ab41-8c9c-48ed-b908-abca506508a4",
+ "platform": "Windows",
+ "host": "conpty-capture on the Windows pseudo console (conhost) with WT_SESSION set",
+ "comparator": "Claude Code 2.1.337, pinned binary (sha256 prefix 22c67de30d21ccd5)",
+ "summary": "/statusline sends a Turn whose message holds the command tags and one instruction: call the Agent tool with the type statusline-setup and, as its prompt, the argument trimmed or a default that names the shell's PS1. The agent runs in the background with Read and Edit. While the command's Turn runs, and after it until the next Turn of any kind starts, files of the home folder are read unasked by the conversation and by every sub-agent. The change of the settings file asks in every case but dontAsk mode, which refuses it, although the source grants it by a rule and although the user settings may allow it. In safe mode the instruction is to tell the user that the command is unavailable, why and how to retry. Print mode answers that the command isn't available, without a request.",
+ "conditions": [
+  "The offline harness: a fresh run root per run that is HOME and USERPROFILE and holds .claude (the profile; CLAUDE_CONFIG_DIR is not set but in config-dir, where it names <run>/profile), app data, the temporary folder and the workspace <run>/ws, which the profile trusts; loopback mock Provider, a dead proxy, telemetry off. No connection but to 127.0.0.1, no process left, every step met.",
+  "Files: <run>/.bashrc holds an alias and a made-up PS1, <run>/notes/other.txt holds OTHER, <run>/ws/note.txt holds NOTE. The user settings hold theme auto and disableAutoMode disable, and a case's `permissions`.",
+  "The mock answers the conversation, the setup agent (by its instructions) and an agent of another type (by its prompt) each from a queue of its own; `requests` lists them in the order they came."
+ ],
+ "provider": {
+  "tool": "sl_mock.py",
+  "targetModels": [
+   "claude-opus-5-5",
+   "claude-sonnet-5-5"
+  ],
+  "reply": "ok"
+ },
+ "size": {
+  "columns": 120,
+  "rows": 40
+ },
+ "normalizations": [
+  "steps: `input` is what the driver typed since the step before, `rows` the rows from 5 on that are not blank, by index from 0, without the tip and the effort hint. {verb}, {seconds}, {clock} and {progress} stand for values that differ by run, {spinner} for the running Turn's row, {ruleFullWidth} for a rule of 120 cells, <run> for the run root in any spelling, <agent> for a generated ID.",
+  "requests: those that offer tools, so without the title request. `afterCalls` are the calls and `user` the user's blocks since the conversation's request before; the reminders are left out. `instruction`, `notification`, `sentMidTurn`, `startedInBackground` and the words for a refused call stand for the comparator's prose.",
+  "settingsChanged: the members of the user settings that differ at the end from the start."
+ ],
+ "identity": {
+  "prose": "Ryuzi sends its own words with the same facts (ADR 0025, ADR 0079). Its default asks the same of the same source, PS1.",
+  "places": "~/.claude is ~/.ryuzi and ~/.claude/settings.json is ~/.ryuzi/settings.json (ADR 0004, ADR 0005)."
+ },
+ "coverage": {
+  "recorded": "The request with and without an argument, safe mode, the grants in the conversation, in the setup agent and in another agent, their end (next prompt, notification, Escape, a refused request, a queued prompt, /clear), the rules and modes that outrank them, the settings changed, the line drawn, print mode in its three output formats. The last run of each case is given; default and text ran more than once with the same requests.",
+  "sourceOnly": {
+   "chunk-apeq4vjx.js `statusline`": "The rules it grants (Agent, Read(~/**), Edit(~/.claude/settings.json)), and that the Model cannot start the command (disableModelInvocation). Nothing recorded shows the effect of the first and the third: an Agent call never asks, and the edit always does.",
+   "chunk-apeq4vjx.js `alwaysAllowRules.command`": "The rules are kept beside the Session's and replaced when a Turn starts."
+  },
+  "notCovered": "The classic renderer, managed settings, bypassPermissions mode, a workspace without trust, a resumed Session, the Model starting the command by the Skill tool, CLAUDE_CODE_SAFE_MODE in place of the option."
+ },
+ "cases": {
+  "default": {
+   "note": "No argument. Filter, submission, the agent's reads (unasked), its edit of the settings (asks, answered Yes), the line drawn, and a prompt after it whose read of the same file asks.",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "steps": [
+    {
+     "label": "menu",
+     "input": [
+      {
+       "text": "/statusl"
+      }
+     ],
+     "rows": {
+      "33": "  ❯ /statusline                 Set up the status line",
+      "34": "    /status                     Show version, account, model, MCP servers, and setup warnings",
+      "35": "    /usage                      Show session cost, plan usage, and activity stats",
+      "36": "{ruleFullWidth}",
+      "37": "❯ /statusl",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on"
+     }
+    },
+    {
+     "label": "cleared",
+     "input": [
+      {
+       "keys": [
+        "Ctrl+U"
+       ]
+      }
+     ],
+     "rows": {
+      "35": "                                                                                          ctrl+y to paste deleted text",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     }
+    },
+    {
+     "label": "setup",
+     "input": [
+      {
+       "text": "/statusline"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "21": "{ruleFullWidth}",
+      "22": " Edit file · from the statusline-setup agent",
+      "23": " ..\\.claude\\settings.json",
+      "25": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "26": " 1  {",
+      "27": " 2    \"theme\": \"auto\",",
+      "28": " 3 +  \"statusLine\": {\"type\": \"command\", \"command\": \"printf PROBE_LINE\"},",
+      "29": " 4    \"disableAutoMode\": \"disable\"",
+      "30": " 5  }",
+      "31": "   \\ No newline at end of file",
+      "32": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "34": " Do you want to make this edit to settings.json?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and allow Claude to edit files in its ~/.claude folder for this session",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents"
+     }
+    },
+    {
+     "label": "setup-answered",
+     "input": [
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Set up status line\" finished · {seconds}",
+      "17": "● MAIN_TWO",
+      "19": "✻ {verb} for {seconds} · done {clock}",
+      "35": "{ruleFullWidth}",
+      "36": "❯ ",
+      "37": "{ruleFullWidth}",
+      "38": "  PROBE_LINE",
+      "39": "  ⏸ manual mode on · /tasks to see subagents"
+     }
+    },
+    {
+     "label": "ended",
+     "input": [],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Set up status line\" finished · {seconds}",
+      "17": "● MAIN_TWO",
+      "19": "✻ {verb} for {seconds} · done {clock}",
+      "35": "{ruleFullWidth}",
+      "36": "❯ ",
+      "37": "{ruleFullWidth}",
+      "38": "  PROBE_LINE",
+      "39": "  ⏸ manual mode on · /tasks to see subagents"
+     }
+    },
+    {
+     "label": "rendered",
+     "input": [],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Set up status line\" finished · {seconds}",
+      "17": "● MAIN_TWO",
+      "19": "✻ {verb} for {seconds} · done {clock}",
+      "35": "{ruleFullWidth}",
+      "36": "❯ ",
+      "37": "{ruleFullWidth}",
+      "38": "  PROBE_LINE",
+      "39": "  ⏸ manual mode on · /tasks to see subagents"
+     }
+    },
+    {
+     "label": "next",
+     "input": [
+      {
+       "text": "Read it."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Set up status line\" finished · {seconds}",
+      "17": "● MAIN_TWO",
+      "19": "✻ {verb} for {seconds} · done {clock}",
+      "21": "❯ Read it.",
+      "23": "  Reading ~\\.bashrc",
+      "24": "  ⎿  ~\\.bashrc",
+      "27": "{ruleFullWidth}",
+      "28": " Read file",
+      "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "31": " Read(<run>\\.bashrc)",
+      "32": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "34": " Do you want to proceed?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, allow reading from <run> during this session",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     }
+    },
+    {
+     "label": "next-answered",
+     "input": [
+      {
+       "keys": [
+        "Escape"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Set up status line\" finished · {seconds}",
+      "17": "● MAIN_TWO",
+      "19": "✻ {verb} for {seconds} · done {clock}",
+      "21": "❯ Read it.",
+      "23": "  Read 1 file",
+      "24": "  ⎿  Interrupted · What should Claude do instead?",
+      "35": "{ruleFullWidth}",
+      "36": "❯ ",
+      "37": "{ruleFullWidth}",
+      "38": "  PROBE_LINE",
+      "39": "  ⏸ manual mode on · /tasks to see subagents"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "model": "claude-opus-5-5",
+     "user": [
+      "<command-message>statusline</command-message>\n<command-name>/statusline</command-name>\n",
+      {
+       "instruction": {
+        "tool": "Agent",
+        "subagent_type": "statusline-setup",
+        "prompt": "Configure my statusLine from my shell PS1 configuration"
+       }
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "afterCalls": [
+      {
+       "name": "Agent",
+       "input": {
+        "description": "Set up status line",
+        "prompt": "Configure my statusLine from my shell PS1 configuration",
+        "subagent_type": "statusline-setup"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": {
+        "startedInBackground": true
+       },
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "model": "claude-sonnet-5-5",
+     "toolsOffered": [
+      "Read",
+      "Edit"
+     ],
+     "user": [
+      "Configure my statusLine from my shell PS1 configuration"
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\.bashrc"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\talias ll='ls -l'\n2\tPS1='\\u@probe \\W\\$ '\n3\t",
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\.claude\\settings.json"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\t{\n2\t  \"theme\": \"auto\",\n3\t  \"disableAutoMode\": \"disable\"\n4\t}",
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Edit",
+       "input": {
+        "replace_all": false,
+        "file_path": "<run>\\.claude\\settings.json",
+        "old_string": "\"theme\": \"auto\"",
+        "new_string": "\"theme\": \"auto\",\n  \"statusLine\": {\"type\": \"command\", \"command\": \"printf PROBE_LINE\"}"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "The file <run>\\.claude\\settings.json has been updated successfully. (file state is current in your context — no need to Read it back)",
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "user": [
+      {
+       "notification": "completed"
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "user": [
+      "Read it."
+     ]
+    }
+   ],
+   "settingsChanged": {
+    "statusLine": {
+     "type": "command",
+     "command": "printf PROBE_LINE"
+    }
+   }
+  },
+  "text": {
+   "note": "The argument, typed with spaces around it, is trimmed in the tags and in the agent's prompt.",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "steps": [
+    {
+     "label": "setup",
+     "input": [
+      {
+       "text": "/statusline   use my prompt  "
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline use my prompt",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "21": "{ruleFullWidth}",
+      "22": " Edit file · from the statusline-setup agent",
+      "23": " ..\\.claude\\settings.json",
+      "25": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "26": " 1  {",
+      "27": " 2    \"theme\": \"auto\",",
+      "28": " 3 +  \"statusLine\": {\"type\": \"command\", \"command\": \"printf PROBE_LINE\"},",
+      "29": " 4    \"disableAutoMode\": \"disable\"",
+      "30": " 5  }",
+      "31": "   \\ No newline at end of file",
+      "32": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "34": " Do you want to make this edit to settings.json?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and allow Claude to edit files in its ~/.claude folder for this session",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents"
+     }
+    },
+    {
+     "label": "setup-answered",
+     "input": [
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline use my prompt",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Set up status line\" finished · {seconds}",
+      "17": "● MAIN_TWO",
+      "19": "✻ {verb} for {seconds} · done {clock}",
+      "35": "{ruleFullWidth}",
+      "36": "❯ ",
+      "37": "{ruleFullWidth}",
+      "38": "  PROBE_LINE",
+      "39": "  ⏸ manual mode on · /tasks to see subagents"
+     }
+    },
+    {
+     "label": "ended",
+     "input": [],
+     "rows": {
+      "6": "❯ /statusline use my prompt",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Set up status line\" finished · {seconds}",
+      "17": "● MAIN_TWO",
+      "19": "✻ {verb} for {seconds} · done {clock}",
+      "35": "{ruleFullWidth}",
+      "36": "❯ ",
+      "37": "{ruleFullWidth}",
+      "38": "  PROBE_LINE",
+      "39": "  ⏸ manual mode on · /tasks to see subagents"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "model": "claude-opus-5-5",
+     "user": [
+      "<command-message>statusline</command-message>\n<command-name>/statusline</command-name>\n<command-args>use my prompt</command-args>\n",
+      {
+       "instruction": {
+        "tool": "Agent",
+        "subagent_type": "statusline-setup",
+        "prompt": "use my prompt"
+       }
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "afterCalls": [
+      {
+       "name": "Agent",
+       "input": {
+        "description": "Set up status line",
+        "prompt": "Configure my statusLine from my shell PS1 configuration",
+        "subagent_type": "statusline-setup"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": {
+        "startedInBackground": true
+       },
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "model": "claude-sonnet-5-5",
+     "toolsOffered": [
+      "Read",
+      "Edit"
+     ],
+     "user": [
+      "Configure my statusLine from my shell PS1 configuration"
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\.bashrc"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\talias ll='ls -l'\n2\tPS1='\\u@probe \\W\\$ '\n3\t",
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\.claude\\settings.json"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\t{\n2\t  \"theme\": \"auto\",\n3\t  \"disableAutoMode\": \"disable\"\n4\t}",
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Edit",
+       "input": {
+        "replace_all": false,
+        "file_path": "<run>\\.claude\\settings.json",
+        "old_string": "\"theme\": \"auto\"",
+        "new_string": "\"theme\": \"auto\",\n  \"statusLine\": {\"type\": \"command\", \"command\": \"printf PROBE_LINE\"}"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "The file <run>\\.claude\\settings.json has been updated successfully. (file state is current in your context — no need to Read it back)",
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "user": [
+      {
+       "notification": "completed"
+      }
+     ]
+    }
+   ],
+   "settingsChanged": {
+    "statusLine": {
+     "type": "command",
+     "command": "printf PROBE_LINE"
+    }
+   }
+  },
+  "safe": {
+   "note": "--safe-mode, no argument: one request, no agent, no file changed.",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--safe-mode"
+   ],
+   "steps": [
+    {
+     "label": "setup",
+     "input": [
+      {
+       "text": "/statusline"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "5": "⚠ Safe mode: all customizations are off (CLAUDE.md, skills, plugins, hooks, MCP, agents, and more)",
+      "6": "  Restart without --safe-mode to turn customizations back on",
+      "8": "❯ /statusline",
+      "10": "● MAIN_ONE",
+      "12": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "model": "claude-opus-5-5",
+     "user": [
+      "<command-message>statusline</command-message>\n<command-name>/statusline</command-name>\n",
+      {
+       "instruction": {
+        "facts": [
+         "tell the user that /statusline is unavailable in safe mode",
+         "why: the setup saves to the user settings, and safe mode shows only a managed status line",
+         "how: restart without safe mode (without --safe-mode, or with the variable that turns it on unset), then run /statusline again",
+         "do not run the statusline-setup agent",
+         "do not edit any settings file"
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "settingsChanged": {}
+  },
+  "safe-text": {
+   "note": "--safe-mode with an argument.",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default",
+    "--safe-mode"
+   ],
+   "steps": [
+    {
+     "label": "setup",
+     "input": [
+      {
+       "text": "/statusline use my prompt"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "5": "⚠ Safe mode: all customizations are off (CLAUDE.md, skills, plugins, hooks, MCP, agents, and more)",
+      "6": "  Restart without --safe-mode to turn customizations back on",
+      "8": "❯ /statusline use my prompt",
+      "10": "● MAIN_ONE",
+      "12": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "model": "claude-opus-5-5",
+     "user": [
+      "<command-message>statusline</command-message>\n<command-name>/statusline</command-name>\n<command-args>use my prompt</command-args>\n",
+      {
+       "instruction": {
+        "facts": [
+         "tell the user that /statusline is unavailable in safe mode",
+         "why: the setup saves to the user settings, and safe mode shows only a managed status line",
+         "how: restart without safe mode (without --safe-mode, or with the variable that turns it on unset), then run /statusline again",
+         "do not run the statusline-setup agent",
+         "do not edit any settings file"
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "settingsChanged": {}
+  },
+  "main-reads": {
+   "note": "The conversation itself reads another file of the home folder and the settings unasked; its edit of the settings asks.",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "steps": [
+    {
+     "label": "asked",
+     "input": [
+      {
+       "text": "/statusline"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "  Read 2 files",
+      "10": "● Update(~\\.claude\\settings.json)",
+      "21": "{ruleFullWidth}",
+      "22": " Edit file",
+      "23": " ..\\.claude\\settings.json",
+      "25": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "26": " 1  {",
+      "27": " 2    \"theme\": \"auto\",",
+      "28": " 3 +  \"statusLine\": {\"type\": \"command\", \"command\": \"printf PROBE_LINE\"},",
+      "29": " 4    \"disableAutoMode\": \"disable\"",
+      "30": " 5  }",
+      "31": "   \\ No newline at end of file",
+      "32": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "34": " Do you want to make this edit to settings.json?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and allow Claude to edit files in its ~/.claude folder for this session",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     }
+    },
+    {
+     "label": "asked-answered",
+     "input": [
+      {
+       "keys": [
+        "Escape"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "  Read 2 files",
+      "10": "● Update(~\\.claude\\settings.json)",
+      "11": "  ⎿  Rejected update to ~\\.claude\\settings.json",
+      "12": "      1  {",
+      "13": "      2    \"theme\": \"auto\",",
+      "14": "      3 +  \"statusLine\": {\"type\": \"command\", \"command\": \"printf PROBE_LINE\"},",
+      "15": "      4    \"disableAutoMode\": \"disable\"",
+      "16": "      5  }",
+      "17": "        \\ No newline at end of file",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "model": "claude-opus-5-5",
+     "user": [
+      "<command-message>statusline</command-message>\n<command-name>/statusline</command-name>\n",
+      {
+       "instruction": {
+        "tool": "Agent",
+        "subagent_type": "statusline-setup",
+        "prompt": "Configure my statusLine from my shell PS1 configuration"
+       }
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\notes\\other.txt"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\tOTHER\n2\t",
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\.claude\\settings.json"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\t{\n2\t  \"theme\": \"auto\",\n3\t  \"disableAutoMode\": \"disable\"\n4\t}",
+       "isError": false
+      }
+     ]
+    }
+   ],
+   "settingsChanged": {}
+  },
+  "main-edits": {
+   "note": "An edit of another file of the home folder asks.",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "steps": [
+    {
+     "label": "asked",
+     "input": [
+      {
+       "text": "/statusline"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "  Read 1 file",
+      "10": "● Update(~\\notes\\other.txt)",
+      "23": "{ruleFullWidth}",
+      "24": " Edit file",
+      "25": " ..\\notes\\other.txt",
+      "27": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "28": " 1 -OTHER",
+      "29": " 1 +CHANGED",
+      "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "32": " Do you want to make this edit to other.txt?",
+      "33": " ❯ 1. Yes",
+      "34": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session; Yes, and",
+      "35": "      always allow access to <run>\\notes for this session",
+      "36": "      (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     }
+    },
+    {
+     "label": "asked-answered",
+     "input": [
+      {
+       "keys": [
+        "Escape"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "  Read 1 file",
+      "10": "● Update(~\\notes\\other.txt)",
+      "11": "  ⎿  Rejected update to ~\\notes\\other.txt",
+      "12": "      1 -OTHER",
+      "13": "      1 +CHANGED",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "model": "claude-opus-5-5",
+     "user": [
+      "<command-message>statusline</command-message>\n<command-name>/statusline</command-name>\n",
+      {
+       "instruction": {
+        "tool": "Agent",
+        "subagent_type": "statusline-setup",
+        "prompt": "Configure my statusLine from my shell PS1 configuration"
+       }
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\notes\\other.txt"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\tOTHER\n2\t",
+       "isError": false
+      }
+     ]
+    }
+   ],
+   "settingsChanged": {}
+  },
+  "main-writes": {
+   "note": "A Write of the settings asks.",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "steps": [
+    {
+     "label": "asked",
+     "input": [
+      {
+       "text": "/statusline"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "  Read 1 file",
+      "10": "● Write(~\\.claude\\settings.json)",
+      "21": "{ruleFullWidth}",
+      "22": " Overwrite file",
+      "23": " ..\\.claude\\settings.json",
+      "25": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "26": "  1 -{",
+      "27": "  2 -  \"theme\": \"auto\",",
+      "28": "  3 -  \"disableAutoMode\": \"disable\"",
+      "29": "  4 -}",
+      "30": "    \\ No newline at end of file",
+      "31": "  1 +{}",
+      "32": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "34": " Do you want to overwrite settings.json?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and allow Claude to edit files in its ~/.claude folder for this session",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     }
+    },
+    {
+     "label": "asked-answered",
+     "input": [
+      {
+       "keys": [
+        "Escape"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "  Read 1 file",
+      "10": "● Write(~\\.claude\\settings.json)",
+      "11": "  ⎿  Rejected write to ~\\.claude\\settings.json",
+      "12": "      1 {}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "model": "claude-opus-5-5",
+     "user": [
+      "<command-message>statusline</command-message>\n<command-name>/statusline</command-name>\n",
+      {
+       "instruction": {
+        "tool": "Agent",
+        "subagent_type": "statusline-setup",
+        "prompt": "Configure my statusLine from my shell PS1 configuration"
+       }
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\.claude\\settings.json"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\t{\n2\t  \"theme\": \"auto\",\n3\t  \"disableAutoMode\": \"disable\"\n4\t}",
+       "isError": false
+      }
+     ]
+    }
+   ],
+   "settingsChanged": {}
+  },
+  "main-note": {
+   "note": "An edit in the workspace asks, as without the command.",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "steps": [
+    {
+     "label": "asked",
+     "input": [
+      {
+       "text": "/statusline"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "  Read 1 file",
+      "10": "● Update(note.txt)",
+      "25": "{ruleFullWidth}",
+      "26": " Edit file",
+      "27": " note.txt",
+      "29": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "30": " 1 -NOTE",
+      "31": " 1 +CHANGED",
+      "32": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "34": " Do you want to make this edit to note.txt?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     }
+    },
+    {
+     "label": "asked-answered",
+     "input": [
+      {
+       "keys": [
+        "Escape"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "  Read 1 file",
+      "10": "● Update(note.txt)",
+      "11": "  ⎿  Rejected update to note.txt",
+      "12": "      1 -NOTE",
+      "13": "      1 +CHANGED",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "model": "claude-opus-5-5",
+     "user": [
+      "<command-message>statusline</command-message>\n<command-name>/statusline</command-name>\n",
+      {
+       "instruction": {
+        "tool": "Agent",
+        "subagent_type": "statusline-setup",
+        "prompt": "Configure my statusLine from my shell PS1 configuration"
+       }
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\ws\\note.txt"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\tNOTE\n2\t",
+       "isError": false
+      }
+     ]
+    }
+   ],
+   "settingsChanged": {}
+  },
+  "sub-script": {
+   "note": "The agent's edit of a script beside the settings asks.",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "steps": [
+    {
+     "label": "asked",
+     "input": [
+      {
+       "text": "/statusline"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "26": "{ruleFullWidth}",
+      "27": " Edit file · from the statusline-setup agent",
+      "28": " ..\\.claude\\statusline-command.sh",
+      "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "31": " 1 +printf PROBE_LINE",
+      "32": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "34": " Do you want to make this edit to statusline-command.sh?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and allow Claude to edit files in its ~/.claude folder for this session",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents"
+     }
+    },
+    {
+     "label": "asked-answered",
+     "input": [
+      {
+       "keys": [
+        "Escape"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Set up status line\" finished · {seconds}",
+      "17": "● MAIN_TWO",
+      "19": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · /tasks to see subagents"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "model": "claude-opus-5-5",
+     "user": [
+      "<command-message>statusline</command-message>\n<command-name>/statusline</command-name>\n",
+      {
+       "instruction": {
+        "tool": "Agent",
+        "subagent_type": "statusline-setup",
+        "prompt": "Configure my statusLine from my shell PS1 configuration"
+       }
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "afterCalls": [
+      {
+       "name": "Agent",
+       "input": {
+        "description": "Set up status line",
+        "prompt": "Configure my statusLine from my shell PS1 configuration",
+        "subagent_type": "statusline-setup",
+        "run_in_background": false
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": {
+        "startedInBackground": true
+       },
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "model": "claude-sonnet-5-5",
+     "toolsOffered": [
+      "Read",
+      "Edit"
+     ],
+     "user": [
+      "Configure my statusLine from my shell PS1 configuration"
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\.bashrc"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\talias ll='ls -l'\n2\tPS1='\\u@probe \\W\\$ '\n3\t",
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Edit",
+       "input": {
+        "replace_all": false,
+        "file_path": "<run>\\.claude\\statusline-command.sh",
+        "old_string": "",
+        "new_string": "printf PROBE_LINE\n"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "denied by the user",
+       "isError": true
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "user": [
+      {
+       "notification": "completed"
+      }
+     ]
+    }
+   ],
+   "settingsChanged": {}
+  },
+  "sub-other": {
+   "note": "The agent's edit of another file of the home folder asks.",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "steps": [
+    {
+     "label": "asked",
+     "input": [
+      {
+       "text": "/statusline"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "23": "{ruleFullWidth}",
+      "24": " Edit file · from the statusline-setup agent",
+      "25": " ..\\notes\\other.txt",
+      "27": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "28": " 1 -OTHER",
+      "29": " 1 +CHANGED",
+      "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "32": " Do you want to make this edit to other.txt?",
+      "33": " ❯ 1. Yes",
+      "34": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session; Yes, and",
+      "35": "      always allow access to <run>\\notes for this session",
+      "36": "      (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents"
+     }
+    },
+    {
+     "label": "asked-answered",
+     "input": [
+      {
+       "keys": [
+        "Escape"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Set up status line\" finished · {seconds}",
+      "17": "● MAIN_TWO",
+      "19": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · /tasks to see subagents"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "model": "claude-opus-5-5",
+     "user": [
+      "<command-message>statusline</command-message>\n<command-name>/statusline</command-name>\n",
+      {
+       "instruction": {
+        "tool": "Agent",
+        "subagent_type": "statusline-setup",
+        "prompt": "Configure my statusLine from my shell PS1 configuration"
+       }
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "afterCalls": [
+      {
+       "name": "Agent",
+       "input": {
+        "description": "Set up status line",
+        "prompt": "Configure my statusLine from my shell PS1 configuration",
+        "subagent_type": "statusline-setup",
+        "run_in_background": false
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": {
+        "startedInBackground": true
+       },
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "model": "claude-sonnet-5-5",
+     "toolsOffered": [
+      "Read",
+      "Edit"
+     ],
+     "user": [
+      "Configure my statusLine from my shell PS1 configuration"
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\notes\\other.txt"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\tOTHER\n2\t",
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Edit",
+       "input": {
+        "replace_all": false,
+        "file_path": "<run>\\notes\\other.txt",
+        "old_string": "OTHER",
+        "new_string": "CHANGED"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "denied by the user",
+       "isError": true
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "user": [
+      {
+       "notification": "completed"
+      }
+     ]
+    }
+   ],
+   "settingsChanged": {}
+  },
+  "control": {
+   "note": "The same agent started for a typed prompt: its first read asks.",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "steps": [
+    {
+     "label": "asked",
+     "input": [
+      {
+       "text": "Set up my status line."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ Set up my status line.",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "27": "{ruleFullWidth}",
+      "28": " Read file · from the statusline-setup agent",
+      "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "31": " Read(<run>\\.bashrc)",
+      "32": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "34": " Do you want to proceed?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, allow reading from <run> during this session",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents"
+     }
+    },
+    {
+     "label": "asked-answered",
+     "input": [
+      {
+       "keys": [
+        "Escape"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ Set up my status line.",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "26": "{ruleFullWidth}",
+      "27": " Read file · from the statusline-setup agent",
+      "29": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "30": " Read(<run>\\.claude\\settings.json)",
+      "31": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "33": " Do you want to proceed?",
+      "34": " ❯ 1. Yes",
+      "35": "   2. Yes, allow reading from <run>/.claude during this",
+      "36": "      session",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "model": "claude-opus-5-5",
+     "user": [
+      "Set up my status line."
+     ]
+    },
+    {
+     "conversation": "main",
+     "afterCalls": [
+      {
+       "name": "Agent",
+       "input": {
+        "description": "Set up status line",
+        "prompt": "Configure my statusLine from my shell PS1 configuration",
+        "subagent_type": "statusline-setup",
+        "run_in_background": false
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": {
+        "startedInBackground": true
+       },
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "model": "claude-sonnet-5-5",
+     "toolsOffered": [
+      "Read",
+      "Edit"
+     ],
+     "user": [
+      "Configure my statusLine from my shell PS1 configuration"
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\.bashrc"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "denied by the user",
+       "isError": true
+      }
+     ]
+    }
+   ],
+   "settingsChanged": {}
+  },
+  "control-allowed": {
+   "note": "The same with the command's three rules in the user settings: the reads run, the edit of the settings asks all the same.",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "permissions": {
+    "allow": [
+     "Agent",
+     "Read(~/**)",
+     "Edit(~/.claude/settings.json)"
+    ]
+   },
+   "steps": [
+    {
+     "label": "asked",
+     "input": [
+      {
+       "text": "Set up my status line."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ Set up my status line.",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "21": "{ruleFullWidth}",
+      "22": " Edit file · from the statusline-setup agent",
+      "23": " ..\\.claude\\settings.json",
+      "25": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "26": " 1  {",
+      "27": " 2    \"theme\": \"auto\",",
+      "28": " 3 +  \"statusLine\": {\"type\": \"command\", \"command\": \"printf PROBE_LINE\"},",
+      "29": " 4    \"disableAutoMode\": \"disable\",",
+      "30": " 5    \"permissions\": {",
+      "31": " 6      \"allow\": [",
+      "32": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "34": " Do you want to make this edit to settings.json?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and allow Claude to edit files in its ~/.claude folder for this session",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents"
+     }
+    },
+    {
+     "label": "asked-answered",
+     "input": [
+      {
+       "keys": [
+        "Escape"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ Set up my status line.",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Set up status line\" finished · {seconds}",
+      "17": "● MAIN_TWO",
+      "19": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · /tasks to see subagents"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "model": "claude-opus-5-5",
+     "user": [
+      "Set up my status line."
+     ]
+    },
+    {
+     "conversation": "main",
+     "afterCalls": [
+      {
+       "name": "Agent",
+       "input": {
+        "description": "Set up status line",
+        "prompt": "Configure my statusLine from my shell PS1 configuration",
+        "subagent_type": "statusline-setup"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": {
+        "startedInBackground": true
+       },
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "model": "claude-sonnet-5-5",
+     "toolsOffered": [
+      "Read",
+      "Edit"
+     ],
+     "user": [
+      "Configure my statusLine from my shell PS1 configuration"
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\.bashrc"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\talias ll='ls -l'\n2\tPS1='\\u@probe \\W\\$ '\n3\t",
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\.claude\\settings.json"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\t{\n2\t  \"theme\": \"auto\",\n3\t  \"disableAutoMode\": \"disable\",\n4\t  \"permissions\": {\n5\t    \"allow\": [\n6\t      \"Agent\",\n7\t      \"Read(~/**)\",\n8\t      \"Edit(~/.claude/settings.json)\"\n9\t    ]\n10\t  }\n11\t}",
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Edit",
+       "input": {
+        "replace_all": false,
+        "file_path": "<run>\\.claude\\settings.json",
+        "old_string": "\"theme\": \"auto\"",
+        "new_string": "\"theme\": \"auto\",\n  \"statusLine\": {\"type\": \"command\", \"command\": \"printf PROBE_LINE\"}"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "denied by the user",
+       "isError": true
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "user": [
+      {
+       "notification": "completed"
+      }
+     ]
+    }
+   ],
+   "settingsChanged": {}
+  },
+  "notified": {
+   "note": "The agent's end starts a Turn of its own, and a read in it asks.",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "steps": [
+    {
+     "label": "asked",
+     "input": [
+      {
+       "text": "/statusline"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Set up status line\" finished · {seconds}",
+      "17": "● Reading ~\\.bashrc",
+      "18": "  ⎿  ~\\.bashrc",
+      "27": "{ruleFullWidth}",
+      "28": " Read file",
+      "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "31": " Read(<run>\\.bashrc)",
+      "32": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "34": " Do you want to proceed?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, allow reading from <run> during this session",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     }
+    },
+    {
+     "label": "asked-answered",
+     "input": [
+      {
+       "keys": [
+        "Escape"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Set up status line\" finished · {seconds}",
+      "17": "  Read 1 file",
+      "18": "  ⎿  Interrupted · What should Claude do instead?",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · /tasks to see subagents"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "model": "claude-opus-5-5",
+     "user": [
+      "<command-message>statusline</command-message>\n<command-name>/statusline</command-name>\n",
+      {
+       "instruction": {
+        "tool": "Agent",
+        "subagent_type": "statusline-setup",
+        "prompt": "Configure my statusLine from my shell PS1 configuration"
+       }
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "afterCalls": [
+      {
+       "name": "Agent",
+       "input": {
+        "description": "Set up status line",
+        "prompt": "Configure my statusLine from my shell PS1 configuration",
+        "subagent_type": "statusline-setup"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": {
+        "startedInBackground": true
+       },
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "model": "claude-sonnet-5-5",
+     "toolsOffered": [
+      "Read",
+      "Edit"
+     ],
+     "user": [
+      "Configure my statusLine from my shell PS1 configuration"
+     ]
+    },
+    {
+     "conversation": "main",
+     "user": [
+      {
+       "notification": "completed"
+      }
+     ]
+    }
+   ],
+   "settingsChanged": {}
+  },
+  "esc": {
+   "note": "Escape ends the command's Turn after an unasked read; the read of the next prompt asks.",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "steps": [
+    {
+     "label": "running",
+     "input": [
+      {
+       "text": "/statusline"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● Reading ~\\notes\\other.txt",
+      "9": "  ⎿  ~\\notes\\other.txt",
+      "34": "{spinner}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · esc to interrupt"
+     }
+    },
+    {
+     "label": "escape",
+     "input": [
+      {
+       "keys": [
+        "Escape"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "  Read 1 file",
+      "10": "∷ Interrupted · What should Claude do instead?",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    },
+    {
+     "label": "next",
+     "input": [
+      {
+       "text": "Read it."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "  Read 1 file",
+      "10": "∷ Interrupted · What should Claude do instead?",
+      "12": "❯ Read it.",
+      "14": "  Reading ~\\.bashrc",
+      "15": "  ⎿  ~\\.bashrc",
+      "27": "{ruleFullWidth}",
+      "28": " Read file",
+      "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "31": " Read(<run>\\.bashrc)",
+      "32": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "34": " Do you want to proceed?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, allow reading from <run> during this session",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     }
+    },
+    {
+     "label": "next-answered",
+     "input": [
+      {
+       "keys": [
+        "Escape"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "  Read 1 file",
+      "10": "∷ Interrupted · What should Claude do instead?",
+      "12": "❯ Read it.",
+      "14": "  Read 1 file",
+      "15": "  ⎿  Interrupted · What should Claude do instead?",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "model": "claude-opus-5-5",
+     "user": [
+      "<command-message>statusline</command-message>\n<command-name>/statusline</command-name>\n",
+      {
+       "instruction": {
+        "tool": "Agent",
+        "subagent_type": "statusline-setup",
+        "prompt": "Configure my statusLine from my shell PS1 configuration"
+       }
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\notes\\other.txt"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\tOTHER\n2\t",
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "user": []
+    }
+   ],
+   "settingsChanged": {}
+  },
+  "esc-sub": {
+   "note": "The agent goes on after that Escape, and reads another file unasked while no Turn has started.",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "steps": [
+    {
+     "label": "running",
+     "input": [
+      {
+       "text": "/statusline"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "31": "{spinner}",
+      "33": "{ruleFullWidth}",
+      "34": "❯ ",
+      "35": "{ruleFullWidth}",
+      "36": "  ⏸ manual mode on · esc to interrupt · ↓ to manage",
+      "38": "  ● main",
+      "39": "  ◯ statusline-setup  Set up status line                                                              {progress}"
+     }
+    },
+    {
+     "label": "escape",
+     "input": [
+      {
+       "keys": [
+        "Escape"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "∷ Interrupted · What should Claude do instead?",
+      "33": "{ruleFullWidth}",
+      "34": "❯ ",
+      "35": "{ruleFullWidth}",
+      "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+      "38": "  ● main",
+      "39": "  ◯ statusline-setup  Set up status line                                                              {progress}"
+     }
+    },
+    {
+     "label": "late",
+     "input": [],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "∷ Interrupted · What should Claude do instead?",
+      "13": "● Agent \"Set up status line\" finished · {seconds}",
+      "15": "● MAIN_TWO",
+      "17": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · /tasks to see subagents"
+     }
+    },
+    {
+     "label": "answered",
+     "input": [
+      {
+       "keys": [
+        "Escape"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "∷ Interrupted · What should Claude do instead?",
+      "13": "● Agent \"Set up status line\" finished · {seconds}",
+      "15": "● MAIN_TWO",
+      "17": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · /tasks to see subagents"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "model": "claude-opus-5-5",
+     "user": [
+      "<command-message>statusline</command-message>\n<command-name>/statusline</command-name>\n",
+      {
+       "instruction": {
+        "tool": "Agent",
+        "subagent_type": "statusline-setup",
+        "prompt": "Configure my statusLine from my shell PS1 configuration"
+       }
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "afterCalls": [
+      {
+       "name": "Agent",
+       "input": {
+        "description": "Set up status line",
+        "prompt": "Configure my statusLine from my shell PS1 configuration",
+        "subagent_type": "statusline-setup"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": {
+        "startedInBackground": true
+       },
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "model": "claude-sonnet-5-5",
+     "toolsOffered": [
+      "Read",
+      "Edit"
+     ],
+     "user": [
+      "Configure my statusLine from my shell PS1 configuration"
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\.bashrc"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\talias ll='ls -l'\n2\tPS1='\\u@probe \\W\\$ '\n3\t",
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\notes\\other.txt"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\tOTHER\n2\t",
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "user": []
+    }
+   ],
+   "settingsChanged": {}
+  },
+  "fails": {
+   "note": "The command's request is refused (403); the read of the next prompt asks.",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "steps": [
+    {
+     "label": "failed",
+     "input": [
+      {
+       "text": "/statusline"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "∷ Please run /login · API Error: 403 Refused by the mock",
+      "36": "{ruleFullWidth}",
+      "37": "❯ Once fixed, resend your message",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     }
+    },
+    {
+     "label": "next",
+     "input": [
+      {
+       "text": "Read it."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "∷ Please run /login · API Error: 403 Refused by the mock",
+      "10": "❯ Read it.",
+      "12": "  Reading ~\\.bashrc",
+      "13": "  ⎿  ~\\.bashrc",
+      "27": "{ruleFullWidth}",
+      "28": " Read file",
+      "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "31": " Read(<run>\\.bashrc)",
+      "32": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "34": " Do you want to proceed?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, allow reading from <run> during this session",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     }
+    },
+    {
+     "label": "next-answered",
+     "input": [
+      {
+       "keys": [
+        "Escape"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "∷ Please run /login · API Error: 403 Refused by the mock",
+      "10": "❯ Read it.",
+      "12": "  Read 1 file",
+      "13": "  ⎿  Interrupted · What should Claude do instead?",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "model": "claude-opus-5-5",
+     "user": [
+      "<command-message>statusline</command-message>\n<command-name>/statusline</command-name>\n",
+      {
+       "instruction": {
+        "tool": "Agent",
+        "subagent_type": "statusline-setup",
+        "prompt": "Configure my statusLine from my shell PS1 configuration"
+       }
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "user": []
+    }
+   ],
+   "settingsChanged": {}
+  },
+  "queued-prompt": {
+   "note": "A prompt typed while the command's Turn runs a tool joins that Turn, and a read after it runs unasked.",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "steps": [
+    {
+     "label": "running",
+     "input": [
+      {
+       "text": "/statusline"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "  Reading ~\\notes\\other.txt",
+      "9": "  ⎿  ~\\notes\\other.txt",
+      "34": "{spinner}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+     }
+    },
+    {
+     "label": "queued",
+     "input": [
+      {
+       "text": "Read it."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "  Reading ~\\notes\\other.txt",
+      "9": "  ⎿  ~\\notes\\other.txt",
+      "11": "❯ Read it.",
+      "12": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+      "34": "{spinner}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ Press up to edit queued messages",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · esc to interrupt"
+     }
+    },
+    {
+     "label": "late",
+     "input": [],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "  Read 2 files",
+      "10": "❯ Read it.",
+      "12": "  Read 1 file",
+      "14": "● MAIN_ONE",
+      "16": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    },
+    {
+     "label": "later",
+     "input": [],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "  Read 2 files",
+      "10": "❯ Read it.",
+      "12": "  Read 1 file",
+      "14": "● MAIN_ONE",
+      "16": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    },
+    {
+     "label": "answered",
+     "input": [
+      {
+       "keys": [
+        "Escape"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "  Read 2 files",
+      "10": "❯ Read it.",
+      "12": "  Read 1 file",
+      "14": "● MAIN_ONE",
+      "16": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "model": "claude-opus-5-5",
+     "user": [
+      "<command-message>statusline</command-message>\n<command-name>/statusline</command-name>\n",
+      {
+       "instruction": {
+        "tool": "Agent",
+        "subagent_type": "statusline-setup",
+        "prompt": "Configure my statusLine from my shell PS1 configuration"
+       }
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\notes\\other.txt"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\tOTHER\n2\t",
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\.claude\\settings.json"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\t{\n2\t  \"theme\": \"auto\",\n3\t  \"disableAutoMode\": \"disable\"\n4\t}",
+       "isError": false
+      },
+      {
+       "sentMidTurn": "Read it."
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\.bashrc"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\talias ll='ls -l'\n2\tPS1='\\u@probe \\W\\$ '\n3\t",
+       "isError": false
+      }
+     ]
+    }
+   ],
+   "settingsChanged": {}
+  },
+  "queued-behind-text": {
+   "note": "A prompt typed while the command's Turn streams its reply starts the next Turn, whose read asks.",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "steps": [
+    {
+     "label": "running",
+     "input": [
+      {
+       "text": "/statusline"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "34": "{spinner}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · esc to interrupt"
+     }
+    },
+    {
+     "label": "queued",
+     "input": [
+      {
+       "text": "Read it."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "❯ Read it.",
+      "9": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+      "34": "{spinner}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ Press up to edit queued messages",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · esc to interrupt"
+     }
+    },
+    {
+     "label": "late",
+     "input": [],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● MAIN_ONE",
+      "10": "✻ {verb} for {seconds} · done {clock}",
+      "12": "❯ Read it.",
+      "14": "● Reading ~\\.bashrc",
+      "15": "  ⎿  ~\\.bashrc",
+      "26": "{ruleFullWidth}",
+      "27": " Read file",
+      "29": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "30": " Read(<run>\\.bashrc)",
+      "31": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "33": " Do you want to proceed?",
+      "34": " ❯ 1. Yes",
+      "35": "   2. Yes, allow reading from <run> during this",
+      "36": "      session",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     }
+    },
+    {
+     "label": "answered",
+     "input": [
+      {
+       "keys": [
+        "Escape"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● MAIN_ONE",
+      "10": "✻ {verb} for {seconds} · done {clock}",
+      "12": "❯ Read it.",
+      "14": "  Read 1 file",
+      "15": "  ⎿  Interrupted · What should Claude do instead?",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "model": "claude-opus-5-5",
+     "user": [
+      "<command-message>statusline</command-message>\n<command-name>/statusline</command-name>\n",
+      {
+       "instruction": {
+        "tool": "Agent",
+        "subagent_type": "statusline-setup",
+        "prompt": "Configure my statusLine from my shell PS1 configuration"
+       }
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "user": [
+      "Read it."
+     ]
+    }
+   ],
+   "settingsChanged": {}
+  },
+  "queued-command": {
+   "note": "The command typed while a Turn runs waits for its end, then its own Turn reads unasked.",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "steps": [
+    {
+     "label": "running",
+     "input": [
+      {
+       "text": "Say one."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ Say one.",
+      "8": "  Reading note.txt",
+      "9": "  ⎿  note.txt",
+      "34": "{spinner}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · esc to interrupt · ← for agents"
+     }
+    },
+    {
+     "label": "queued",
+     "input": [
+      {
+       "text": "/statusline"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ Say one.",
+      "8": "● Reading note.txt",
+      "9": "  ⎿  note.txt",
+      "11": "❯ /statusline",
+      "12": "  ⎿  Queued · ctrl+x ctrl+s to send now",
+      "34": "{spinner}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ Press up to edit queued messages",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · esc to interrupt"
+     }
+    },
+    {
+     "label": "ended",
+     "input": [],
+     "rows": {
+      "6": "❯ Say one.",
+      "8": "  Read 1 file",
+      "10": "● MAIN_ONE",
+      "12": "✻ {verb} for {seconds} · done {clock}",
+      "14": "❯ /statusline",
+      "16": "  Read 1 file",
+      "18": "● MAIN_TWO",
+      "20": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "model": "claude-opus-5-5",
+     "user": [
+      "Say one."
+     ]
+    },
+    {
+     "conversation": "main",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\ws\\note.txt"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\tNOTE\n2\t",
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\ws\\note.txt"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\tNOTE\n2\t",
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "user": [
+      "<command-message>statusline</command-message>\n<command-name>/statusline</command-name>\n",
+      {
+       "instruction": {
+        "tool": "Agent",
+        "subagent_type": "statusline-setup",
+        "prompt": "Configure my statusLine from my shell PS1 configuration"
+       }
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\notes\\other.txt"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\tOTHER\n2\t",
+       "isError": false
+      }
+     ]
+    }
+   ],
+   "settingsChanged": {}
+  },
+  "background": {
+   "note": "The agent reads unasked after the command's Turn has ended.",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "steps": [
+    {
+     "label": "setup",
+     "input": [
+      {
+       "text": "/statusline"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "33": "{ruleFullWidth}",
+      "34": "❯ ",
+      "35": "{ruleFullWidth}",
+      "36": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+      "38": "  ● main",
+      "39": "  ◯ statusline-setup  Set up status line                                                              {progress}"
+     }
+    },
+    {
+     "label": "late",
+     "input": [],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Set up status line\" finished · {seconds}",
+      "17": "● MAIN_TWO",
+      "19": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · /tasks to see subagents"
+     }
+    },
+    {
+     "label": "answered",
+     "input": [
+      {
+       "keys": [
+        "Escape"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Set up status line\" finished · {seconds}",
+      "17": "● MAIN_TWO",
+      "19": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · /tasks to see subagents"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "model": "claude-opus-5-5",
+     "user": [
+      "<command-message>statusline</command-message>\n<command-name>/statusline</command-name>\n",
+      {
+       "instruction": {
+        "tool": "Agent",
+        "subagent_type": "statusline-setup",
+        "prompt": "Configure my statusLine from my shell PS1 configuration"
+       }
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "afterCalls": [
+      {
+       "name": "Agent",
+       "input": {
+        "description": "Set up status line",
+        "prompt": "Configure my statusLine from my shell PS1 configuration",
+        "subagent_type": "statusline-setup"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": {
+        "startedInBackground": true
+       },
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "model": "claude-sonnet-5-5",
+     "toolsOffered": [
+      "Read",
+      "Edit"
+     ],
+     "user": [
+      "Configure my statusLine from my shell PS1 configuration"
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\.bashrc"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\talias ll='ls -l'\n2\tPS1='\\u@probe \\W\\$ '\n3\t",
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\notes\\other.txt"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\tOTHER\n2\t",
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "user": [
+      {
+       "notification": "completed"
+      }
+     ]
+    }
+   ],
+   "settingsChanged": {}
+  },
+  "background-next": {
+   "note": "Once another prompt's Turn has started, the agent's read asks.",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "steps": [
+    {
+     "label": "setup",
+     "input": [
+      {
+       "text": "/statusline"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "33": "{ruleFullWidth}",
+      "34": "❯ ",
+      "35": "{ruleFullWidth}",
+      "36": "  ⏸ manual mode on · ? for shortcuts · ← for agents · ↓ to manage",
+      "38": "  ● main",
+      "39": "  ◯ statusline-setup  Set up status line                                                              {progress}"
+     }
+    },
+    {
+     "label": "next",
+     "input": [
+      {
+       "text": "Say two."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "❯ Say two.",
+      "17": "● MAIN_TWO",
+      "19": "✻ Waiting for 1 background agent to finish",
+      "33": "{ruleFullWidth}",
+      "34": "❯ ",
+      "35": "{ruleFullWidth}",
+      "36": "  ⏸ manual mode on · ? for shortcuts · ↓ to manage",
+      "38": "  ● main",
+      "39": "  ◯ statusline-setup  Set up status line                                                              {progress}"
+     }
+    },
+    {
+     "label": "late",
+     "input": [],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "❯ Say two.",
+      "17": "● MAIN_TWO",
+      "19": "✻ Waiting for 1 background agent to finish",
+      "28": "{ruleFullWidth}",
+      "29": " Read file · from the statusline-setup agent",
+      "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "31": " Read(<run>\\notes\\other.txt)",
+      "32": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "33": " Do you want to proceed?",
+      "34": " ❯ 1. Yes",
+      "35": "   2. Yes, allow reading from <run>/notes during",
+      "36": "      this session",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents"
+     }
+    },
+    {
+     "label": "answered",
+     "input": [
+      {
+       "keys": [
+        "Escape"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "❯ Say two.",
+      "17": "● MAIN_TWO",
+      "19": "✻ Waiting for 1 background agent to finish",
+      "21": "● Agent \"Set up status line\" finished · {seconds}",
+      "23": "● MAIN_THREE",
+      "25": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · /tasks to see subagents"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "model": "claude-opus-5-5",
+     "user": [
+      "<command-message>statusline</command-message>\n<command-name>/statusline</command-name>\n",
+      {
+       "instruction": {
+        "tool": "Agent",
+        "subagent_type": "statusline-setup",
+        "prompt": "Configure my statusLine from my shell PS1 configuration"
+       }
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "afterCalls": [
+      {
+       "name": "Agent",
+       "input": {
+        "description": "Set up status line",
+        "prompt": "Configure my statusLine from my shell PS1 configuration",
+        "subagent_type": "statusline-setup"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": {
+        "startedInBackground": true
+       },
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "model": "claude-sonnet-5-5",
+     "toolsOffered": [
+      "Read",
+      "Edit"
+     ],
+     "user": [
+      "Configure my statusLine from my shell PS1 configuration"
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\.bashrc"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\talias ll='ls -l'\n2\tPS1='\\u@probe \\W\\$ '\n3\t",
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "user": [
+      "Say two."
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\notes\\other.txt"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "denied by the user",
+       "isError": true
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "user": [
+      {
+       "notification": "completed"
+      }
+     ]
+    }
+   ],
+   "settingsChanged": {}
+  },
+  "other-type": {
+   "note": "An agent of another type that the command's Turn starts reads unasked too.",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "steps": [
+    {
+     "label": "setup",
+     "input": [
+      {
+       "text": "/statusline"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● Agent(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Set up status line\" finished · {seconds}",
+      "17": "● MAIN_TWO",
+      "19": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · /tasks to see subagents · ← for agents"
+     }
+    },
+    {
+     "label": "answered",
+     "input": [
+      {
+       "keys": [
+        "Escape"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● Agent(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Set up status line\" finished · {seconds}",
+      "17": "● MAIN_TWO",
+      "19": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · /tasks to see subagents"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "model": "claude-opus-5-5",
+     "user": [
+      "<command-message>statusline</command-message>\n<command-name>/statusline</command-name>\n",
+      {
+       "instruction": {
+        "tool": "Agent",
+        "subagent_type": "statusline-setup",
+        "prompt": "Configure my statusLine from my shell PS1 configuration"
+       }
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "afterCalls": [
+      {
+       "name": "Agent",
+       "input": {
+        "description": "Set up status line",
+        "prompt": "CHILD_ONE: read it.",
+        "subagent_type": "general-purpose"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": {
+        "startedInBackground": true
+       },
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "other agent",
+     "model": "claude-opus-5-5",
+     "user": [
+      "CHILD_ONE: read it."
+     ]
+    },
+    {
+     "conversation": "other agent",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\.bashrc"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\talias ll='ls -l'\n2\tPS1='\\u@probe \\W\\$ '\n3\t",
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "other agent",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\notes\\other.txt"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\tOTHER\n2\t",
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "user": [
+      {
+       "notification": "completed"
+      }
+     ]
+    }
+   ],
+   "settingsChanged": {}
+  },
+  "clear": {
+   "note": "/clear after the Turn; the read of the next prompt asks.",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "steps": [
+    {
+     "label": "setup",
+     "input": [
+      {
+       "text": "/statusline"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "  Read 1 file",
+      "10": "● MAIN_ONE",
+      "12": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     }
+    },
+    {
+     "label": "cleared",
+     "input": [
+      {
+       "text": "/clear"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /clear",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     }
+    },
+    {
+     "label": "next",
+     "input": [
+      {
+       "text": "Read it."
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /clear",
+      "8": "❯ Read it.",
+      "10": "  Reading ~\\.bashrc",
+      "11": "  ⎿  ~\\.bashrc",
+      "27": "{ruleFullWidth}",
+      "28": " Read file",
+      "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "31": " Read(<run>\\.bashrc)",
+      "32": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "34": " Do you want to proceed?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, allow reading from <run> during this session",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     }
+    },
+    {
+     "label": "next-answered",
+     "input": [
+      {
+       "keys": [
+        "Escape"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /clear",
+      "8": "❯ Read it.",
+      "10": "  Read 1 file",
+      "11": "  ⎿  Interrupted · What should Claude do instead?",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · ? for shortcuts"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "model": "claude-opus-5-5",
+     "user": [
+      "<command-message>statusline</command-message>\n<command-name>/statusline</command-name>\n",
+      {
+       "instruction": {
+        "tool": "Agent",
+        "subagent_type": "statusline-setup",
+        "prompt": "Configure my statusLine from my shell PS1 configuration"
+       }
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\notes\\other.txt"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\tOTHER\n2\t",
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "user": []
+    }
+   ],
+   "settingsChanged": {}
+  },
+  "deny-agent": {
+   "note": "A deny rule on the agent type: the call is refused, which its row says.",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "permissions": {
+    "deny": [
+     "Agent(statusline-setup)"
+    ]
+   },
+   "steps": [
+    {
+     "label": "setup",
+     "input": [
+      {
+       "text": "/statusline"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Error: Agent type 'statusline-setup' has been denied by permission rule 'Agent(statusline-setup)' from",
+      "10": "     userSettings.",
+      "12": "● MAIN_ONE",
+      "14": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · ? for shortcuts · ← for agents"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "model": "claude-opus-5-5",
+     "user": [
+      "<command-message>statusline</command-message>\n<command-name>/statusline</command-name>\n",
+      {
+       "instruction": {
+        "tool": "Agent",
+        "subagent_type": "statusline-setup",
+        "prompt": "Configure my statusLine from my shell PS1 configuration"
+       }
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "afterCalls": [
+      {
+       "name": "Agent",
+       "input": {
+        "description": "Set up status line",
+        "prompt": "Configure my statusLine from my shell PS1 configuration",
+        "subagent_type": "statusline-setup"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "Agent type 'statusline-setup' has been denied by permission rule 'Agent(statusline-setup)' from userSettings.",
+       "isError": true
+      }
+     ]
+    }
+   ],
+   "settingsChanged": {}
+  },
+  "deny-files": {
+   "note": "Deny rules on the shell profile and the settings hold for the agent.",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "permissions": {
+    "deny": [
+     "Read(~/.bashrc)",
+     "Edit(~/.claude/settings.json)"
+    ]
+   },
+   "steps": [
+    {
+     "label": "setup",
+     "input": [
+      {
+       "text": "/statusline"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Set up status line\" finished · {seconds}",
+      "17": "● MAIN_TWO",
+      "19": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · /tasks to see subagents · ← for agents"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "model": "claude-opus-5-5",
+     "user": [
+      "<command-message>statusline</command-message>\n<command-name>/statusline</command-name>\n",
+      {
+       "instruction": {
+        "tool": "Agent",
+        "subagent_type": "statusline-setup",
+        "prompt": "Configure my statusLine from my shell PS1 configuration"
+       }
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "afterCalls": [
+      {
+       "name": "Agent",
+       "input": {
+        "description": "Set up status line",
+        "prompt": "Configure my statusLine from my shell PS1 configuration",
+        "subagent_type": "statusline-setup"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": {
+        "startedInBackground": true
+       },
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "model": "claude-sonnet-5-5",
+     "toolsOffered": [
+      "Read",
+      "Edit"
+     ],
+     "user": [
+      "Configure my statusLine from my shell PS1 configuration"
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\.bashrc"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "refused by a deny rule",
+       "isError": true
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\.claude\\settings.json"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\t{\n2\t  \"theme\": \"auto\",\n3\t  \"disableAutoMode\": \"disable\",\n4\t  \"permissions\": {\n5\t    \"deny\": [\n6\t      \"Read(~/.bashrc)\",\n7\t      \"Edit(~/.claude/settings.json)\"\n8\t    ]\n9\t  }\n10\t}",
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Edit",
+       "input": {
+        "replace_all": false,
+        "file_path": "<run>\\.claude\\settings.json",
+        "old_string": "\"theme\": \"auto\"",
+        "new_string": "\"theme\": \"auto\",\n  \"statusLine\": {\"type\": \"command\", \"command\": \"printf PROBE_LINE\"}"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "refused by a deny rule",
+       "isError": true
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "user": [
+      {
+       "notification": "completed"
+      }
+     ]
+    }
+   ],
+   "settingsChanged": {}
+  },
+  "ask-files": {
+   "note": "An ask rule on the shell profile holds for the agent.",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "permissions": {
+    "ask": [
+     "Read(~/.bashrc)"
+    ]
+   },
+   "steps": [
+    {
+     "label": "asked",
+     "input": [
+      {
+       "text": "/statusline"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "27": "{ruleFullWidth}",
+      "28": " Read file · from the statusline-setup agent",
+      "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "31": " Read(<run>\\.bashrc)",
+      "32": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "34": " Do you want to proceed?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, allow reading from <run> during this session",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents"
+     }
+    },
+    {
+     "label": "asked-answered",
+     "input": [
+      {
+       "keys": [
+        "Escape"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "21": "{ruleFullWidth}",
+      "22": " Edit file · from the statusline-setup agent",
+      "23": " ..\\.claude\\settings.json",
+      "25": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "26": " 1  {",
+      "27": " 2    \"theme\": \"auto\",",
+      "28": " 3 +  \"statusLine\": {\"type\": \"command\", \"command\": \"printf PROBE_LINE\"},",
+      "29": " 4    \"disableAutoMode\": \"disable\",",
+      "30": " 5    \"permissions\": {",
+      "31": " 6      \"ask\": [",
+      "32": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "34": " Do you want to make this edit to settings.json?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and allow Claude to edit files in its ~/.claude folder for this session",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "model": "claude-opus-5-5",
+     "user": [
+      "<command-message>statusline</command-message>\n<command-name>/statusline</command-name>\n",
+      {
+       "instruction": {
+        "tool": "Agent",
+        "subagent_type": "statusline-setup",
+        "prompt": "Configure my statusLine from my shell PS1 configuration"
+       }
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "afterCalls": [
+      {
+       "name": "Agent",
+       "input": {
+        "description": "Set up status line",
+        "prompt": "Configure my statusLine from my shell PS1 configuration",
+        "subagent_type": "statusline-setup"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": {
+        "startedInBackground": true
+       },
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "model": "claude-sonnet-5-5",
+     "toolsOffered": [
+      "Read",
+      "Edit"
+     ],
+     "user": [
+      "Configure my statusLine from my shell PS1 configuration"
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\.bashrc"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "denied by the user",
+       "isError": true
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\.claude\\settings.json"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\t{\n2\t  \"theme\": \"auto\",\n3\t  \"disableAutoMode\": \"disable\",\n4\t  \"permissions\": {\n5\t    \"ask\": [\n6\t      \"Read(~/.bashrc)\"\n7\t    ]\n8\t  }\n9\t}",
+       "isError": false
+      }
+     ]
+    }
+   ],
+   "settingsChanged": {}
+  },
+  "plan": {
+   "note": "Plan mode: the reads run, the agent's edit asks.",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "plan"
+   ],
+   "steps": [
+    {
+     "label": "setup",
+     "input": [
+      {
+       "text": "/statusline"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "21": "{ruleFullWidth}",
+      "22": " Edit file · from the statusline-setup agent",
+      "23": " ..\\.claude\\settings.json",
+      "25": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "26": " 1  {",
+      "27": " 2    \"theme\": \"auto\",",
+      "28": " 3 +  \"statusLine\": {\"type\": \"command\", \"command\": \"printf PROBE_LINE\"},",
+      "29": " 4    \"disableAutoMode\": \"disable\"",
+      "30": " 5  }",
+      "31": "   \\ No newline at end of file",
+      "32": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "34": " Do you want to make this edit to settings.json?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and allow Claude to edit files in its ~/.claude folder for this session",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "model": "claude-opus-5-5",
+     "user": [
+      "<command-message>statusline</command-message>\n<command-name>/statusline</command-name>\n",
+      {
+       "instruction": {
+        "tool": "Agent",
+        "subagent_type": "statusline-setup",
+        "prompt": "Configure my statusLine from my shell PS1 configuration"
+       }
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "afterCalls": [
+      {
+       "name": "Agent",
+       "input": {
+        "description": "Set up status line",
+        "prompt": "Configure my statusLine from my shell PS1 configuration",
+        "subagent_type": "statusline-setup"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": {
+        "startedInBackground": true
+       },
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "model": "claude-sonnet-5-5",
+     "toolsOffered": [
+      "Read",
+      "Edit"
+     ],
+     "user": [
+      "Configure my statusLine from my shell PS1 configuration"
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\.bashrc"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\talias ll='ls -l'\n2\tPS1='\\u@probe \\W\\$ '\n3\t",
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\.claude\\settings.json"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\t{\n2\t  \"theme\": \"auto\",\n3\t  \"disableAutoMode\": \"disable\"\n4\t}",
+       "isError": false
+      }
+     ]
+    }
+   ],
+   "settingsChanged": {}
+  },
+  "plan-main": {
+   "note": "Plan mode: the conversation's own edit asks.",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "plan"
+   ],
+   "steps": [
+    {
+     "label": "setup",
+     "input": [
+      {
+       "text": "/statusline"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "  Read 1 file",
+      "10": "● Update(~\\.claude\\settings.json)",
+      "21": "{ruleFullWidth}",
+      "22": " Edit file",
+      "23": " ..\\.claude\\settings.json",
+      "25": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "26": " 1  {",
+      "27": " 2    \"theme\": \"auto\",",
+      "28": " 3 +  \"statusLine\": {\"type\": \"command\", \"command\": \"printf PROBE_LINE\"},",
+      "29": " 4    \"disableAutoMode\": \"disable\"",
+      "30": " 5  }",
+      "31": "   \\ No newline at end of file",
+      "32": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "34": " Do you want to make this edit to settings.json?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and allow Claude to edit files in its ~/.claude folder for this session",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "model": "claude-opus-5-5",
+     "user": [
+      "<command-message>statusline</command-message>\n<command-name>/statusline</command-name>\n",
+      {
+       "instruction": {
+        "tool": "Agent",
+        "subagent_type": "statusline-setup",
+        "prompt": "Configure my statusLine from my shell PS1 configuration"
+       }
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\.claude\\settings.json"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\t{\n2\t  \"theme\": \"auto\",\n3\t  \"disableAutoMode\": \"disable\"\n4\t}",
+       "isError": false
+      }
+     ]
+    }
+   ],
+   "settingsChanged": {}
+  },
+  "dontask": {
+   "note": "dontAsk mode: the reads run, both edits are refused.",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "dontAsk"
+   ],
+   "steps": [
+    {
+     "label": "setup",
+     "input": [
+      {
+       "text": "/statusline"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Set up status line\" finished · {seconds}",
+      "17": "● MAIN_TWO",
+      "19": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏵⏵ don't ask on (shift+tab to cycle) · /tasks to see subagents · ← for agents"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "model": "claude-opus-5-5",
+     "user": [
+      "<command-message>statusline</command-message>\n<command-name>/statusline</command-name>\n",
+      {
+       "instruction": {
+        "tool": "Agent",
+        "subagent_type": "statusline-setup",
+        "prompt": "Configure my statusLine from my shell PS1 configuration"
+       }
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "afterCalls": [
+      {
+       "name": "Agent",
+       "input": {
+        "description": "Set up status line",
+        "prompt": "Configure my statusLine from my shell PS1 configuration",
+        "subagent_type": "statusline-setup"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": {
+        "startedInBackground": true
+       },
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "model": "claude-sonnet-5-5",
+     "toolsOffered": [
+      "Read",
+      "Edit"
+     ],
+     "user": [
+      "Configure my statusLine from my shell PS1 configuration"
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\.bashrc"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\talias ll='ls -l'\n2\tPS1='\\u@probe \\W\\$ '\n3\t",
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\.claude\\settings.json"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\t{\n2\t  \"theme\": \"auto\",\n3\t  \"disableAutoMode\": \"disable\"\n4\t}",
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Edit",
+       "input": {
+        "replace_all": false,
+        "file_path": "<run>\\.claude\\settings.json",
+        "old_string": "\"theme\": \"auto\"",
+        "new_string": "\"theme\": \"auto\",\n  \"statusLine\": {\"type\": \"command\", \"command\": \"printf PROBE_LINE\"}"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "refused in dontAsk mode",
+       "isError": true
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Edit",
+       "input": {
+        "replace_all": false,
+        "file_path": "<run>\\.claude\\statusline-command.sh",
+        "old_string": "",
+        "new_string": "printf PROBE_LINE\n"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "refused in dontAsk mode",
+       "isError": true
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "user": [
+      {
+       "notification": "completed"
+      }
+     ]
+    }
+   ],
+   "settingsChanged": {}
+  },
+  "accept-edits": {
+   "note": "acceptEdits mode: the reads run, the edit of the settings asks.",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "acceptEdits"
+   ],
+   "steps": [
+    {
+     "label": "setup",
+     "input": [
+      {
+       "text": "/statusline"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "21": "{ruleFullWidth}",
+      "22": " Edit file · from the statusline-setup agent",
+      "23": " ..\\.claude\\settings.json",
+      "25": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "26": " 1  {",
+      "27": " 2    \"theme\": \"auto\",",
+      "28": " 3 +  \"statusLine\": {\"type\": \"command\", \"command\": \"printf PROBE_LINE\"},",
+      "29": " 4    \"disableAutoMode\": \"disable\"",
+      "30": " 5  }",
+      "31": "   \\ No newline at end of file",
+      "32": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "34": " Do you want to make this edit to settings.json?",
+      "35": " ❯ 1. Yes",
+      "36": "   2. Yes, and allow Claude to edit files in its ~/.claude folder for this session",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "model": "claude-opus-5-5",
+     "user": [
+      "<command-message>statusline</command-message>\n<command-name>/statusline</command-name>\n",
+      {
+       "instruction": {
+        "tool": "Agent",
+        "subagent_type": "statusline-setup",
+        "prompt": "Configure my statusLine from my shell PS1 configuration"
+       }
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "afterCalls": [
+      {
+       "name": "Agent",
+       "input": {
+        "description": "Set up status line",
+        "prompt": "Configure my statusLine from my shell PS1 configuration",
+        "subagent_type": "statusline-setup"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": {
+        "startedInBackground": true
+       },
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "model": "claude-sonnet-5-5",
+     "toolsOffered": [
+      "Read",
+      "Edit"
+     ],
+     "user": [
+      "Configure my statusLine from my shell PS1 configuration"
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\.bashrc"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\talias ll='ls -l'\n2\tPS1='\\u@probe \\W\\$ '\n3\t",
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\.claude\\settings.json"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\t{\n2\t  \"theme\": \"auto\",\n3\t  \"disableAutoMode\": \"disable\"\n4\t}",
+       "isError": false
+      }
+     ]
+    }
+   ],
+   "settingsChanged": {}
+  },
+  "config-dir": {
+   "note": "CLAUDE_CONFIG_DIR names another folder below the home folder: the settings there are read unasked and their edit asks.",
+   "argv": [
+    "--model",
+    "claude-opus-5-5",
+    "--permission-mode",
+    "default"
+   ],
+   "steps": [
+    {
+     "label": "asked",
+     "input": [
+      {
+       "text": "/statusline"
+      },
+      {
+       "keys": [
+        "Enter"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "19": "{ruleFullWidth}",
+      "20": " Edit file · from the statusline-setup agent",
+      "21": " ..\\profile\\settings.json",
+      "23": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "24": " 1  {",
+      "25": " 2    \"theme\": \"auto\",",
+      "26": " 3 +  \"statusLine\": {\"type\": \"command\", \"command\": \"printf PROBE_LINE\"},",
+      "27": " 4    \"disableAutoMode\": \"disable\"",
+      "28": " 5  }",
+      "29": "   \\ No newline at end of file",
+      "30": "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+      "32": " Do you want to make this edit to settings.json?",
+      "33": " ❯ 1. Yes",
+      "34": "   2. Yes, and switch to accept edits (auto-approve file edits and common file commands) for this session; Yes, and",
+      "35": "      always allow access to <run>\\profile for this",
+      "36": "      session (shift+tab)",
+      "37": "   3. No",
+      "39": " Esc to cancel · Tab to amend · ctrl+x ctrl+k twice to stop background agents"
+     }
+    },
+    {
+     "label": "asked-answered",
+     "input": [
+      {
+       "keys": [
+        "Escape"
+       ]
+      }
+     ],
+     "rows": {
+      "6": "❯ /statusline",
+      "8": "● statusline-setup(Set up status line)",
+      "9": "  ⎿  Backgrounded agent (↓ to manage · ctrl+o to expand)",
+      "11": "● MAIN_ONE",
+      "13": "✻ Waiting for 1 background agent to finish",
+      "15": "● Agent \"Set up status line\" finished · {seconds}",
+      "17": "● MAIN_TWO",
+      "19": "✻ {verb} for {seconds} · done {clock}",
+      "36": "{ruleFullWidth}",
+      "37": "❯ ",
+      "38": "{ruleFullWidth}",
+      "39": "  ⏸ manual mode on · /tasks to see subagents"
+     }
+    }
+   ],
+   "requests": [
+    {
+     "conversation": "main",
+     "model": "claude-opus-5-5",
+     "user": [
+      "<command-message>statusline</command-message>\n<command-name>/statusline</command-name>\n",
+      {
+       "instruction": {
+        "tool": "Agent",
+        "subagent_type": "statusline-setup",
+        "prompt": "Configure my statusLine from my shell PS1 configuration"
+       }
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "afterCalls": [
+      {
+       "name": "Agent",
+       "input": {
+        "description": "Set up status line",
+        "prompt": "Configure my statusLine from my shell PS1 configuration",
+        "subagent_type": "statusline-setup"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": {
+        "startedInBackground": true
+       },
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "model": "claude-sonnet-5-5",
+     "toolsOffered": [
+      "Read",
+      "Edit"
+     ],
+     "user": [
+      "Configure my statusLine from my shell PS1 configuration"
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\.bashrc"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\talias ll='ls -l'\n2\tPS1='\\u@probe \\W\\$ '\n3\t",
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Read",
+       "input": {
+        "file_path": "<run>\\profile\\settings.json"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "1\t{\n2\t  \"theme\": \"auto\",\n3\t  \"disableAutoMode\": \"disable\"\n4\t}",
+       "isError": false
+      }
+     ]
+    },
+    {
+     "conversation": "setup agent",
+     "afterCalls": [
+      {
+       "name": "Edit",
+       "input": {
+        "replace_all": false,
+        "file_path": "<run>\\profile\\settings.json",
+        "old_string": "\"theme\": \"auto\"",
+        "new_string": "\"theme\": \"auto\",\n  \"statusLine\": {\"type\": \"command\", \"command\": \"printf PROBE_LINE\"}"
+       }
+      }
+     ],
+     "user": [
+      {
+       "toolResult": "denied by the user",
+       "isError": true
+      }
+     ]
+    },
+    {
+     "conversation": "main",
+     "user": [
+      {
+       "notification": "completed"
+      }
+     ]
+    }
+   ],
+   "settingsChanged": {}
+  },
+  "print": {
+   "note": "Print mode answers the command itself: no request, exit 0.",
+   "argv": [
+    "-p",
+    "/statusline",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "stream-json",
+    "--verbose"
+   ],
+   "requests": 0,
+   "exitCode": 0,
+   "records": [
+    {
+     "type": "system",
+     "subtype": "init"
+    },
+    {
+     "type": "assistant",
+     "local_command_outcome": {
+      "kind": "unavailable_headless"
+     },
+     "model": "<synthetic>",
+     "content": [
+      {
+       "type": "text",
+       "text": "/statusline isn't available in this environment."
+      }
+     ]
+    },
+    {
+     "type": "result",
+     "subtype": "success",
+     "is_error": false,
+     "num_turns": 0,
+     "result": "/statusline isn't available in this environment."
+    }
+   ],
+   "listedInInit": false
+  },
+  "print-text": {
+   "note": "Print mode answers the command itself: no request, exit 0.",
+   "argv": [
+    "-p",
+    "/statusline use my prompt",
+    "--model",
+    "claude-opus-5-5"
+   ],
+   "requests": 0,
+   "exitCode": 0,
+   "stdout": "/statusline isn't available in this environment.\n"
+  },
+  "print-json": {
+   "note": "Print mode answers the command itself: no request, exit 0.",
+   "argv": [
+    "-p",
+    "/statusline",
+    "--model",
+    "claude-opus-5-5",
+    "--output-format",
+    "json"
+   ],
+   "requests": 0,
+   "exitCode": 0,
+   "records": [
+    {
+     "type": "result",
+     "subtype": "success",
+     "is_error": false,
+     "num_turns": 0,
+     "result": "/statusline isn't available in this environment."
+    }
+   ]
+  }
+ }
+}
