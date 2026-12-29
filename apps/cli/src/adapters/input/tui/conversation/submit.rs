@@ -279,23 +279,24 @@ impl Conversation {
         if draft.is_none() {
             return;
         }
-        let prompt = transcript
-            .iter_mut()
-            .rev()
-            .find(|entry| matches!(entry, Entry::Submitted { .. } | Entry::SlashPrompt { .. }));
-        if let Some(entry) = prompt {
-            match failure {
-                PromptFailure::Blocked(reason) => {
-                    self.blocked_draft = draft;
-                    *entry = Entry::Notice(reason.clone());
+        let Some(at) = last_prompt(transcript) else {
+            return;
+        };
+        match failure {
+            PromptFailure::Blocked(reason) => {
+                self.blocked_draft = draft;
+                let reason = Entry::Notice(reason.clone());
+                if transcript.printed() > at {
+                    // The classic renderer cannot put it in the place of the printed prompt.
+                    transcript.remove(at);
+                    transcript.push(reason);
+                } else {
+                    transcript[at] = reason;
                 }
-                PromptFailure::Journal(why) => {
-                    if let Entry::Submitted { result, .. } | Entry::SlashPrompt { result, .. } =
-                        entry
-                    {
-                        result.push(format!("The Session could not be recorded: {why}"));
-                    }
-                }
+            }
+            PromptFailure::Journal(why) => {
+                let why = format!("The Session could not be recorded: {why}");
+                under_prompt(transcript, why);
             }
         }
     }
@@ -1190,10 +1191,7 @@ impl Conversation {
         } else {
             self.drop_failed_point();
         }
-        if let Some(at) = transcript
-            .iter()
-            .rposition(|entry| matches!(entry, Entry::Submitted { .. } | Entry::SlashPrompt { .. }))
-        {
+        if let Some(at) = last_prompt(transcript) {
             transcript.remove(at);
         }
         let invocation = running.invocation;

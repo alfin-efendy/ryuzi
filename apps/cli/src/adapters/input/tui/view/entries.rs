@@ -234,4 +234,35 @@ mod tests {
         entries.push(row("x"));
         assert_eq!(left(&entries), [row("x")]);
     }
+
+    /// What had joined the last printed entry stays known when the entries above it change, so
+    /// that only what joins it later is left to print.
+    #[test]
+    fn a_change_above_the_last_printed_entry_keeps_what_joined_it() {
+        let call = || Entry::Rows(vec!["● Read(a)".into(), "  ⎿ No.".into()]);
+        for above in [
+            |e: &mut Entries| drop(e.remove(0)),
+            |e: &mut Entries| e.insert(0, row("x")),
+            |e: &mut Entries| drop(e.splice(..2, ["x", "y", "z"].map(row))),
+            |e: &mut Entries| e[0] = row("x"),
+        ] {
+            let mut entries: Entries = vec![row("a"), row("b"), call(), row("d")].into();
+            entries.print_to(3);
+            above(&mut entries);
+            let last = entries.printed() - 1;
+            assert_eq!(entries[last], call());
+            assert_eq!(entries.joined(), 2);
+            if let Entry::Rows(rows) = &mut entries[last] {
+                rows.push("later".into());
+            }
+            let late = super::super::late(&entries[last], entries.joined());
+            assert_eq!(late, Some(Entry::Rows(vec!["later".into()])));
+        }
+        let mut entries: Entries = vec![call(), row("b")].into();
+        entries.print_to(2);
+        entries.pop();
+        assert_eq!([entries.printed(), entries.joined()], [1, 2]);
+        entries.print_to(0);
+        assert_eq!(entries.joined(), 0);
+    }
 }

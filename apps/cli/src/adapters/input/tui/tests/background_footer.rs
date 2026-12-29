@@ -607,6 +607,12 @@ impl Printed {
         tails(&self.rows)
     }
 
+    /// Draws `shell`, whose entries were changed in a way that no frame shows.
+    pub(super) fn redraw(&mut self, shell: &mut Shell) {
+        self.drawing.shown = None;
+        self.draw(shell);
+    }
+
     pub(super) fn count(&self, row: &str) -> usize {
         let shown = self.rows.iter().filter(|shown| shown.contains(row));
         shown.count()

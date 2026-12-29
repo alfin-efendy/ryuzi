@@ -508,17 +508,33 @@ fn resolve_points(points: &mut [Point], reopened: &Reopened, recorder: &Recorder
 /// Stream errors keep their detail row. Other failures are API notices.
 fn show_error(entries: &mut Entries, status: Option<u16>, text: String) {
     if status == Some(401) {
-        if let Some(Entry::Submitted { result, .. } | Entry::SlashPrompt { result, .. }) = entries
-            .iter_mut()
-            .rev()
-            .find(|entry| matches!(entry, Entry::Submitted { .. } | Entry::SlashPrompt { .. }))
-        {
-            result.push(text);
-        }
+        under_prompt(entries, text);
     } else if text.starts_with("  ⎿ ") {
         entries.push(Entry::Row(text));
     } else {
         entries.push(Entry::Notice(text));
+    }
+}
+
+/// The index of the last prompt or command among `entries`.
+fn last_prompt(entries: &[Entry]) -> Option<usize> {
+    let prompt =
+        |entry: &Entry| matches!(entry, Entry::Submitted { .. } | Entry::SlashPrompt { .. });
+    entries.iter().rposition(prompt)
+}
+
+/// Puts `text` under the last prompt, or, where the classic renderer has printed more under that
+/// prompt, below it all.
+fn under_prompt(entries: &mut Entries, text: String) {
+    let Some(at) = last_prompt(entries) else {
+        return;
+    };
+    let below = entries.printed() > at + 1;
+    match &mut entries[at] {
+        Entry::Submitted { result, .. } | Entry::SlashPrompt { result, .. } if !below => {
+            result.push(text)
+        }
+        _ => entries.push(Entry::Notice(text)),
     }
 }
 

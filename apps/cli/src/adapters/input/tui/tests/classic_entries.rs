@@ -155,3 +155,256 @@ fn the_output_of_a_shell_mode_command_is_printed_above_a_later_entry() {
     );
     assert_eq!(screen.count("Told meanwhile."), 1, "{rows:#?}");
 }
+
+/// A shell on the classic renderer, where the command `held`, typed in shell mode, runs until the
+/// flag is set and then prints `HELD-OUT`.
+fn holding<'a>(
+    boot: &'a mut Boot,
+    held: &'static str,
+) -> (Shell<'a>, Printed, Arc<std::sync::atomic::AtomicBool>) {
+    let release = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let places = Places {
+        working: vec![PathBuf::from(r"D:\p\ws")],
+        home: None,
+    };
+    let (mut shell, record) = tool_shell_in(
+        boot,
+        vec![text("Seen."), text("Seen too.")],
+        allow_bash(),
+        Some((held, release.clone())),
+        places,
+        vec![(held.into(), b"HELD-OUT\n".to_vec())],
+    );
+    let mut screen = Printed::new(&mut shell);
+    shell.enter(&format!("!{held}"));
+    shell.wait(|_| record.ran().len() == 1);
+    screen.draw(&mut shell);
+    (shell, screen, release)
+}
+
+/// The rows of `screen` that hold one of `of`, in order.
+fn in_order<'a>(screen: &'a Printed, of: &[&str]) -> Vec<&'a str> {
+    let rows = screen.rows.iter().map(String::as_str);
+    rows.filter(|row| of.iter().any(|of| row.contains(of)))
+        .collect()
+}
+
+/// More comes in under a command typed in shell mode than the screen holds: the command waits for
+/// its output all the same, and everything is printed once and in order.
+#[test]
+fn a_shell_mode_command_waits_for_its_output_above_more_than_the_screen_holds() {
+    let mut boot = Boot::default();
+    let (mut shell, mut screen, release) = holding(&mut boot, "wait");
+    let told: Vec<_> = (10..50).map(|n| format!("Told {n}.")).collect();
+    for told in &told {
+        shell.transcript.push(Entry::Notice(told.clone()));
+        screen.draw(&mut shell);
+        assert_eq!(screen.count(told), 1, "{:#?}", screen.rows);
+    }
+    release.store(true, std::sync::atomic::Ordering::SeqCst);
+    shell.wait(|shell| !shell.conversation.busy());
+    screen.draw(&mut shell);
+    let told: Vec<_> = told.iter().map(|told| format!("∷ {told}")).collect();
+    let mut expected = vec!["! wait", "  ⎿ \u{a0}HELD-OUT"];
+    expected.extend(told.iter().map(|told| &told[..]));
+    expected.push("● Seen.");
+    let all = ["! wait", "Running…", "HELD-OUT", "Told ", "Seen."];
+    assert_eq!(in_order(&screen, &all), expected);
+}
+
+/// The same for a command that is itself taller than the screen.
+#[test]
+fn a_shell_mode_command_taller_than_the_screen_is_printed_with_its_output() {
+    const TALL: &str =
+        "a\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\
+                        \na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na\na";
+    let mut boot = Boot::default();
+    let (mut shell, mut screen, release) = holding(&mut boot, TALL);
+    release.store(true, std::sync::atomic::Ordering::SeqCst);
+    shell.wait(|shell| !shell.conversation.busy());
+    screen.draw(&mut shell);
+    let all = ["! a", "Running…", "HELD-OUT", "Seen."];
+    assert_eq!(
+        in_order(&screen, &all),
+        ["! a", "  ⎿ \u{a0}HELD-OUT", "● Seen."]
+    );
+}
+
+/// Esc takes a running command off the screen; what came in under it stays, once. The next command
+/// waits for the first, and each has its own output.
+#[test]
+fn a_stopped_and_a_second_shell_mode_command_leave_every_other_entry() {
+    let mut boot = Boot::default();
+    let (mut shell, mut screen, _release) = holding(&mut boot, "wait");
+    let told: Vec<_> = (10..50).map(|n| format!("∷ Told {n}.")).collect();
+    for told in &told {
+        let told = told.trim_start_matches("∷ ").to_owned();
+        shell.transcript.push(Entry::Notice(told));
+        screen.draw(&mut shell);
+    }
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    screen.draw(&mut shell);
+    // Only the draft holds the command now.
+    assert_eq!(in_order(&screen, &["! wait", "Running…"]), [""; 0]);
+    assert_eq!(shell.composer.draft().text(), "wait");
+    assert_eq!(in_order(&screen, &["Told "]), told);
+
+    let mut boot = Boot::default();
+    let (mut shell, mut screen, release) = holding(&mut boot, "wait");
+    shell.enter("!cat missing.txt");
+    screen.draw(&mut shell);
+    shell.transcript.push(Entry::Notice("Told.".into()));
+    screen.draw(&mut shell);
+    release.store(true, std::sync::atomic::Ordering::SeqCst);
+    shell.wait(|shell| !shell.conversation.busy() && shell.queue.is_empty());
+    screen.draw(&mut shell);
+    let all = [
+        "! ",
+        "Running…",
+        "HELD-OUT",
+        "Told.",
+        "No such file",
+        "Seen",
+    ];
+    assert_eq!(
+        in_order(&screen, &all),
+        [
+            "! wait",
+            "  ⎿ \u{a0}HELD-OUT",
+            "∷ Told.",
+            "● Seen.",
+            "! cat missing.txt",
+            "  ⎿ \u{a0}cat: missing.txt: No such file or directory",
+            "● Seen too."
+        ]
+    );
+}
+
+/// The error of a missing tool joins any call's rows above it, not only a change's: under rows that
+/// are printed it is printed too, once.
+#[test]
+fn a_missing_tools_error_is_printed_under_every_printed_call() {
+    let rows = || vec!["● Monitor(m)".to_owned(), "  ⎿ \u{a0}Started".to_owned()];
+    let failed = Entry::FileError {
+        rows: rows(),
+        path: "a.txt".into(),
+        lines: None,
+        error: "Error".into(),
+    };
+    for entry in [Entry::Rows(rows()), Entry::SuccessfulCall(rows()), failed] {
+        let mut boot = Boot::default();
+        let (mut shell, _) = history_shell(&mut boot, false);
+        shell.transcript = vec![entry].into();
+        let mut screen = Printed::new(&mut shell);
+        screen.draw(&mut shell);
+        for tool in ["MultiEdit", "NotebookRead"] {
+            let (Entry::Rows(rows) | Entry::SuccessfulCall(rows) | Entry::FileError { rows, .. }) =
+                &mut shell.transcript[0]
+            else {
+                unreachable!("the call")
+            };
+            rows.push(format!("  ⎿ \u{a0}No such tool: {tool}"));
+            screen.redraw(&mut shell);
+        }
+        shell.transcript.push(Entry::Notice("Below.".into()));
+        screen.redraw(&mut shell);
+        assert_eq!(
+            screen.rows[..6],
+            [
+                "● Monitor(m)",
+                "  ⎿ \u{a0}Started",
+                "  ⎿ \u{a0}No such tool: MultiEdit",
+                "  ⎿ \u{a0}No such tool: NotebookRead",
+                "",
+                "∷ Below."
+            ],
+            "{:#?}",
+            shell.transcript
+        );
+    }
+}
+
+/// A hook refuses a prompt that is printed: why stands under it.
+#[test]
+fn why_a_printed_prompt_was_refused_is_printed() {
+    let scratch = Scratch::new("classic-refused-prompt");
+    let mut boot = Boot::default();
+    let hook = "while ! test -e go; do sleep 0.05; done; echo REFUSED >&2; exit 2";
+    let hooks = serde_json::json!({"UserPromptSubmit": [lifecycle_hooks::group(hook)]});
+    let (mut shell, _record) = lifecycle_hooks::lifecycle(&mut boot, &scratch, hooks, vec![]);
+    let mut screen = Printed::new(&mut shell);
+    shell.enter("Keep this.");
+    screen.draw(&mut shell);
+    assert_eq!(screen.count("❯ Keep this."), 1, "{:#?}", screen.rows);
+    std::fs::write(scratch.0.join("go"), "").unwrap();
+    shell.wait(|shell| !shell.conversation.busy());
+    screen.draw(&mut shell);
+    assert_eq!(screen.count("REFUSED"), 1, "{:#?}", screen.rows);
+}
+
+/// A refused key stands under the prompt it was sent with, which is printed by then, and below
+/// everything that is printed under that prompt.
+#[test]
+fn a_refused_key_is_printed_under_the_printed_prompt() {
+    for below in [false, true] {
+        let error = TurnError::Answered(Box::new(Answer {
+            status: 401,
+            message: "invalid x-api-key".into(),
+            ..Default::default()
+        }));
+        let mut boot = Boot::default();
+        let (mut shell, gate) = scripted(&mut boot, vec![], Some(error));
+        let mut screen = Printed::new(&mut shell);
+        shell.enter("Say hi.");
+        screen.draw(&mut shell);
+        if below {
+            shell.transcript.push(Entry::Notice("Told.".into()));
+            screen.draw(&mut shell);
+        }
+        drop(gate);
+        shell.wait(|shell| !shell.conversation.busy());
+        screen.draw(&mut shell);
+        shell.transcript.push(Entry::Notice("Later.".into()));
+        screen.draw(&mut shell);
+        let key = "Invalid API key · Fix external API key";
+        let expected: &[&str] = match below {
+            false => &["❯ Say hi.", &format!("  ⎿ \u{a0}{key}"), "", "∷ Later."],
+            true => &[
+                "❯ Say hi.",
+                "",
+                "∷ Told.",
+                "",
+                &format!("∷ {key}"),
+                "",
+                "∷ Later.",
+            ],
+        };
+        assert_eq!(screen.rows[..expected.len()], *expected);
+    }
+}
+
+/// A call that did not run stands on the row of the thinking before it, which is printed by then
+/// when both do not fit above the question that was open.
+#[test]
+fn a_call_that_did_not_run_is_printed_under_the_printed_thinking() {
+    let mut boot = Boot::default();
+    let (mut shell, _release) = scripted(&mut boot, vec![], None);
+    let mut screen = Printed::new(&mut shell);
+    let thought = grouped::Folded::thought("Hm.".into(), Duration::from_secs(2));
+    shell.transcript.push(Entry::Group(vec![thought]));
+    screen.draw(&mut shell);
+    assert_eq!(screen.count("Thought for 2s"), 1, "{:#?}", screen.rows);
+    let rows = vec!["● Update(a.txt)".into(), "  ⎿ Refused.".into()];
+    let Some(Entry::Group(members)) = shell.transcript.last_mut() else {
+        panic!("the group is the last entry");
+    };
+    members.push(grouped::Folded::not_run("toolu_a", rows, None));
+    screen.draw(&mut shell);
+    shell.transcript.push(Entry::Notice("Later.".into()));
+    screen.draw(&mut shell);
+    let marks = ["Thought for 2s", "● Update(a.txt)", "⎿ Refused.", "Later."];
+    for once in marks {
+        assert_eq!(screen.count(once), 1, "{once}: {:#?}", screen.rows);
+    }
+}

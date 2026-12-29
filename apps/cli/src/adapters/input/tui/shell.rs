@@ -3313,7 +3313,9 @@ impl Shell<'_> {
     }
 
     /// Opens `renderer`: the alternate screen for the fullscreen one, after recording this
-    /// launch in the boot record; the header printed on the main screen for the classic one.
+    /// launch in the boot record; the header printed on the main screen for the classic one. What
+    /// the classic renderer has printed stays noted until a fullscreen drawing takes its place: a
+    /// trial that fails goes back to it.
     fn open(
         &mut self,
         console: &mut Console,
@@ -3340,7 +3342,6 @@ impl Shell<'_> {
             Renderer::Fullscreen => {
                 self.boot.arm();
                 console.enter_alternate()?;
-                self.transcript.print_to(0);
                 Screen::Fullscreen(Box::new(Terminal::new(backend())?))
             }
             Renderer::Classic => {
@@ -3421,7 +3422,10 @@ impl Shell<'_> {
                 console.reset_modes()?;
                 terminal::write(terminal::SPARE_ROW)?;
                 console.set_modes()?;
-                self.open(console, Renderer::Fullscreen, Some(view::FULLSCREEN_ON))
+                let drawing =
+                    self.open(console, Renderer::Fullscreen, Some(view::FULLSCREEN_ON))?;
+                self.transcript.print_to(0);
+                Ok(drawing)
             }
             // /tui naming the renderer that is running stays in it and says so
             // (fixtures/terminal/tui-noops-120x40.json).
@@ -3496,6 +3500,7 @@ impl Shell<'_> {
             if matches!(drawing.screen, Screen::Fullscreen(_)) {
                 self.composer.set_renderer(Renderer::Fullscreen);
                 self.conversation.renderer_changed();
+                self.transcript.print_to(0);
             }
             return Ok(drawing);
         }
@@ -3903,18 +3908,30 @@ impl Shell<'_> {
             && !self.conversation.preferences.focus
     }
 
-    /// The index of the first entry that the classic renderer, having printed the first `printed`,
-    /// keeps in the redrawable frame because the completion row there counts what runs. The
-    /// detailed transcript is redrawn whole.
-    fn held_from(&self, printed: usize, detailed: bool) -> Option<usize> {
-        let (at, _) = conversation::counted_row(&self.transcript)?;
-        (!detailed && printed <= at).then_some(at)
+    /// The entries from which on the classic renderer, having printed the first `printed`, keeps
+    /// the transcript in the redrawable frame, because they still change: the completion row that
+    /// counts what runs (exit-dialog-kinds-120x40.json, classic-idle), and under it a command typed
+    /// in shell mode, which gets its output only at its end (own-colours-120x40.json,
+    /// bang-classic), or the group ending the transcript, which can grow until the next call
+    /// incorporates it or it ends: printed before, the same read would stand there twice
+    /// (grouped-bash, c4-active-2). The detailed transcript is redrawn whole.
+    fn held_from(&self, printed: usize, detailed: bool) -> impl Iterator<Item = usize> {
+        let counted = conversation::counted_row(&self.transcript).map(|(at, _)| at);
+        let last = self.transcript.last();
+        let grows = matches!(last, Some(Entry::Group(members)) if !grouped::silent(members))
+            && self.conversation.turn_running()
+            && !self.conversation.folding(last);
+        let changing = (self.conversation.user_shell_entry())
+            .or_else(|| grows.then(|| self.transcript.len() - 1));
+        let held = [counted, changing].into_iter().flatten();
+        held.filter(move |at| !detailed && printed <= *at)
     }
 
     /// The rows of the entries held in the frame, which the next one leaves out: they are printed
     /// for good.
     fn release_held(&self, frame: &Frame<'_>, width: usize) -> Vec<String> {
-        let Some(at) = self.held_from(self.transcript.printed(), frame.detailed) else {
+        let held = self.held_from(self.transcript.printed(), frame.detailed);
+        let Some(at) = held.min() else {
             return Vec::new();
         };
         self.transcript.print_to(self.transcript.len());
@@ -4167,37 +4184,24 @@ impl Shell<'_> {
                     true => view::classic_detailed(width, height, &frame),
                     false => (Vec::new(), view::classic_frame(width, height, &frame)),
                 };
-                // Between calls the last group can still grow. Keep it in the redrawable
-                // frame until the next call incorporates it or the group ends, otherwise
-                // classic prints the same read twice (grouped-bash, c4-active-2). Rows that
-                // scrolled off the screen cannot be redrawn: a group that does not fit above
-                // the frame is printed, and once printed it stays above the frame. A command
-                // typed in shell mode gets its output only at its end
-                // (own-colours-120x40.json, bang-classic), and stays there with what came
-                // under it meanwhile.
+                // Rows that scrolled off the screen cannot be redrawn: what does not fit above the
+                // frame is printed, and once printed it stays above the frame. A command typed in
+                // shell mode would then never show its output: it waits with what stands under it,
+                // of which the frame shows the last rows that fit.
                 let already = if switching { 0 } else { printed_before };
-                let last = self.transcript.last().filter(|entry| match entry {
-                    Entry::Group(members) => {
-                        !grouped::silent(members)
-                            && self.conversation.turn_running()
-                            && !self.conversation.folding(self.transcript.last())
-                    }
-                    _ => false,
-                });
-                let growing = (self.conversation.user_shell_entry())
-                    .or(last.map(|_| self.transcript.len() - 1))
-                    .filter(|at| !frame.detailed && already <= *at);
-                // So does the completion row that counts what runs, with what stands under it
-                // (exit-dialog-kinds-120x40.json, classic-idle), such as that command.
-                let pending = [self.held_from(already, frame.detailed), growing]
-                    .into_iter()
-                    .flatten()
+                let typed = self.conversation.user_shell_entry();
+                let mut pending = self
+                    .held_from(already, frame.detailed)
                     .map(|at| {
                         let entries = self.transcript[at..].iter().filter(|e| prints(e));
                         let rows = entries.flat_map(|entry| classic_rows(entry, width, &frame));
                         (at, rows.collect::<Vec<_>>())
                     })
-                    .find(|(_, held)| held.len() + rows.len() < height);
+                    .find(|(at, held)| held.len() + rows.len() < height || typed == Some(*at));
+                if let Some((_, held)) = &mut pending {
+                    let over = (held.len() + rows.len() + 1).saturating_sub(height);
+                    held.drain(..over.min(held.len()));
+                }
                 let entry_count = (pending.as_ref()).map_or(self.drawn_entries(), |(at, _)| *at);
                 let entries = match (was_detailed, frame.detailed) {
                     (false, true) => &self.transcript[..printed_before],
@@ -4207,26 +4211,15 @@ impl Shell<'_> {
                         &self.transcript[printed_before.min(entry_count)..entry_count]
                     }
                 };
-                // An error that joined a change after it was printed goes under it, over the
-                // blank row printed after the change, and so does the rejection of a plan.
+                // What joined an entry after it was printed goes under it, over the blank row
+                // printed after the entry.
                 if !was_detailed && !frame.detailed && printed_before <= entry_count {
                     let last = self.transcript[..printed_before].last();
-                    let joined = self.transcript.joined();
-                    let late = last.map_or(Vec::new(), |entry| match entry {
-                        Entry::RejectedPlan { preceding, .. }
-                            if joined == 0 && !preceding.is_empty() =>
-                        {
-                            classic_rows(entry, width, &frame).split_off(preceding.len())
-                        }
-                        _ => match view::joined_errors(entry).get(joined..) {
-                            Some(late) if !late.is_empty() => {
-                                late.iter().cloned().chain([String::new()]).collect()
-                            }
-                            _ => Vec::new(),
-                        },
-                    });
-                    *drawn += usize::from(!late.is_empty());
-                    printed.extend(late);
+                    let late = last.and_then(|last| view::late(last, self.transcript.joined()));
+                    if let Some(late) = late {
+                        *drawn += 1;
+                        printed.extend(classic_rows(&late, width, &frame));
+                    }
                 }
                 for entry in entries.iter().filter(|entry| prints(entry)) {
                     // A call's own error goes under what precedes it, over the blank row printed
@@ -4544,5 +4537,41 @@ mod tests {
         assert!(matches!(drawing.screen, Screen::Classic(12)));
         assert!(drawing.shown.is_none());
         assert!(shell.composer.classic);
+    }
+
+    /// The classic drawing that a failed trial goes back to still has every entry printed; a
+    /// fullscreen drawing prints none.
+    #[test]
+    fn a_failed_trial_prints_no_entry_again() {
+        let mut boot = Boot::default();
+        let (mut shell, _) = super::super::tests::history_shell(&mut boot, false);
+        shell.composer.set_renderer(Renderer::Classic);
+        shell.transcript.push(Entry::Row("printed".into()));
+        shell.transcript.print_to(1);
+        let mut console = terminal::scripted("");
+        let mut previous = || Drawing {
+            screen: Screen::Classic(12),
+            message: None,
+            shown: None,
+        };
+        // Whether the screen opens here or not, the trial goes on to fail.
+        let failed = shell.open(&mut console, Renderer::Fullscreen, None);
+        let failed = failed.and(Err(io::Error::other("alternate screen unavailable")));
+        shell
+            .finish_trial(&mut console, previous(), failed)
+            .unwrap();
+        assert_eq!(shell.transcript.printed(), 1);
+        let fullscreen = ratatui::TerminalOptions {
+            viewport: ratatui::Viewport::Fixed(ratatui::layout::Rect::new(0, 0, 120, 40)),
+        };
+        let opened = Drawing {
+            screen: Screen::Fullscreen(Box::new(
+                Terminal::with_options(backend(), fullscreen).unwrap(),
+            )),
+            ..previous()
+        };
+        let drawing = shell.finish_trial(&mut console, previous(), Ok(opened));
+        assert!(matches!(drawing.unwrap().screen, Screen::Fullscreen(_)));
+        assert_eq!(shell.transcript.printed(), 0);
     }
 }

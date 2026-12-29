@@ -1918,6 +1918,76 @@ fn plan_run_escape_during_redraw() {
     run_plan_keys(false, false);
 }
 
+/// A plan rejected in the classic renderer stands right under the change that wrote it, as
+/// fixtures/background/classic-launches-120x40.json, classic-plan has it, also when the terminal
+/// was narrowed after the change was printed.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn a_plan_rejected_on_a_narrowed_classic_screen_stands_under_its_change() {
+    use common::shell::resize;
+    let (probe, ws) = plan_probe();
+    probe.write_settings(r#"{"theme":"auto","tui":"default"}"#);
+    let mock = PlanMock::start(vec![
+        Script::WritePlan {
+            id: "write",
+            content: "Write the marker.".into(),
+        },
+        Script::ExitPlanMode {
+            id: "exit",
+            plan: "Write the marker.".into(),
+            hold: false,
+        },
+        Script::Text("AFTER-DONE"),
+    ]);
+    let mut steps = vec![
+        wait_for("composer", "plan mode on"),
+        text("prompt", "Plan the marker."),
+        keys("submit", &["Enter"]),
+        wait_for("dialog", "Would you like to proceed?"),
+        resize("narrow", 80, 40),
+        keys("reject", &["Esc"]),
+        wait_for("rejected", "Rejected Ryuzi's plan:"),
+        text("more", "Say after."),
+        keys("send", &["Enter"]),
+        wait_for("after", "AFTER-DONE"),
+        wait_gone("done", TURN_RUNS),
+    ];
+    steps.extend(exit_by_ctrl_c_twice());
+    let cap = probe.launch_with(
+        &["--permission-mode", "plan"],
+        &ws,
+        (120, 40),
+        &steps,
+        &[
+            ("ANTHROPIC_BASE_URL", mock.base_url()),
+            ("ANTHROPIC_MODEL", "claude-opus-5-5".into()),
+        ],
+    );
+    let rows = cap.transcript();
+    let rows: Vec<_> = rows.iter().map(|row| row.trim_end()).collect();
+    let at = |of: &str| {
+        let found: Vec<_> = (0..rows.len()).filter(|n| rows[*n].contains(of)).collect();
+        assert_eq!(found.len(), 1, "{of}: {rows:#?}");
+        found[0]
+    };
+    let change = at("● Updated plan");
+    assert_eq!(rows[change - 1], "", "{rows:#?}");
+    assert_eq!(rows[change + 1], "  ⎿ \u{a0}/plan to preview", "{rows:#?}");
+    assert_eq!(
+        rows[change + 2],
+        "  ⎿ \u{a0}Rejected Ryuzi's plan:",
+        "{rows:#?}"
+    );
+    let prompt = at("❯ Say after.");
+    assert!(at("Write the marker.") < prompt, "{rows:#?}");
+    // The box of the plan ends the entry, with one blank row before the next prompt.
+    assert_eq!(rows[prompt - 1], "", "{rows:#?}");
+    assert!(rows[prompt - 2].contains('╯'), "{rows:#?}");
+    assert!(prompt < at("● AFTER-DONE"), "{rows:#?}");
+    mock.finish();
+    assert_eq!(cap.exit_code(), 0);
+}
+
 /// A digit sent before the plan dialog's first frame is written stays in the composer
 /// and never chooses a row (same drawn boundary as Console::draw_prompt).
 #[test]
