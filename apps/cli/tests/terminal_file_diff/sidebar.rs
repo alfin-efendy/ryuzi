@@ -15,18 +15,27 @@ const TOO_NARROW: &str = "Resize your terminal to at least 110 columns to show t
 /// The files of the recording, the sidebar's own case `name` and a repository of them. The boxed
 /// panel's fixture has the files and the settings.
 fn bench() -> (Bench, Vec<String>) {
-    let mut case = Case::new("diff-panel-120x40.json", "diff-inline");
-    case.recorded["userSettings"]["tui"] = json!("fullscreen");
+    let case = case();
     let argv = case.argv().iter().map(|arg| (*arg).to_owned()).collect();
     (Bench::new(&case), argv)
 }
 
-fn step(name: &str, launch: Option<i64>, label: &str) -> Value {
+fn case() -> Case {
+    let mut case = Case::new("diff-panel-120x40.json", "diff-inline");
+    case.recorded["userSettings"]["tui"] = json!("fullscreen");
+    case
+}
+
+fn recording() -> Value {
     let path = format!(
         "{}/../../tests/fixtures/terminal/{FIXTURE}",
         env!("CARGO_MANIFEST_DIR")
     );
-    let fixture: Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+    serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+}
+
+fn step(name: &str, launch: Option<i64>, label: &str) -> Value {
+    let fixture = recording();
     let mut cases = fixture["cases"].as_array().unwrap().iter();
     let case = cases.find(|case| case["name"] == name && case["launch"].as_i64() == launch);
     let case = case.unwrap();
@@ -83,11 +92,7 @@ fn click(label: &str, row: i64, column: i64) -> Step {
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
 fn the_changes_open_by_themselves_by_width_and_preference() {
-    let path = format!(
-        "{}/../../tests/fixtures/terminal/{FIXTURE}",
-        env!("CARGO_MANIFEST_DIR")
-    );
-    let fixture: Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+    let fixture = recording();
     let matrix = fixture["matrix"].as_array().unwrap();
     assert_eq!(matrix.len(), 12);
     for recorded in matrix {
@@ -116,6 +121,25 @@ fn the_changes_open_by_themselves_by_width_and_preference() {
         // Only a person's opening and closing is remembered.
         assert_eq!(preference(&bench), json!(kept), "{name}");
     }
+}
+
+/// Outside a repository there is nothing to open, also for who left the changes open.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn nothing_opens_outside_a_repository() {
+    let case = case();
+    let bench = Bench::without_a_repository(&case);
+    prefer(&bench, Some(true));
+    let mock = bench.mock(&bench.turns()[..3], &[]);
+    let mut steps = vec![started()];
+    steps.extend(say("one", "Change the third line.", "ONE-DONE"));
+    steps.push(observe_text("after", CLOSE, 1500));
+    steps.extend(slash("/diff"));
+    steps.push(wait_for("said", "isn't in a git repository"));
+    let capture = bench.launch_sized(&mock, &case.argv(), steps, &[], (150, 40));
+    assert!(pane(&capture, "after").is_none());
+    assert!(pane(&capture, "said").is_none());
+    assert_eq!(preference(&bench), json!(true));
 }
 
 /// (cases relaunch, relaunch-continue and auto-plain-150)

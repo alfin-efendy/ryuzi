@@ -179,7 +179,8 @@ impl Selection {
     }
 
     /// Start a selection at the screen cell `cell`, which takes only cells of `columns`: a
-    /// scrollable box restricts them, and what stands beside another. Only a second press needs to read the word under the pointer.
+    /// scrollable box restricts them, and so does what stands beside another. Only a second press
+    /// needs to read the word under the pointer.
     pub fn start(
         &mut self,
         cell: Cell,
