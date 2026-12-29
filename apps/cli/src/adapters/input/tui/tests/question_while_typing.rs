@@ -628,6 +628,40 @@ fn a_stopped_sub_agent_takes_its_waiting_question_along() {
     assert!(!one.ran("marker"));
 }
 
+/// Ctrl+C clears the draft that the question waits for and leaves the question; the next press, or
+/// the first in the sub-agent's view, stops the sub-agent and takes the question along
+/// (fixtures/background/draft-interrupt-120x40.json, agent-one-late and viewed-one-late).
+#[test]
+fn ctrl_c_on_the_draft_leaves_the_waiting_question_until_the_agent_stops() {
+    for viewed in [false, true] {
+        let mut boot = Boot::default();
+        let mut one = Delegating::new(&mut boot, true);
+        if viewed {
+            for key in [Key::Down, Key::Down, Key::Enter] {
+                one.key(50, key);
+            }
+            assert!(one.shell.conversation.viewed_agent().is_some());
+        }
+        one.key(100, Key::Char('x'));
+        one.asks(100);
+        one.key(200, Key::CtrlC);
+        if !viewed {
+            assert_eq!(one.shell.conversation.agent_count(), 1);
+            assert_eq!(one.shell.conversation.waiting_questions(), (true, false));
+            one.key(1100, Key::CtrlC);
+        }
+        assert_eq!(one.drafted(), if viewed { "x" } else { "" });
+        assert_eq!(one.shell.conversation.agent_count(), 0);
+        one.until(1100, |s| {
+            s.conversation.waiting_questions() == (false, false)
+        });
+        let now = one.at(2700);
+        one.shell.tick(now);
+        assert!(!one.shell.conversation.modal());
+        assert!(!one.ran("marker"));
+    }
+}
+
 /// A new Session and a handoff that failed leave the sub-agent at work: its question still shows
 /// and takes its answer.
 #[test]

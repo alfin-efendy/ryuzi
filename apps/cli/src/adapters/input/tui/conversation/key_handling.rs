@@ -775,13 +775,6 @@ impl Conversation {
                         self.agents.managed |= !self.agents.active.is_empty();
                         true
                     }
-                    // Ctrl+C leaves the detailed transcript and keeps the draft
-                    // (fixtures/settings/settings-key-order-and-detailed-view-120x40.json,
-                    // detailed-ctrlc-draft).
-                    Key::CtrlC if self.detailed => {
-                        self.leave_detailed();
-                        true
-                    }
                     _ => self.detailed,
                 };
             }

@@ -658,6 +658,75 @@ fn the_shell_is_left_while_a_worktree_waits_for_an_origin_that_never_answers() {
     assert_eq!(left.metadata("toolu_slow")["stoppedByUser"], true);
 }
 
+/// fixtures/background/draft-interrupt-120x40.json, transcriptview-none-late and
+/// classic-viewed-none-late: Ctrl+C leaves the detailed transcript alone, then stops the agent
+/// whose view is open and closes the view, and a Turn tells the Model of it. Neither press says
+/// how to exit; the next one does.
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn ctrl_c_in_an_agents_view_stops_that_agent_and_tells_the_model() {
+    const HINT: &str = "Press Ctrl-C again to exit";
+    for settings in [r#"{"theme":"auto"}"#, r#"{"theme":"auto","tui":"default"}"#] {
+        let mut run = Run::new();
+        run.probe.write_settings(settings);
+        run.main(&[
+            Say::Call("toolu_alpha", call("Alpha task", "AGENT_ALPHA", json!({}))),
+            Say::Call("toolu_beta", call("Beta task", "AGENT_BETA", json!({}))),
+            Say::Text("ALL_LAUNCHED"),
+            Say::Text("WAS_TOLD"),
+        ]);
+        run.agent("AGENT_ALPHA", "NEVER", true);
+        run.agent("AGENT_BETA", "NEVER", true);
+        let left = run.launch(
+            |_| {
+                vec![
+                    wait_for("composer", MODEL),
+                    text("type-run", MAIN),
+                    keys("submit-run", &["Enter"]),
+                    wait_for_within("launched", "Waiting for 2 background agents", 60_000),
+                    keys("down-1", &["Down"]),
+                    keys("down-2", &["Down"]),
+                    keys("open", &["Enter"]),
+                    wait_for("view", "Message @general-purpose"),
+                    keys("ctrl-o", &["Ctrl+O"]),
+                    wait_for("transcript", "Showing detailed transcript"),
+                    keys("press-leave", &["Ctrl+C"]),
+                    wait_for("left", "Message @general-purpose"),
+                    keys("press-stop", &["Ctrl+C"]),
+                    wait_for_within("told", "WAS_TOLD", 60_000),
+                    keys("press-others", &["Ctrl+C"]),
+                    wait_for("others", "Background agents stopped"),
+                    wait_gone("disarmed", HINT),
+                ]
+            },
+            Vec::new(),
+        );
+        let states = |step: &str| {
+            let rows = left.rows(step);
+            assert!(
+                !rows.concat().contains(HINT),
+                "{settings} {step}: {rows:#?}"
+            );
+            ["Alpha task", "Beta task"].map(|task| {
+                let row = |row: &&String| row.contains("general-purpose") && row.contains(task);
+                let row = rows.iter().rfind(row);
+                let row = row.unwrap_or_else(|| panic!("{settings} {step}: {rows:#?}"));
+                row.contains("stopped")
+            })
+        };
+        assert_eq!(states("left"), [false, false], "{settings}");
+        assert_eq!(states("told"), [true, false], "{settings}");
+        assert_eq!(states("disarmed"), [true, true], "{settings}");
+        let rows = left.rows("told").concat();
+        assert!(rows.contains("Agent \"Alpha task\" was stopped by user"));
+        assert!(!rows.contains("Background agents stopped"), "{settings}");
+        let mut main = (left.bodies.iter()).filter(|body| body.to_string().contains(MAIN));
+        let told = main.next_back().unwrap()["messages"].to_string();
+        assert!(told.contains("toolu_alpha") && told.contains("was stopped by user"));
+        assert!(!told.contains("Beta task\\\" was stopped"), "{told}");
+    }
+}
+
 /// fixtures/background/draft-interrupt-120x40.json, agent-one-late, agent-one-up and
 /// classic-agent-one-late: in both renderers the first Ctrl+C on a draft clears it and leaves the
 /// agent at work, Up brings the draft back, and once it is cleared again the next Ctrl+C stops

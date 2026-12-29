@@ -113,20 +113,20 @@ pub struct Composer {
     /// arms clearing again.
     redrawn_clearing: bool,
     /// The texts this composer added to the history, oldest first: what Up recalls. The same
-    /// text as the last is not added again. History from earlier launches is not measured and
-    /// not recalled.
+    /// text as the last is not added again. The lines of earlier launches, which the recorded Up
+    /// recalls (draft-interrupt-120x40.json, idle-one-relaunch), are not here.
     history: Vec<Draft>,
     /// When each history entry was added, for the ages the history search shows.
     history_at: Vec<Instant>,
     /// Up and Down skip prompts taken back from the queue. The history file and Ctrl+R
     /// still see the original entries.
-    recall_order: Vec<RecallEntry>,
+    recall_order: Vec<Recall>,
     /// The history search Ctrl+R opened, while it is open.
     search: Option<history_search::Search>,
     /// The draft Ctrl+S stashed, which the next submit brings back.
     stashed: Option<Draft>,
     /// The draft Ctrl+C cleared, and whether it was in shell mode, until Up brings it back or
-    /// another clearing or a sent line puts it in the history.
+    /// another clearing or a sent line puts it among what Up recalls.
     cleared: Option<(Draft, bool)>,
     /// The drafts Ctrl+_ goes back to, oldest first, and when the last was kept.
     undo: Vec<Draft>,
@@ -155,11 +155,15 @@ pub struct Composer {
     shell_commands: Vec<String>,
 }
 
-/// Repeated submissions can share a history entry. Taking one back keeps the earlier one.
+/// One of the entries Up recalls.
 #[derive(Debug)]
-struct RecallEntry {
-    at: usize,
-    submitted: bool,
+enum Recall {
+    /// The history's entry `at`. Repeated submissions can share one. Taking one back keeps the
+    /// earlier one.
+    Line { at: usize, submitted: bool },
+    /// A draft Ctrl+C cleared, one of shell mode with its '!'. It is no entry of the history:
+    /// neither its file nor Ctrl+R has it.
+    Cleared(Draft),
 }
 
 /// A history entry shown in place of the draft: its place counted from the newest (1), its
@@ -2937,12 +2941,16 @@ bravo bottom row";
                 at += Duration::from_secs(2);
                 composer.idle_until(at);
                 match *after {
+                    "again" => typed(&mut composer, first, at),
                     "second" => typed(&mut composer, "draft two", at),
                     "other" => typed(&mut composer, "Other.", at),
-                    // The history file never gets it: the recorded ones hold the sent lines alone.
+                    // The history file has the sent lines alone, in the recorded ones too.
                     _ => {
+                        let line = composer.draft().clone();
                         let effects = press(&mut composer, *key, at);
-                        assert!(!effects.contains(&Effect::History(first.into())), "{name}");
+                        let kept = effects.iter().filter(|it| matches!(it, Effect::History(_)));
+                        let sent = (*key == Key::Enter).then_some(Effect::History(line));
+                        assert!(kept.eq(&sent), "{name} {after}: {effects:?}");
                     }
                 }
                 let shown = (composer.draft().text(), composer.history_label());
@@ -3009,6 +3017,90 @@ bravo bottom row";
                 ("up-3", up),
             ],
         );
+        run(
+            "idle-one-same",
+            sent,
+            "draft one",
+            &[
+                ("press-1", c),
+                ("again", c),
+                ("send", Key::Enter),
+                ("up-1", up),
+                ("up-2", up),
+            ],
+        );
+        run(
+            "idle-one-ctrlp",
+            sent,
+            "draft one",
+            &[("press-1", c), ("ctrl-p", Key::CtrlP)],
+        );
+    }
+
+    /// draft-interrupt-120x40.json, idle-one-search: Ctrl+R has the sent lines alone, and so has
+    /// Tab in shell mode (chunk-7efwbsvy.js, `tit`).
+    #[test]
+    fn the_search_and_a_shell_draft_have_no_cleared_draft() {
+        let mut at = Instant::now();
+        let mut composer = fresh();
+        typed(&mut composer, "Run it.", at);
+        press(&mut composer, Key::Enter, at);
+        for text in ["draft one", "!echo hi", "draft two"] {
+            typed(&mut composer, text, at);
+            at += Duration::from_secs(2);
+            press(&mut composer, Key::CtrlC, at);
+        }
+        composer.open_search();
+        let (rows, _) = composer.search_rows(WIDTH, at).unwrap();
+        let found = |text: &str| rows.iter().any(|row| row.contains(text));
+        assert!(
+            found("Run it.") && !found("draft") && !found("echo"),
+            "{rows:#?}"
+        );
+        composer.search_cancel();
+        typed(&mut composer, "!ec", at);
+        assert_eq!(composer.shell_suggestion(), None);
+    }
+
+    /// draft-interrupt-120x40.json, idle-paste-up: pasted text comes back as its placeholder,
+    /// whole. One that holds a secret comes back once, and no later Up, Ctrl+R or file has it.
+    #[test]
+    fn up_brings_cleared_pasted_text_back() {
+        let secret = format!("key sk-ant-api03-{}\n", "A1b2C3d4".repeat(12)).repeat(12);
+        for (text, recalled) in [("PASTED\n".repeat(12), true), (secret, false)] {
+            let mut at = Instant::now();
+            let mut composer = fresh();
+            typed(&mut composer, "see ", at);
+            composer.handle(Input::Paste(text), at, WIDTH, ROWS);
+            let pasted = composer.draft().clone();
+            assert_eq!(pasted.text().lines().count(), 1, "{}", pasted.text());
+            assert!(press(&mut composer, Key::CtrlC, at).is_empty());
+            press(&mut composer, Key::Up, at);
+            assert_eq!(composer.draft(), &pasted);
+            at += Duration::from_secs(2);
+            assert!(press(&mut composer, Key::CtrlC, at).is_empty());
+            typed(&mut composer, "Other.", at);
+            press(&mut composer, Key::Enter, at);
+            press(&mut composer, Key::Up, at);
+            assert_eq!(composer.draft().text(), "Other.");
+            press(&mut composer, Key::Up, at);
+            assert_eq!(composer.draft() == &pasted, recalled);
+        }
+    }
+
+    /// draft-interrupt-120x40.json, agent-vimnormal-late: `k` in Vim's normal mode brings it back.
+    #[test]
+    fn k_brings_a_cleared_draft_back_in_normal_mode() {
+        let now = Instant::now();
+        let mut composer = fresh();
+        composer.set_vim(&serde_json::Map::new());
+        typed(&mut composer, "draft one", now);
+        press(&mut composer, Key::Esc, now);
+        press(&mut composer, Key::CtrlC, now);
+        assert!(composer.draft().is_empty());
+        press(&mut composer, Key::Char('k'), now + Duration::from_secs(2));
+        assert_eq!(composer.draft().text(), "draft one");
+        assert_eq!(composer.vim_mode(), Some("NORMAL"));
     }
 
     /// draft-interrupt-120x40.json, agent-blank-up: a cleared draft of blanks does not come back.
