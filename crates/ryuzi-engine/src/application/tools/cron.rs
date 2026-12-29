@@ -1050,8 +1050,8 @@ impl<E: Effects> Actions<E> {
     /// keeps, or a durable one made in a Session that this process has or had in hand, whichever
     /// way it left that. The durable job of any other Session holds nothing of these.
     pub(super) fn holds_own_job(&self) -> bool {
-        let made_here = |made: &String| self.had.contains(made);
-        let own = |job: &Job| !job.durable || job.session.as_ref().is_some_and(made_here);
+        let had = |made: &String| self.had.contains(made);
+        let own = |job: &Job| !job.durable || job.session.as_ref().is_some_and(had);
         let missed = || self.judged().cron.watch().missed.iter().any(own);
         self.next_due(|job| job.agent.is_none() && own(job))
             .is_some()

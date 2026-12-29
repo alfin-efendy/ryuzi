@@ -13,7 +13,7 @@ use crate::common::OFFERED;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::Path;
-use std::process::Stdio;
+use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
 const MODEL: &str = "claude-opus-5-5";
@@ -47,35 +47,57 @@ fn main_requests(mock: &MockProvider) -> Vec<Value> {
 }
 
 /// When the wake-up of a run comes: after how many requests of the main Model it is all the run
-/// waits for, once stderr holds this too.
+/// waits for, once its output holds this too.
 type Wakes<'a> = (usize, &'a str);
 
-/// Stands in for the minute or two that a run waits for its wake-up: moves the run's `clock` to
-/// half a minute before that, which brings no request, and then past it.
-fn passes(mock: &MockProvider, clock: &Path, errors: &Path, (before, told): Wakes<'_>) {
-    let began = Instant::now();
-    let requests = loop {
-        let requests = main_requests(mock);
-        let errors = fs::read_to_string(errors).unwrap_or_default();
-        if requests.len() >= before && errors.contains(told) {
-            break requests;
+/// How long before its time a wake-up is checked not to have come. It may not come this late.
+const MARGIN: Duration = Duration::from_secs(30);
+
+/// Stands in for the minute or two that a run which `began` then waits for its wake-up: moves the
+/// run's `clock` to [`MARGIN`] before that, which brings no request, and then past it, which
+/// brings one.
+fn passes(
+    mock: &MockProvider,
+    (began, clock): (Instant, &Path),
+    output: impl Fn() -> String,
+    (before, told): Wakes<'_>,
+) {
+    let comes = |requests: usize, told: &str, within: Duration| {
+        let since = Instant::now();
+        while main_requests(mock).len() < requests || !output().contains(told) {
+            assert!(
+                since.elapsed() < within,
+                "{} of {requests} requests: {}",
+                main_requests(mock).len(),
+                output()
+            );
+            std::thread::sleep(Duration::from_millis(20));
         }
-        assert!(
-            began.elapsed() < Duration::from_secs(60),
-            "{} requests: {errors}",
-            requests.len()
-        );
-        std::thread::sleep(Duration::from_millis(20));
     };
-    let last = requests.last().unwrap()["messages"].to_string();
+    comes(before, told, Duration::from_secs(60));
+    let last = main_requests(mock).last().unwrap()["messages"].to_string();
     let (_, result) = last.rsplit_once("Next wakeup scheduled for ").unwrap();
     let (_, wait) = result.split_once(" (in ").unwrap();
     let wait: u64 = wait.split_once("s)").unwrap().0.parse().unwrap();
     assert!(wait >= 60, "{wait}");
-    fs::write(clock, (wait - 30).to_string()).unwrap();
+    // The call was made after the run began, so what has passed since cannot bring the time nearer
+    // than the margin, however slow the machine is.
+    let ahead = (Duration::from_secs(wait) - MARGIN).saturating_sub(began.elapsed());
+    fs::write(clock, ahead.as_secs().to_string()).unwrap();
     std::thread::sleep(Duration::from_secs(3));
     assert_eq!(main_requests(mock).len(), before, "the wake-up came early");
     fs::write(clock, (wait + 1).to_string()).unwrap();
+    comes(before + 1, "", MARGIN - Duration::from_secs(5));
+}
+
+/// The running binary, killed should the test fail.
+struct Running(Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
 }
 
 /// One finished run of a recorded case: its output, and the bodies of the main Model's requests.
@@ -169,35 +191,38 @@ impl Run {
             let key = key.replacen("CLAUDE_CODE_", "RYUZI_", 1);
             command.env(key, value.as_str().unwrap());
         }
-        let (clock, errors) = (dirs.harness().join("clock"), dirs.harness().join("stderr"));
-        let mut child = command
-            .env("RYUZI_TEST_CLOCK", &clock)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(fs::File::create(&errors).unwrap())
-            .spawn()
-            .expect("launch the packaged binary");
-        drop(child.stdin.take());
-        let output = std::thread::scope(|scope| {
-            let run = scope.spawn(|| child.wait_with_output());
-            if let Some(wakes) = wakes {
-                passes(&mock, &clock, &errors, wakes);
-            }
-            run.join().unwrap().unwrap()
-        });
-        let stderr = fs::read_to_string(&errors).unwrap();
-        assert_eq!(output.status.code(), Some(0), "{stderr}");
+        let [clock, stdout, stderr] =
+            ["clock", "stdout", "stderr"].map(|name| dirs.harness().join(name));
+        let began = Instant::now();
+        let mut running = Running(
+            command
+                .env("RYUZI_TEST_CLOCK", &clock)
+                .stdin(Stdio::piped())
+                .stdout(fs::File::create(&stdout).unwrap())
+                .stderr(fs::File::create(&stderr).unwrap())
+                .spawn()
+                .expect("launch the packaged binary"),
+        );
+        drop(running.0.stdin.take());
+        let read = |file: &Path| String::from_utf8_lossy(&fs::read(file).unwrap()).into_owned();
+        if let Some(wakes) = wakes {
+            passes(
+                &mock,
+                (began, &clock),
+                || read(&stdout) + &read(&stderr),
+                wakes,
+            );
+        }
+        let status = running.0.wait().unwrap();
+        let (stdout, stderr) = (read(&stdout), read(&stderr));
+        assert_eq!(status.code(), Some(0), "{stderr}");
         let bodies = mock
             .finish()
             .iter()
             .map(|request| serde_json::from_str::<Value>(request["bodyUtf8"].str()).unwrap())
             .filter(|body| body["model"] == MODEL && body.get("tools").is_some())
             .collect();
-        let run = Run {
-            stdout: String::from_utf8(output.stdout).unwrap(),
-            bodies,
-        };
-        (run, stderr)
+        (Run { stdout, bodies }, stderr)
     }
 
     fn stream(case: &Value) -> Run {
@@ -529,7 +554,8 @@ fn cron_list_shows_the_pending_wake_up() {
 #[test]
 fn a_print_run_waits_for_its_wake_up() {
     let recorded = case("wakeup", "print-fire");
-    let (run, stderr) = Run::launch(&recorded, &STREAM, Some((2, "")));
+    let ended = r#""result":"SCHEDULED-PRINT""#;
+    let (run, stderr) = Run::launch(&recorded, &STREAM, Some((2, ended)));
     assert_eq!(stderr, "");
     assert_eq!(run.bodies.len(), 3);
     assert_eq!(run.last_texts(3), ["check the build"]);

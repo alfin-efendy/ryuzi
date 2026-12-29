@@ -1878,27 +1878,35 @@ mod tests {
             actions.set_shell_mode(armed);
             actions.observed_turn_begins(&Message::User("Task".into()), true);
             let observer = actions.tap.as_ref().unwrap().observers[0].clone();
-            let segment = Segment {
-                items: Vec::new(),
-                prompt: Some("Task".into()),
-                opens: true,
-            };
-            observing.post(&observer, segment);
-            actions.set_shell_mode(began);
-            let mut other = Memory::default();
-            let (mut worker, ..) = observer.next(&observing, &mut other, home).unwrap();
-            worker.judged().agents = Scope::Child(vec!["Write"]);
-            actions.set_shell_mode(Mode::Plan);
-            let input = r#"{"file_path":"D:\\p\\ws\\a.txt","content":"x"}"#;
-            let what = format!("armed in {armed:?}, type {named:?}, began in {began:?}");
-            match worker.check(&call("w", "Write", input)) {
-                Check::Ask(_) => assert!(asks, "{what}: asks"),
-                Check::ModeDenied(refused) => {
-                    assert!(!asks, "{what}: {}", refused.content);
-                    let expected = "Permission to use Write has been denied. ";
-                    assert!(refused.content.starts_with(expected), "{}", refused.content);
+            // That delivery, and then one to the same observer that begins in plan.
+            for (began, asks) in [(began, asks), (Mode::Plan, true)] {
+                let segment = Segment {
+                    items: Vec::new(),
+                    prompt: Some("Task".into()),
+                    opens: true,
+                };
+                observing.post(&observer, segment);
+                actions.set_shell_mode(began);
+                let mut other = Memory::default();
+                let (mut worker, ..) = observer.next(&observing, &mut other, home).unwrap();
+                worker.judged().agents = Scope::Child(vec!["Write"]);
+                actions.set_shell_mode(Mode::Plan);
+                let input = r#"{"file_path":"D:\\p\\ws\\a.txt","content":"x"}"#;
+                let what = format!("armed in {armed:?}, type {named:?}, began in {began:?}");
+                match worker.check(&call("w", "Write", input)) {
+                    Check::Ask(_) => assert!(asks, "{what}: asks"),
+                    Check::ModeDenied(refused) => {
+                        assert!(!asks, "{what}: {}", refused.content);
+                        let expected = "Permission to use Write has been denied. ";
+                        assert!(refused.content.starts_with(expected), "{}", refused.content);
+                    }
+                    other => panic!("{what}: {other:?}"),
                 }
-                other => panic!("{what}: {other:?}"),
+                // Back in default, only what it is held to keeps one from asking.
+                actions.set_shell_mode(Mode::Default);
+                let check = worker.check(&call("w", "Write", input));
+                let asks = began != Mode::DontAsk;
+                assert_eq!(matches!(check, Check::Ask(_)), asks, "{what}: {check:?}");
             }
         }
     }

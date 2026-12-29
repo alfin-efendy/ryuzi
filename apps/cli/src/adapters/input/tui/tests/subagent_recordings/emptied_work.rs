@@ -180,6 +180,40 @@ fn a_saved_job_is_asked_about_after_another_session_was_resumed() {
     }
 }
 
+/// A Session that the person declined to resume was never in hand here: its saved job is asked about
+/// once /resume went there, and not before.
+#[test]
+fn a_saved_job_of_a_session_that_resume_did_not_go_to_is_not_asked_about() {
+    const OTHER: &str = "0b5f6a52-6a0e-4c53-9d0c-3f1f2a7f9e11";
+    for resumes in [false, true] {
+        let scratch = Scratch::new("emptied-job-declined");
+        let mut boot = Boot::default();
+        let (mut shell, record, _second) = with_second(&mut boot, &scratch);
+        let journal = |id: &str| crate::adapters::output::journal::path(&scratch.0, &scratch.0, id);
+        std::fs::copy(journal(REWIND_ID), journal(OTHER)).unwrap();
+        Rewind.empties(&mut shell, &scratch);
+        shell.enter("/model openai::far");
+        assert!(moved(&shell));
+        let ask = |_: &Shell<'_>, dialog: &Dialog| {
+            assert!(matches!(dialog, Dialog::Transfer(_)));
+            Ok(match resumes {
+                true => Said::Proceed,
+                false => Said::Erase(quit(0)),
+            })
+        };
+        let resumed = shell.resume_selected(Resume::Previous(OTHER.into()), None, ask);
+        assert_eq!(resumed.unwrap(), resumes);
+        save_job(&record, &scratch, OTHER);
+        if resumes {
+            Rewind.empties(&mut shell, &scratch);
+        }
+        let first = record.provider.requests()[0].model.clone();
+        shell.enter(&format!("/model anthropic::{first}"));
+        assert_eq!(question(&shell).is_some(), resumes);
+        assert_eq!(moved(&shell), resumes);
+    }
+}
+
 /// One of another Session, perhaps of an earlier day, is not asked about at each change.
 #[test]
 fn a_saved_job_of_another_session_is_not_asked_about() {
