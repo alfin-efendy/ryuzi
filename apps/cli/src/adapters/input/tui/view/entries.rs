@@ -172,7 +172,8 @@ mod tests {
     /// is left over.
     #[test]
     fn a_change_of_the_entries_moves_the_printed_count() {
-        let cases: [(&str, fn(&mut Entries), &[&str]); 11] = [
+        type Case = (&'static str, fn(&mut Entries), &'static [&'static str]);
+        let cases: [Case; 11] = [
             (
                 "one for two",
                 |e| drop(e.splice(1..3, [row("x")])),

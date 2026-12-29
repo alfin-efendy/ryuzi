@@ -3456,7 +3456,6 @@ impl Shell<'_> {
                     screen: Screen::Fullscreen(terminal),
                     shown: None,
                     message: Some(view::FULLSCREEN_ON),
-                    ..drawing
                 });
             }
             drop(terminal);
