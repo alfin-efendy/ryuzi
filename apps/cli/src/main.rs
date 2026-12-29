@@ -13,6 +13,7 @@ use adapters::output::anthropic::Anthropic;
 use adapters::output::antigravity::Antigravity;
 use adapters::output::assembly as assembly_files;
 use adapters::output::credentials::{Memory, Protected};
+use adapters::output::git::worktree::cleanup;
 use adapters::output::openai::OpenAi;
 use adapters::output::opencode::{OpenCode, OpenCodeGo};
 use adapters::output::plugins::marketplaces;
@@ -769,6 +770,7 @@ fn launch() -> ExitCode {
             let seen = files::Seen::default();
             let attach = |prompt: &str| seen.attachments(prompt, &workspace);
             let updates = marketplaces::update_in_background(&workspace);
+            cleanup::start(&workspace, |line| debug::log(Level::Debug, line));
             let code = print::run(launch, &notices, configured, &plugins, &attach);
             drop(updates);
             drop(assembled);

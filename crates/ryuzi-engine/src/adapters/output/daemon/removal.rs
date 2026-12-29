@@ -223,6 +223,13 @@ pub(in crate::adapters::output) fn shared(path: &Path) -> bool {
     sessions.any(|record| record["pid"] != own)
 }
 
+/// Whether a live Session, one of this process too, works in the folder `path` or below it. Print
+/// mode registers no Session.
+pub(in crate::adapters::output) fn occupied(path: &Path) -> bool {
+    Profile::current()
+        .is_some_and(|profile| !working_in(&profile, &path.to_string_lossy()).is_empty())
+}
+
 /// The live Session that works in the folder `path` or below it, as the refusal describes it.
 fn occupant(profile: &Profile, path: &str) -> Option<String> {
     (working_in(profile, path).into_iter().next()).map(|record| match record["jobId"].as_str() {

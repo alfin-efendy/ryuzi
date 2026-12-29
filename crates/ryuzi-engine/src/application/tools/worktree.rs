@@ -477,6 +477,12 @@ impl<E: Effects> Actions<E> {
         found: worktree::Found,
     ) -> (ToolResult, Report) {
         let left = self.worktree();
+        if !self.effects.enter_worktree(&found.path) {
+            let text = worktree::unregistered(&found.path, &found.repository);
+            let record = json!(format!("Error: {text}"));
+            let result = ToolResult::ran(&call.id, text, Some(true));
+            return (result, Report::Worktree { grant, record });
+        }
         if let Some(left) = &left {
             if let Err(error) = self.effects.unlock_worktree(left) {
                 return (

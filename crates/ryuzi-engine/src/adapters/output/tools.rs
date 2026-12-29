@@ -1063,6 +1063,15 @@ impl Effects for Local {
         super::git::worktree::find(working, path)
     }
 
+    fn enter_worktree(&mut self, path: &Path) -> bool {
+        super::git::worktree::cleanup::enter(path)
+    }
+
+    fn hold_agent_worktree(&mut self, path: &Path) -> Option<Box<dyn std::any::Any + Send>> {
+        let held = super::git::worktree::cleanup::hold(path, std::process::id())?;
+        Some(Box::new(AgentLock(held)))
+    }
+
     fn unlock_worktree(&mut self, session: &worktree::Session) -> Result<(), String> {
         super::git::worktree::unlock(session)
     }

@@ -92,6 +92,27 @@ pub fn agent_name(id: &str) -> String {
     format!("agent-{id}")
 }
 
+/// Whether `name` is one that Ryuzi gives the worktree of an agent, and nothing else: that of
+/// [`agent_name`] for a sub-agent's ID, `a` and 16 hexadecimal digits, or for an agent of a
+/// workflow the ID of its run, `wf_` and 8 and 3 hexadecimal digits, and the agent's number.
+pub fn is_agents(name: &str) -> bool {
+    let digits = |text: &str, count: usize| {
+        let hexadecimal = |c| matches!(c, b'0'..=b'9' | b'a'..=b'f');
+        text.len() == count && text.bytes().all(hexadecimal)
+    };
+    if let Some(id) = name.strip_prefix("agent-a") {
+        return digits(id, 16);
+    }
+    let parts = name.strip_prefix("wf_").map(|run| run.split('-').collect());
+    match parts.unwrap_or_else(Vec::new)[..] {
+        [run, more, agent] => {
+            let number = !agent.is_empty() && agent.bytes().all(|c| c.is_ascii_digit());
+            digits(run, 8) && digits(more, 3) && number
+        }
+        _ => false,
+    }
+}
+
 /// The reason of the git lock a sub-agent holds on the worktree made for it while it runs
 /// (subagent-worktree-print.json, fg-lock; ADR 0087 as amended).
 pub fn agent_lock_reason(name: &str, pid: u32) -> String {
@@ -678,6 +699,36 @@ mod tests {
         assert!(refusal("x/.GIT.")
             .unwrap()
             .contains("\".GIT.\" is a reserved git directory name"));
+    }
+
+    /// Only the whole name as Ryuzi gives it to an agent's worktree counts: a person may give a
+    /// worktree a name that is like one.
+    #[test]
+    fn an_agents_name_is_told_from_every_other() {
+        let id = agent_name("a00000000000000ff");
+        for name in [&id[..], "wf_1a2b3c4d-5e6-0", "wf_1a2b3c4d-5e6-12"] {
+            assert!(is_agents(name), "{name}");
+        }
+        for name in [
+            "",
+            "mywork",
+            "agent-mywork",
+            "agent-a00000000000000f",
+            "agent-a00000000000000fff",
+            "agent-a00000000000000FF",
+            "agent-b00000000000000ff",
+            "agent-aworker-00000000000000ff",
+            "agent-a00000000000000ff+x",
+            "xagent-a00000000000000ff",
+            "wf_1-1",
+            "wf_1a2b3c4d-5e6",
+            "wf_1a2b3c4d-5e6-",
+            "wf_1a2b3c4d-5e6-1x",
+            "wf_1a2b3c4d-5e6-1-1",
+            "wf_1A2B3C4D-5e6-1",
+        ] {
+            assert!(!is_agents(name), "{name}");
+        }
     }
 
     #[test]
