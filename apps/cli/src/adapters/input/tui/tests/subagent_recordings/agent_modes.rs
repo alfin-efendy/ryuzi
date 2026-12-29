@@ -882,7 +882,6 @@ fn sub_agents_that_ask_end_with_the_shell() {
     shell.wait(|shell| record.provider.requests().len() == 4 && !shell.conversation.busy());
     shell.wait(|shell| shell.conversation.panel(WIDTH).is_some());
     drop(shell);
-    drop(boot);
     assert_eq!(record.provider.requests().len(), 4);
     for id in IDS {
         assert!(record.file(&format!(r"D:\p\ws\{id}.txt")).is_none());
