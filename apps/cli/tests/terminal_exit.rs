@@ -29,9 +29,9 @@ use common::mock::MockProvider;
 use common::shell::{
     acting, assert_drawn_cursor, assert_restored, assert_rows, assert_shell_modes, busy_failure,
     composer_header, drawn_rows, exit_after_first_ctrl_c, exit_by_ctrl_c_twice, exit_failure,
-    exit_pair_failure, keys, keys_apart, post, quick, row, sleep, substitute, terminate,
-    terminate_when_raw, text, wait_exit, wait_for, wait_for_inverse, wait_gone, Capture, Probe,
-    Step, EXIT_FIRST, PRODUCT, VERSION,
+    exit_pair_failure, hint_ran_out, keys, keys_apart, post, quick, row, sleep, substitute,
+    terminate, terminate_when_raw, text, wait_exit, wait_for, wait_for_inverse, wait_gone, Capture,
+    Probe, Step, EXIT_FIRST, PRODUCT, VERSION,
 };
 
 const SIZE: (usize, usize) = (120, 40);
@@ -635,6 +635,17 @@ fn a_shell_slow_with_most_of_its_input_fails() {
     assert_eq!(handled(&[(1_900, 29); 9]), None);
 }
 
+/// A second press that arrived within the window but was taken up after it can end a frame without
+/// the first one's hint. One taken up in time cannot.
+#[test]
+fn a_hint_runs_out_before_a_late_second_press() {
+    assert!(hint_ran_out(&[(0, 5), (790, 830)]));
+    assert!(hint_ran_out(&[(0, 5), (2_000, 2_005), (2_300, 2_900)]));
+    assert!(!hint_ran_out(&[(0, 5), (300, 305)]));
+    assert!(!hint_ran_out(&[(0, 5), (2_000, 2_005), (2_300, 2_305)]));
+    assert!(!hint_ran_out(&[(0, 900)]));
+}
+
 /// A shell that takes each key a second late still has drawn it on the screen of the key's step,
 /// and two presses with a step's wait between them, further apart than the window, are followed
 /// by a pair in time.
@@ -828,12 +839,13 @@ fn forced_termination_strikes_and_fallback() {
     assert_eq!(capture.exit_code(), 0, "{context}");
     let mut expected = notice_2.clone();
     expected.extend(classic_top(&shown));
-    expected.push(CTRL_C_HINT.into());
-    assert_eq!(after_shell(&capture), expected, "{context}");
     let after = capture.screen("exit");
+    let hint = capture.last_hint(after, CTRL_C_HINT, common::shell::DEFAULT_FOOTER);
+    expected.push(hint.into());
+    assert_eq!(after_shell(&capture), expected, "{context}");
     assert_restored(after, context);
     let footer = (0..SIZE.1)
-        .rfind(|index| row(after, *index) == CTRL_C_HINT)
+        .rfind(|index| row(after, *index) == hint)
         .expect("the footer");
     assert_eq!(
         after["cursor"]["row"].integer() as usize,
@@ -853,7 +865,9 @@ fn forced_termination_strikes_and_fallback() {
     let capture = probe.launch_under_cmd(&workspace, SIZE, &ctrl_c_twice());
     let context = "turned off";
     let mut expected = classic_top(&shown);
-    expected.push(CTRL_C_HINT.into());
+    let after = capture.screen("exit");
+    let hint = capture.last_hint(after, CTRL_C_HINT, common::shell::DEFAULT_FOOTER);
+    expected.push(hint.into());
     assert_eq!(after_shell(&capture), expected, "{context}");
     assert_eq!(
         boot_keys(&probe),
@@ -2259,7 +2273,13 @@ fn assert_classic_relaunch(
     assert!(expect["exit"].str().contains(
         "the classic frame stays with the footer '  Press Ctrl-C again to exit{pad}◐ medium · /effort'"
     ));
-    expected.push(classic_footer(CTRL_C_HINT, EFFORT));
+    let hint = classic_footer(CTRL_C_HINT, EFFORT);
+    let footer = classic_footer(common::shell::DEFAULT_FOOTER, EFFORT);
+    expected.push(
+        capture
+            .last_hint(capture.screen("exit"), &hint, &footer)
+            .into(),
+    );
     assert_eq!(after_shell(capture), expected, "{context}");
 }
 

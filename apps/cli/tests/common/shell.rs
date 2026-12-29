@@ -617,6 +617,13 @@ pub fn exit_failure(records: &[Json], inputs: &[Json], reads: &[i64]) -> Option<
         .find_map(|failure| failure)
 }
 
+/// Whether the hint of a first Ctrl+C was over when the shell took the second up, of the presses
+/// that (arrived, were taken up) at `presses`. One that arrived within the window ends the program
+/// however late a busy shell takes it up, and the last frame can then lack the hint.
+pub fn hint_ran_out(presses: &[(i64, i64)]) -> bool {
+    matches!(presses, [.., (first, _), (_, last)] if last - first > EXIT_WINDOW_MS - READ_SLACK_MS)
+}
+
 /// Why a launch fails whose shell reported `handled` (crates/ryuzi-engine/src/adapters/output/
 /// process.rs, `report_input_read`): one of its inputs waited for longer than [`BUSY_MS`] until
 /// the shell had handled it, or most of them for longer than [`SLOW_MS`], while the machine had
@@ -1507,6 +1514,19 @@ impl Capture {
             let mut next = || fields.next()?.ok();
             Some((next()? - start, next()? - start, next()?))
         })
+    }
+
+    /// What a Ctrl+C pair left in the hint's row of the last frame, which `screen` shows: `hint`, or
+    /// `footer` again where a row is that and the hint's time was over ([`hint_ran_out`]).
+    pub fn last_hint<'a>(&self, screen: &Json, hint: &'a str, footer: &'a str) -> &'a str {
+        let presses: Vec<(i64, i64)> = (self.interrupt_times())
+            .map(|(arrived, taken, _)| (arrived, taken))
+            .collect();
+        let shown = (0..screen["rows"].array().len()).any(|index| row(screen, index) == footer);
+        match shown && hint_ran_out(&presses) {
+            true => footer,
+            false => hint,
+        }
     }
 
     /// When the shell took the last Ctrl+C up, in harness times.
