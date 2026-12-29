@@ -148,6 +148,17 @@ impl<'a> Scene<'a> {
         }
     }
 
+    /// The keys' clock comes to `ms`: a question that the draft held back until then opens.
+    fn pass(&mut self, ms: u64) {
+        let at = self.at(ms);
+        let typing = &mut self.shell.conversation.typing;
+        let held = typing.holds(at.min(typing.fixed_now.unwrap_or(self.start)));
+        typing.fixed_now = typing.fixed_now.max(Some(at));
+        if held && !typing.holds(at) {
+            self.settle();
+        }
+    }
+
     fn at(&self, ms: u64) -> Instant {
         self.start + Duration::from_millis(ms)
     }
@@ -166,6 +177,7 @@ impl<'a> Scene<'a> {
 
     /// `text` is read `ms` after the start, under the frame that stands.
     fn read(&mut self, ms: u64, text: &str) {
+        self.pass(ms);
         self.keyboard.read(text, self.at(ms));
     }
 
@@ -281,6 +293,8 @@ impl Asked<'_> {
         if !self.scene.pressed.borrow().is_empty() {
             return End::Undrawn;
         }
+        // The person leaves the draft alone.
+        self.scene.pass(1_000_000);
         let shell = &mut self.scene.shell;
         shell.wait(|s| {
             s.conversation.modal() || !s.conversation.busy() && s.conversation.agent_count() == 0
@@ -401,20 +415,21 @@ fn a_down_split_by_a_later_frame_still_leads_to_no() {
     });
 }
 
-/// A key read before the prompt was drawn is the composer's. What is typed in one go with it
-/// approves nothing, and the same key does after a pause.
+/// A key read before the prompt was drawn is the composer's, and the prompt waits for the draft:
+/// what is typed in one go with it is the composer's too, and the same key answers after a pause.
 #[test]
 fn an_enter_in_one_go_with_a_key_for_the_composer_approves_nothing() {
-    for answer in ["\r", "1"] {
+    for (answer, draft) in [("\r", ""), ("1", "x1")] {
         for (paused, end) in [(false, End::Asks), (true, End::Approved)] {
             all_end(end, |scene| {
                 scene.read(0, "x");
                 scene.settle();
                 scene.press(600, answer);
+                assert!(!scene.asking());
                 if paused {
                     scene.press(600 + PAUSED, answer);
                 }
-                assert_eq!(scene.draft(), "x");
+                assert_eq!(scene.draft(), draft);
             });
         }
     }
@@ -462,7 +477,7 @@ fn a_digit_in_text_that_runs_on_over_the_prompt_approves_nothing() {
             scene.read(100 + index as u64 * 150, &key.to_string());
         }
         scene.settle();
-        assert_eq!(scene.draft(), "p");
+        assert_eq!(scene.draft(), "port is not x but 1");
     });
 }
 
@@ -523,12 +538,13 @@ fn a_key_read_under_the_first_frame_answers_at_once() {
     }
 }
 
-/// No needs no pause: it allows nothing, wherever the keys before it went.
+/// No needs no pause: it allows nothing, also after a key that was lost on the way.
 #[test]
-fn a_no_in_one_go_with_a_key_for_the_composer_is_taken() {
+fn a_no_in_one_go_with_a_lost_key_is_taken() {
     all_end(End::Refused, |scene| {
-        scene.read(0, "x");
-        scene.settle();
+        scene.read(0, "\x1b[");
+        step_to_draw(scene);
+        scene.press(0, "B");
         for (ms, key) in [(200, DOWN), (400, DOWN), (600, "\r")] {
             scene.press(ms, key);
         }
@@ -922,25 +938,27 @@ fn a_question_too_tall_for_the_screen_counts_the_keys_it_drops() {
 }
 
 /// A person who gives the same digit again and again is answered, as one who presses Enter again
-/// is, whether the key before it went to the composer or was lost on the way.
+/// is, when the key before it was lost on the way. After a key for the composer the prompt waits
+/// for as long as the digits come, and they stand in the draft.
 #[test]
 fn a_digit_given_again_counts_once_the_pause_is_over() {
-    for lose in [
-        |scene: &mut Scene<'_>| scene.read(0, "x"),
-        |scene: &mut Scene<'_>| {
-            scene.read(0, "\x1b[");
-            step_to_draw(scene);
-            scene.press(0, "B");
-        },
-    ] {
-        all_end(End::Approved, |scene| {
-            lose(scene);
-            scene.settle();
-            for ms in [700, 1400, 2100, 2800] {
-                scene.press(ms, "1");
-            }
-        });
-    }
+    let digits = |scene: &mut Scene<'_>| {
+        scene.settle();
+        for ms in [700, 1400, 2100, 2800] {
+            scene.press(ms, "1");
+        }
+    };
+    all_end(End::Approved, |scene| {
+        scene.read(0, "\x1b[");
+        step_to_draw(scene);
+        scene.press(0, "B");
+        digits(scene);
+    });
+    all_end(End::Asks, |scene| {
+        scene.read(0, "x");
+        digits(scene);
+        assert_eq!(scene.draft(), "x1111");
+    });
 }
 
 /// The export dialog lies over a background agent's prompt that the Enter of /export came too
@@ -987,6 +1005,7 @@ fn a_pause_that_the_reader_cannot_vouch_for_approves_nothing() {
         let mut asked = ask(Prompt::Permission, &mut boot);
         let scene = &mut asked.scene;
         for ((from, by), key) in [(down, "x"), (enter, "\r")] {
+            scene.pass(by);
             let (from, by) = (scene.at(from), scene.at(by));
             scene.keyboard.read_between(key, from, by);
             scene.settle();

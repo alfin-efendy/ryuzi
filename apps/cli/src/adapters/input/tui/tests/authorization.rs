@@ -3,7 +3,7 @@ use super::*;
 use serde_json::Value;
 
 #[track_caller]
-fn rows(shell: &Shell, expected: &Value) {
+pub(super) fn rows(shell: &Shell, expected: &Value) {
     let screen = shell.screen();
     for (index, row) in expected.as_object().unwrap() {
         let i = index.parse::<usize>().unwrap();
@@ -55,8 +55,14 @@ fn keys_before_question() {
             }
             // Only digit1-pre is known to have arrived during the hold. The capture
             // clock doesn't establish when the other keys were handled.
+            // Far enough ahead that no hold ends on the test's own clock.
+            let later = Instant::now() + HANGS;
             if outcome == "draft" {
-                shell.key(Key::Char('1'));
+                shell.input(Input::Key(Key::Char('1')), later, WIDTH, HEIGHT);
+                shell.take_until(|s| s.conversation.question_waits(Instant::now()));
+                rows(&shell, &steps["KEY_SENT"]);
+                shell.tick(later + Duration::from_millis(1500));
+                shell.conversation.drawn();
             }
             shell.wait(|s| s.conversation.panel(WIDTH).is_some());
             let check_question = |s: &Shell| {
@@ -95,7 +101,11 @@ fn keys_before_question() {
                     }
                 }
             }
-            shell.key(Key::Esc);
+            let escape = match outcome {
+                "draft" => later + HANGS,
+                _ => Instant::now(),
+            };
+            shell.input(Input::Key(Key::Esc), escape, WIDTH, HEIGHT);
             shell.wait(|s| !s.conversation.busy());
             // The settled cleanup snapshot follows both waits and the editor hint.
             shell

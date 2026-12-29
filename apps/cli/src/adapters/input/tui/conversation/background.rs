@@ -1851,7 +1851,8 @@ impl Conversation {
             self.panel = None;
         }
         let pressing = |read| now.saturating_duration_since(read) < ONE_GO;
-        if input_pending || self.panel.is_some() || self.last_key.is_some_and(pressing) {
+        let pressing = self.last_key.is_some_and(pressing) || self.typing.holds(now);
+        if input_pending || self.panel.is_some() || pressing {
             return shown.is_some();
         }
         let Some(release) = asked else {
@@ -2201,7 +2202,7 @@ impl Conversation {
             shown.any(|call| call.id == id)
         };
         changed |= self.agents.tell_left(shown, transcript);
-        if self.panel.is_some() {
+        if self.panel.is_some() || self.agents.deferred.is_some() {
             return changed || went;
         }
         while let Ok((id, event)) = self.agents.events.try_recv() {
@@ -2221,7 +2222,7 @@ impl Conversation {
             if workflow.is_none() && !listed && self.agents.mates.member(&id).is_none() {
                 continue;
             }
-            self.panel = Some(match event {
+            let asked = Some(match event {
                 Event::Ask(call, question, reply) => {
                     if question.mode_revision != tools::judged(&self.judgement).mode_revision {
                         let _ = reply.send(Answer::Recheck);
@@ -2251,6 +2252,10 @@ impl Conversation {
                 }
                 _ => unreachable!(),
             });
+            match self.typing.holds(now) {
+                true => self.agents.deferred = asked,
+                false => self.panel = asked,
+            }
             return true;
         }
         changed || went

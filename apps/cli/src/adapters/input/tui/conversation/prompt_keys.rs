@@ -62,7 +62,14 @@ impl Conversation {
             Some(_) => self.typed(read),
             // What was typed before a consent panel had stood for a moment did not come this far.
             None if self.history_frame().is_some() => Typed::After,
-            None => return true,
+            None => {
+                // The composer has the key, but a question waits: what is typed in one go with it,
+                // such as the repeats of a held Enter, must not answer that as it opens.
+                if input.types() && self.question_pending() {
+                    self.key_went_past(at + self.read_late);
+                }
+                return true;
+            }
         };
         let taken = match typed {
             Typed::Before => false,
@@ -108,6 +115,14 @@ impl Conversation {
     #[cfg(test)]
     pub fn typing_paused(&mut self) {
         self.one_go = None;
+    }
+
+    /// Opens the question that an early key put back, as if the last edit of the draft were long
+    /// ago: what guards it from the keys around its frame holds without that wait too.
+    #[cfg(test)]
+    pub fn reopen_prompt(&mut self) {
+        self.typing.left_alone();
+        self.show_waiting_prompt(Instant::now());
     }
 
     fn in_one_go(&self, at: Instant) -> bool {

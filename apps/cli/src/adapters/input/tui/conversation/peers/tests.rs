@@ -114,7 +114,8 @@ impl Receiver {
     }
 
     fn poll(&mut self) {
-        self.view.receive_peers(&mut self.transcript);
+        self.view
+            .receive_peers(Instant::now(), &mut self.transcript);
     }
 
     fn notices(&self) -> Vec<&str> {

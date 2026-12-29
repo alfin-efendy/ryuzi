@@ -695,13 +695,13 @@ fn cover(shell: &mut Shell) {
     for key in command.chain([Key::Enter]) {
         shell.read_input(Some(0), Input::Key(key), Instant::now(), WIDTH, HEIGHT);
     }
-    shell.conversation.show_waiting_prompt();
+    shell.conversation.reopen_prompt();
     assert!(
         !shell.conversation.prompt_owns_interrupt(None),
         "not covered"
     );
     shell.key(Key::Esc);
-    shell.conversation.show_waiting_prompt();
+    shell.conversation.reopen_prompt();
 }
 
 /// The prompt of a background agent, which no Turn holds, is covered and appears anew as well.
