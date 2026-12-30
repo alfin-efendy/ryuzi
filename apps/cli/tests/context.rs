@@ -215,17 +215,17 @@ fn run_in(dirs: FreshDirs, case: &Case) -> Run {
     }
 }
 
-/// Starts `command` with piped streams, writes `stdin` and closes it, and waits for the output.
+/// Starts `command` with [`common::stdin_for`] `stdin`, written and closed, and waits for the output.
 fn feed(command: &mut Command, stdin: &str) -> Output {
     let mut child = command
-        .stdin(Stdio::piped())
+        .stdin(common::stdin_for(stdin.as_bytes()))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .expect("launch the packaged binary");
-    let mut input = child.stdin.take().unwrap();
-    input.write_all(stdin.as_bytes()).unwrap();
-    drop(input);
+    if let Some(mut input) = child.stdin.take() {
+        input.write_all(stdin.as_bytes()).unwrap();
+    }
     child.wait_with_output().unwrap()
 }
 

@@ -78,7 +78,7 @@ impl<'a> Servers<'a> {
         }
     }
 
-    /// Adds the plugins' declared stdio servers after the shell's other launch servers.
+    /// Adds the plugins' declared servers after the shell's other launch servers.
     pub fn background(self, mut servers: Vec<mcp::StartupServer>) -> Vec<mcp::StartupServer> {
         servers.extend(mcp::Startup::plugin_servers(self.declared));
         servers

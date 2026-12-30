@@ -163,7 +163,7 @@ fn print(dirs: &FreshDirs, case: &Value, allowed: bool, port: String) -> Run {
         .env("ANTHROPIC_API_KEY", "sk-ant-mock-not-a-real-key")
         .env("C11_PEER_PORT", &port)
         .env("C11_HEADER", "from-env-1")
-        .stdin(Stdio::piped())
+        .stdin(common::stdin_for(b""))
         .output()
         .unwrap();
     let stdout = String::from_utf8(output.stdout).unwrap();

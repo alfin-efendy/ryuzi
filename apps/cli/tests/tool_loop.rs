@@ -1346,8 +1346,8 @@ fn git_bash_turn() -> MutexGuard<'static, ()> {
     GIT_BASH_RUNS.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Starts `command` with piped streams and stdin closed at once, and waits for its output, in
-/// the run's own turn.
+/// Starts `command` with piped streams and an empty stdin, and waits for its output, in the run's
+/// own turn.
 fn feed(command: &mut Command) -> Output {
     feed_timed(command).0
 }
@@ -1355,16 +1355,10 @@ fn feed(command: &mut Command) -> Output {
 fn feed_timed(command: &mut Command) -> (Output, Duration) {
     let _turn = git_bash_turn();
     let started = std::time::Instant::now();
-    let mut child = command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("launch the packaged binary");
-    drop(child.stdin.take());
-    let output = child
-        .wait_with_output()
-        .expect("wait for the packaged binary");
+    let output = command
+        .stdin(common::stdin_for(b""))
+        .output()
+        .expect("run the packaged binary");
     (output, started.elapsed())
 }
 

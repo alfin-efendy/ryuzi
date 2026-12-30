@@ -630,6 +630,8 @@ fn a_click_on_an_exit_choice_answers_as_enter_on_it_does() {
 /// The choices of /rewind for the last of `prompts` prompts; the second one changed a file.
 pub(super) fn rewinding<'a>(boot: &'a mut Boot, scratch: &Scratch, prompts: usize) -> Shell<'a> {
     let (mut shell, _) = panel::rewind_shell(boot, scratch, prompts);
+    // The panels of two runs are compared.
+    shell.conversation.hold_point_ages();
     shell.enter("/rewind");
     for key in [Key::Up, Key::Enter] {
         shell.screen();
@@ -699,6 +701,21 @@ fn rewind_clicks(label: &str, prompts: usize, chosen: &[(&str, char)], inputs: &
         click(&mut shell, (row, 8), SCREEN, shown + Duration::from_secs(1));
         assert_eq!(shell.conversation.panel(WIDTH), arrowed, "{option}");
     }
+}
+
+/// The two shells that [`rewind_clicks`] compares show the same age, also when the computer paused
+/// between them.
+#[test]
+fn the_age_of_a_prompt_stands_still_in_the_compared_panels() {
+    let scratch = Scratch::new("rewind-age");
+    let mut boot = Boot::default();
+    let mut shell = rewinding(&mut boot, &scratch, 1);
+    let shown = shell.conversation.panel(WIDTH);
+    shell.conversation.age_points(Duration::from_secs(1));
+    assert_eq!(shell.conversation.panel(WIDTH), shown);
+    // Without the hold the panel would tell them apart.
+    shell.conversation.age_points(Duration::from_secs(3600));
+    assert_ne!(shell.conversation.panel(WIDTH), shown);
 }
 
 /// dialog-option-clicks-120x40.json, the choices of /rewind: an option that is an input takes

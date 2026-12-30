@@ -377,7 +377,7 @@ fn mcp_prompt_submit_and_resource_name_120x40() {
         json!({"mcpServers":{"probe":server}}).to_string(),
     )
     .unwrap();
-    let project = mcp::project_stdio_servers(mcp::project_servers(&scratch.0).unwrap());
+    let project = mcp::project_configs(mcp::project_servers(&scratch.0).unwrap());
     let dialog = Dialog::ProjectMcp(&project[0].0);
     let mut console = terminal::scripted("");
     let mut focus = dialog.first_focus();
@@ -434,6 +434,72 @@ fn mcp_prompt_submit_and_resource_name_120x40() {
     );
 }
 
+/// The shell with the servers that the user scope, `.mcp.json` and the local scope declare, once
+/// their startup has ended.
+fn launched<'a>(boot: &'a mut Boot, dir: &Path, scopes: [Value; 3]) -> (Shell<'a>, mcp::Shutdown) {
+    let [user, project, local] = scopes.map(|scope| scope.as_object().unwrap().clone());
+    let project = mcp::project_configs(project);
+    let servers = mcp::Startup::shell_servers(user, project, local, vec![]);
+    let (startup, shutdown) = mcp::Startup::begin(servers, dir);
+    let (mut shell, _) = tool_shell(boot, vec![], Policy::default(), None);
+    shell.workspace = dir.to_owned();
+    shell.composer.set_mcp_configured(true);
+    shell.conversation.mcp_state = Some(dir.join("profile").join(".ryuzi.json"));
+    shell.conversation.mcp_startup = Some((startup, Vec::new()));
+    shell.wait(|s| s.conversation.mcp_startup.is_none());
+    (shell, shutdown)
+}
+
+/// A Streamable HTTP server starts in the shell from each file that declares one, as it does in
+/// print mode.
+#[test]
+fn http_servers_of_every_scope_start_in_the_shell() {
+    let scratch = Scratch::new("http-scopes");
+    let entry = || json!({"type":"http","url":mcp_move::listening_peer(&scratch.0)});
+    let scopes = [
+        json!({"mine":entry()}),
+        json!({"shared":entry()}),
+        json!({"here":entry()}),
+    ];
+    let mut boot = Boot::default();
+    let (mut shell, _shutdown) = launched(&mut boot, &scratch.0, scopes);
+    shell.enter("/mcp");
+    let rows = shell.screen();
+    for (heading, name) in [
+        ("Project MCPs", "shared"),
+        ("Local MCPs", "here"),
+        ("User MCPs", "mine"),
+    ] {
+        let at = rows.iter().position(|row| row.contains(heading));
+        let listed = &rows[at.unwrap_or_else(|| panic!("no {heading}: {rows:#?}")) + 1];
+        assert!(listed.contains(&format!("✔ {name}")), "{listed}");
+        assert!(listed.ends_with("3 tools"), "{listed}");
+    }
+}
+
+/// A saved HTTP server that cannot be reached is told of, not left out without a word.
+#[test]
+fn a_saved_http_server_that_refuses_the_connection_leaves_a_notice() {
+    let scratch = Scratch::new("http-refused");
+    // The port of a listener that is gone again.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+    drop(listener);
+    let scopes = [
+        json!({"gone":{"type":"http","url":url}}),
+        json!({}),
+        json!({}),
+    ];
+    let mut boot = Boot::default();
+    let (shell, _shutdown) = launched(&mut boot, &scratch.0, scopes);
+    let rows = shell.screen();
+    assert!(
+        rows.iter()
+            .any(|row| row.contains("MCP server \"gone\" failed")),
+        "{rows:#?}"
+    );
+}
+
 fn scope_replay(raw: &str) {
     let fixture: Value = serde_json::from_str(raw).unwrap();
     let scratch = Scratch::new(fixture["case"].as_str().unwrap());
@@ -477,7 +543,7 @@ fn scope_replay(raw: &str) {
             })
             .collect()
     };
-    let project = mcp::project_stdio_servers(scope("project"));
+    let project = mcp::project_configs(scope("project"));
     for (name, _) in &project {
         assert_eq!(
             fixture["localSettings"]["enabledMcpjsonServers"],

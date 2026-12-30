@@ -106,7 +106,7 @@ fn moving_peer() {
 
 /// The recordings' peer over HTTP, giving each [`answer`] as a JSON body on the connection that
 /// asked, and logging as over stdio: its URL.
-fn listening_peer(dir: &Path) -> String {
+pub(super) fn listening_peer(dir: &Path) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/mcp", listener.local_addr().unwrap());
     let dir = dir.to_owned();

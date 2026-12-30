@@ -490,9 +490,9 @@ fn combined_short_and_verbose_forms_match_their_fixture() {
         let dirs = common::FreshDirs::new();
         let output = dirs
             .command(&argv)
-            .stdin(Stdio::piped())
+            .stdin(common::stdin_for(b""))
             .output()
-            .expect("launch the packaged binary with piped EOF");
+            .expect("run the packaged binary");
         assert_eq!(
             output.status.code().map(i64::from),
             Some(expect["exitCode"].integer()),
@@ -794,9 +794,9 @@ fn launch_in_turn_with(
             .env("ANTHROPIC_API_KEY", DUMMY_KEY)
             .env("ANTHROPIC_BASE_URL", mock.base_url())
             .envs(env.iter().copied())
-            .stdin(Stdio::piped())
+            .stdin(common::stdin_for(b""))
             .output()
-            .expect("launch the packaged binary with piped EOF");
+            .expect("run the packaged binary");
         let requests: Vec<Json> = mock
             .log()
             .into_iter()
@@ -1227,7 +1227,7 @@ fn with_hosted_wording(message: &str) -> String {
         })
 }
 
-/// Runs `argv` in fresh directories with `stdin` written and closed and every stream piped. Fails
+/// Runs `argv` in fresh directories with [`common::stdin_for`] `stdin`, written and closed. Fails
 /// if the workspace, home, profile or app data directories gained an entry; returns the output
 /// and the entries of the temporary directory.
 fn run_with_temp_entries(argv: &[String], stdin: &[u8]) -> (Output, Vec<String>) {
@@ -1236,16 +1236,16 @@ fn run_with_temp_entries(argv: &[String], stdin: &[u8]) -> (Output, Vec<String>)
     let dirs = common::FreshDirs::new();
     let mut child = dirs
         .command(argv)
-        .stdin(Stdio::piped())
+        .stdin(common::stdin_for(stdin))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .expect("launch the packaged binary");
-    let mut pipe = child.stdin.take().unwrap();
-    if let Err(error) = pipe.write_all(stdin) {
-        assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe, "write stdin");
+    if let Some(mut pipe) = child.stdin.take() {
+        if let Err(error) = pipe.write_all(stdin) {
+            assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe, "write stdin");
+        }
     }
-    drop(pipe);
     let output = child.wait_with_output().unwrap();
     for name in ["workspace", "home", "config", "local", "roaming"] {
         assert_eq!(dirs.entries(name), Vec::<String>::new(), "{name}: {argv:?}");

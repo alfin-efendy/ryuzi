@@ -9,11 +9,11 @@
 
 use super::{state_file, trust_record, FreshDirs, MockProvider, DUMMY_KEY};
 use crate::common::mock::{text_script, tool_use_script};
-use crate::common::OFFERED;
+use crate::common::{stdin_for, OFFERED};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::Path;
-use std::process::{Child, Stdio};
+use std::process::Child;
 use std::time::{Duration, Instant};
 
 const MODEL: &str = "claude-opus-5-5";
@@ -197,13 +197,12 @@ impl Run {
         let mut running = Running(
             command
                 .env("RYUZI_TEST_CLOCK", &clock)
-                .stdin(Stdio::piped())
+                .stdin(stdin_for(b""))
                 .stdout(fs::File::create(&stdout).unwrap())
                 .stderr(fs::File::create(&stderr).unwrap())
                 .spawn()
                 .expect("launch the packaged binary"),
         );
-        drop(running.0.stdin.take());
         let read = |file: &Path| String::from_utf8_lossy(&fs::read(file).unwrap()).into_owned();
         if let Some(wakes) = wakes {
             passes(

@@ -1758,7 +1758,7 @@ fn print_refuses_the_add_dir_command_into_a_closed_reader() {
             .env("ANTHROPIC_API_KEY", DUMMY_KEY)
             .env("ANTHROPIC_BASE_URL", "http://127.0.0.1:9")
             .env("ANTHROPIC_MODEL", "claude-opus-5-5")
-            .stdin(Stdio::piped())
+            .stdin(common::stdin_for(b""))
             .stdout(writer)
             .stderr(Stdio::piped())
             .output()
@@ -3976,21 +3976,22 @@ impl Run {
     }
 }
 
-/// Starts `command` with piped streams, writes `stdin` and closes it, and waits for the output.
+/// Starts `command` with [`common::stdin_for`] `stdin`, written and closed, and waits for the output.
 /// A child that exits without reading stdin leaves the write a broken pipe, which is not a failure.
 fn feed(command: &mut std::process::Command, stdin: impl AsRef<[u8]>) -> Output {
     let mut child = command
-        .stdin(Stdio::piped())
+        .stdin(common::stdin_for(stdin.as_ref()))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .expect("launch the packaged binary");
-    let mut pipe = child.stdin.take().unwrap();
-    match pipe.write_all(stdin.as_ref()) {
-        Err(error) if error.kind() != std::io::ErrorKind::BrokenPipe => {
-            panic!("write stdin: {error}")
+    if let Some(mut pipe) = child.stdin.take() {
+        match pipe.write_all(stdin.as_ref()) {
+            Err(error) if error.kind() != std::io::ErrorKind::BrokenPipe => {
+                panic!("write stdin: {error}")
+            }
+            _ => drop(pipe),
         }
-        _ => drop(pipe),
     }
     child
         .wait_with_output()
@@ -4027,19 +4028,20 @@ fn feed_with_stderr(command: &mut Command, stdin: &str, reader: StderrReader) ->
         _ => Some(read_end),
     };
     let mut child = command
-        .stdin(Stdio::piped())
+        .stdin(common::stdin_for(stdin.as_bytes()))
         .stdout(Stdio::piped())
         .stderr(write_end)
         .spawn()
         .expect("launch the packaged binary");
     // The command keeps its copy of the write end until it is given another stderr.
     command.stderr(Stdio::null());
-    let mut pipe = child.stdin.take().unwrap();
-    match pipe.write_all(stdin.as_bytes()) {
-        Err(error) if error.kind() != std::io::ErrorKind::BrokenPipe => {
-            panic!("write stdin: {error}")
+    if let Some(mut pipe) = child.stdin.take() {
+        match pipe.write_all(stdin.as_bytes()) {
+            Err(error) if error.kind() != std::io::ErrorKind::BrokenPipe => {
+                panic!("write stdin: {error}")
+            }
+            _ => drop(pipe),
         }
-        _ => drop(pipe),
     }
 
     let mut delivered = Vec::new();

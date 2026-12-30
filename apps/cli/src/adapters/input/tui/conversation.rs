@@ -1349,6 +1349,23 @@ impl Conversation {
         self.points.iter().map(shown).collect()
     }
 
+    /// Puts the sending of each prompt ahead of the clock, so that /rewind says "0s ago" for as long
+    /// as a test takes.
+    #[cfg(test)]
+    pub(super) fn hold_point_ages(&mut self) {
+        for point in &mut self.points {
+            point.sent += std::time::Duration::from_secs(3600);
+        }
+    }
+
+    /// The prompts were sent this much earlier, as on a computer that paused in between.
+    #[cfg(test)]
+    pub(super) fn age_points(&mut self, by: std::time::Duration) {
+        for point in &mut self.points {
+            point.sent -= by;
+        }
+    }
+
     /// Says which renderer draws the Session.
     pub(super) fn set_classic(&mut self, classic: bool) {
         self.classic = classic;
