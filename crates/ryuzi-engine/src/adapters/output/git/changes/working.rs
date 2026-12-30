@@ -24,7 +24,7 @@ const WHOLE: Duration = Duration::from_secs(15);
 /// The most git may print of the names of the files, and of the changes of all of them at once.
 const MOST_NAMED: usize = 20_000_000;
 const MOST_TOGETHER: usize = 8_000_000;
-/// Of how many new files the time they were written is looked at.
+/// Of how many files the time they were written is looked at.
 const MOST_LOOKED_AT: usize = 5_000;
 
 /// How git is asked for changes: with no program of the repository's.
@@ -78,9 +78,6 @@ fn read(
     let own = Own::create(&layout, temporary, "* -filter\n")?;
     let copy = own.copy("index", &index(&layout)?, &layout)?;
     let ask = |args: &[&str], most: usize| {
-        if stopped() {
-            return Err(Unfinished::Stopped);
-        }
         let command = layout.command(&own.0, &copy, args);
         let output = unattended::run_alone(command, LIMIT, most, stopped)?;
         match output.status.success() {
@@ -133,19 +130,6 @@ fn read(
         listed: tracked,
         ..Changes::default()
     };
-    // Late ones need no judging: they are no answer.
-    let denied = |path: &Path| stopped() || denied(path);
-    changes.withhold(denied);
-    let mut listed = std::mem::take(&mut changes.listed);
-    if few {
-        look_at(&mut listed);
-        look_at(&mut changes.denied);
-        if listed.len() > MOST_LISTED {
-            listed.sort_by_key(before);
-        }
-    }
-    let most = if few { MOST_LISTED } else { 0 };
-    changes.unlisted = listed.split_off(listed.len().min(most));
     // Before the first commit only what was added is shown (the `diff-no-commit` case).
     if committed {
         let others = ["ls-files", "-z", "--others", "--exclude-standard"];
@@ -161,30 +145,28 @@ fn read(
             .collect();
         changes.files += others.len();
         let others = others.into_iter().take(MOST_LOOKED_AT);
-        let mut others: Vec<ChangedFile> = others
-            .map(|path| ChangedFile {
-                path: path.to_owned(),
-                before: None,
-                added: 0,
-                removed: 0,
-                body: Body::Untracked,
-                modified: None,
-            })
-            .collect();
-        look_at(&mut others);
-        if listed.len() + others.len() > most {
-            others.sort_by_key(before);
-        }
-        for file in others {
-            let named = if listed.len() == most {
-                &mut changes.unlisted
-            } else if file.places(root).any(|place| denied(&place)) {
-                &mut changes.denied
-            } else {
-                &mut listed
-            };
-            named.push(file);
-        }
+        changes.listed.extend(others.map(|path| ChangedFile {
+            path: path.to_owned(),
+            before: None,
+            added: 0,
+            removed: 0,
+            body: Body::Untracked,
+            modified: None,
+        }));
+    }
+    // Late ones need no judging: they are no answer.
+    let denied = |path: &Path| stopped() || denied(path);
+    changes.withhold(denied);
+    look_at(&mut changes.denied);
+    let mut listed = std::mem::take(&mut changes.listed);
+    listed.truncate(MOST_LOOKED_AT);
+    look_at(&mut listed);
+    let most = if few { MOST_LISTED } else { 0 };
+    if listed.len() > most {
+        listed.sort_by_key(before);
+    }
+    changes.unlisted = listed.split_off(listed.len().min(most));
+    if committed {
         read_lines(&mut listed, base, ask)?;
     }
     if stopped() {
@@ -192,6 +174,8 @@ fn read(
     }
     listed.sort_by(|one, other| one.path.cmp(&other.path));
     changes.listed = listed;
+    // A link can lead elsewhere since they were judged.
+    changes.withhold(denied);
     Some(WorkingDiff::Read(changes))
 }
 

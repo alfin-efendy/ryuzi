@@ -3542,7 +3542,7 @@ impl Shell<'_> {
         let changed = self.composer.set_renderer(target);
         if changed {
             self.diff = None;
-            self.side.reopened(self.conversation.journal_path());
+            self.side.retired();
         }
         changed
     }

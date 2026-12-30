@@ -227,6 +227,17 @@ pub fn too_narrow(width: usize) -> Boxed {
     }
 }
 
+/// The uncommitted files from before the Session: those no Read rule hides, with their lines, how
+/// many of them are not listed, and how many files a rule hides.
+#[derive(Debug, Clone, Copy, Default)]
+struct Early {
+    files: usize,
+    added: usize,
+    removed: usize,
+    unlisted: usize,
+    denied: usize,
+}
+
 /// The files of `changes` that are known by name.
 fn all_of(changes: &Changes) -> impl Iterator<Item = &ChangedFile> + Clone {
     let files = changes.listed.iter().chain(&changes.unlisted);
@@ -261,6 +272,8 @@ pub struct Sidebar {
     /// Session is not the Session's, unless it differs only since then.
     since: SystemTime,
     first: Option<(PathBuf, Option<HashSet<String>>)>,
+    /// Counted once whenever other files are told or shown: there can be thousands.
+    early: Early,
     source: Source,
     /// The marked option of the open list of sources.
     open: Option<usize>,
@@ -345,6 +358,7 @@ impl Sidebar {
             base: Base::Session,
             since,
             first: None,
+            early: Early::default(),
             source: Source::Current,
             open: None,
             tests: false,
@@ -395,10 +409,10 @@ impl Sidebar {
         self.told.start(read);
     }
 
-    /// The Read rules are others, or the Session works in another folder: `denied` says which files
-    /// they hide now.
-    pub fn judge(&mut self, denied: impl Fn(&Path) -> bool) {
-        self.relist(|panel| panel.told.judge(denied));
+    /// The Read rules are others, or the Session has `moved` to another folder: `denied` says which
+    /// files they hide now.
+    pub fn judge(&mut self, moved: bool, denied: impl Fn(&Path) -> bool) {
+        self.relist(|panel| panel.told.judge(moved, denied));
         self.times += 1;
     }
 
@@ -411,6 +425,7 @@ impl Sidebar {
             Some((spot?, path))
         });
         act(self);
+        self.count_early();
         let parted = self.parted();
         [self.spot, self.hover] = marks.map(|mark| match mark? {
             (spot, Some(path)) => parted.moved(spot, &path),
@@ -428,6 +443,7 @@ impl Sidebar {
         self.focus(false);
         self.scroll = 0;
         self.passed = 0;
+        self.count_early();
         self.told.changed();
     }
 
@@ -439,7 +455,7 @@ impl Sidebar {
     pub fn has_changes(&self) -> Option<bool> {
         self.told.read.as_ref()?;
         let (files, ..) = self.told.counted(Source::Current).unwrap_or_default();
-        Some(files > self.early().count() + self.early_denied())
+        Some(files > self.early.files + self.early.denied)
     }
 
     /// The Turns that changed files, the oldest first.
@@ -467,21 +483,22 @@ impl Sidebar {
             && first.is_none_or(|first| first.contains(&file.path))
     }
 
-    /// The files from before the Session, listed or not, but not those a Read rule hides.
-    fn early(&self) -> impl Iterator<Item = &ChangedFile> {
-        let listed = self.told.files(Source::Current).iter();
-        (listed.filter(|file| self.is_early(file))).chain(self.early_unlisted())
-    }
-
-    fn early_unlisted(&self) -> impl Iterator<Item = &ChangedFile> {
-        let files = self.told.changes().map(|changes| &changes.unlisted);
-        (files.into_iter().flatten()).filter(|file| self.is_early(file))
-    }
-
-    /// How many files from before the Session a Read rule hides.
-    fn early_denied(&self) -> usize {
-        let denied = self.told.denied().iter();
-        denied.filter(|file| self.is_early(file)).count()
+    fn count_early(&mut self) {
+        self.early = self.told.changes().map_or_else(Early::default, |changes| {
+            let early = |file: &&ChangedFile| self.is_early(file);
+            let mut counted = Early {
+                unlisted: changes.unlisted.iter().filter(early).count(),
+                denied: changes.denied.iter().filter(early).count(),
+                ..Early::default()
+            };
+            let files = changes.listed.iter().chain(&changes.unlisted);
+            for file in files.filter(early) {
+                counted.files += 1;
+                counted.added += file.added;
+                counted.removed += file.removed;
+            }
+            counted
+        });
     }
 
     fn parted(&self) -> Parted<'_> {
@@ -509,12 +526,9 @@ impl Sidebar {
     fn counted(&self) -> Option<(usize, usize, usize)> {
         let (mut files, mut added, mut removed) = self.told.counted(self.source)?;
         if self.source == Source::Current {
-            files = files.saturating_sub(self.early_denied());
-            for file in self.early() {
-                files = files.saturating_sub(1);
-                added = added.saturating_sub(file.added);
-                removed = removed.saturating_sub(file.removed);
-            }
+            files = files.saturating_sub(self.early.files + self.early.denied);
+            added = added.saturating_sub(self.early.added);
+            removed = removed.saturating_sub(self.early.removed);
         }
         Some((files, added, removed))
     }
@@ -572,7 +586,7 @@ impl Sidebar {
     /// out.
     fn hidden(&self) -> usize {
         let early = match self.source {
-            Source::Current => self.early_denied(),
+            Source::Current => self.early.denied,
             Source::Turn(_) => 0,
         };
         self.told.hidden(self.source) - early
@@ -634,7 +648,7 @@ impl Sidebar {
             Source::Current => {
                 let told = self.told.files(self.source).len() + self.told.denied().len();
                 let files = self.told.counted(self.source).unwrap_or_default().0;
-                files.saturating_sub(told + self.early_unlisted().count())
+                files.saturating_sub(told + self.early.unlisted)
             }
             Source::Turn(_) => 0,
         };
@@ -770,7 +784,7 @@ impl Sidebar {
         laid.head.extend(about.map(Line::said));
         let list = self.list(&parted, width);
         let unlisted = match self.source {
-            Source::Current => self.early_unlisted().count(),
+            Source::Current => self.early.unlisted,
             Source::Turn(_) => 0,
         };
         let count = parted.earlier.len() + unlisted;

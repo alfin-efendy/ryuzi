@@ -392,7 +392,7 @@ fn the_lines_of_a_hidden_file_are_neither_read_nor_counted() {
     );
     assert_eq!(
         (changes.listed.len(), changes.unlisted.len()),
-        (MOST_LISTED, 2)
+        (MOST_LISTED, 1)
     );
     let mut hidden: Vec<_> = changes
         .denied
@@ -400,9 +400,69 @@ fn the_lines_of_a_hidden_file_are_neither_read_nor_counted() {
         .map(|file| file.path.as_str())
         .collect();
     hidden.sort_unstable();
-    assert_eq!(hidden, ["moved.txt", "z.key"]);
+    assert_eq!(hidden, ["moved.txt", "new.key", "z.key"]);
     assert!(changes.denied.iter().all(|file| file.body == Body::Empty));
     let mut listed = changes.listed.iter().chain(&changes.unlisted);
-    // One more than are listed: it was not judged, and only its name is known.
-    assert!(listed.all(|file| !hides(&work.root.join(&file.path)) || file.path == "new.key"));
+    assert!(listed.all(|file| !hides(&work.root.join(&file.path))));
+}
+
+/// A link can be led to a hidden file while git reads.
+#[test]
+fn a_file_that_is_hidden_meanwhile_is_not_told() {
+    let work = Work::new("working-meanwhile", &[("a.txt", "a\n"), ("b.txt", "b\n")]);
+    work.write("a.txt", "one\ntwo\n");
+    work.write("b.txt", "b\nmore\n");
+    let asked = std::cell::Cell::new(0);
+    let hides = |path: &Path| {
+        let there = path.ends_with("a.txt");
+        asked.set(asked.get() + usize::from(there));
+        there && asked.get() > 1
+    };
+    let temporary = work.scratch.0.join("tmp");
+    let Some(WorkingDiff::Read(changes)) = read(&work.root, &temporary, None, &hides, &|| false)
+    else {
+        panic!("not read");
+    };
+    assert_eq!(rows(&changes), ["b.txt +1 -0: 2 lines"]);
+    assert_eq!((changes.files, changes.added, changes.removed), (2, 1, 0));
+    assert_eq!(changes.denied[0].body, Body::Empty);
+}
+
+/// What the Session wrote anew has its place among many files that were changed before it, and of
+/// more than any are listed of it is still told when they were written.
+#[test]
+fn files_from_before_leave_a_new_one_its_place() {
+    for count in [MOST_LISTED, MOST_CHANGED + 1] {
+        let names: Vec<_> = (0..count).map(|n| format!("f/{n:03}.txt")).collect();
+        let files: Vec<_> = names.iter().map(|name| (name.as_str(), "a\n")).collect();
+        let work = Work::new(&format!("working-place-{count}"), &files);
+        // A file system may keep the time of a write less exactly than the clock.
+        let since = SystemTime::now() - Duration::from_secs(5);
+        for name in &names {
+            write_before(&work, name, "b\n", since);
+        }
+        work.write("new.txt", "new\n");
+        let WorkingDiff::Read(changes) = changes_since(&work, Some(since)) else {
+            panic!("not read");
+        };
+        assert_eq!(changes.files, count + 1);
+        let old = |file: &&ChangedFile| file.modified.is_some_and(|at| at < since);
+        let few = count <= MOST_CHANGED;
+        assert_eq!(changes.listed.len(), if few { MOST_LISTED } else { 0 });
+        let mut listed = changes.listed.iter();
+        assert_eq!(listed.any(|file| file.path == "new.txt"), few);
+        let all = changes.listed.iter().chain(&changes.unlisted);
+        assert_eq!(all.filter(old).count(), count);
+    }
+}
+
+/// Nobody waits for what was stopped before git started.
+#[test]
+fn a_stopped_git_is_not_started() {
+    let run = |stopped: bool| {
+        let command = std::process::Command::new("no-such-program");
+        unattended::run_alone(command, LIMIT, MOST_NAMED, &|| stopped)
+    };
+    assert!(matches!(run(true), Err(Unfinished::Stopped)));
+    assert!(matches!(run(false), Err(Unfinished::Failed(_))));
 }

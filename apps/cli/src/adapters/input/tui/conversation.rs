@@ -235,8 +235,8 @@ pub type Save =
     Box<dyn FnMut(crate::adapters::output::settings::ModelEdit<'_>) -> Result<(), String>>;
 /// Reads what a prompt's mentions attach from the folder the Session works in.
 pub type Attach = Box<dyn Fn(&str, &std::path::Path) -> Mentioned>;
-/// The permission rules files were judged by, and the folders these start from.
-pub(super) type ReadRules = (permission::Policy, Places);
+/// The deny rules files were judged by, and the folders these start from: nothing else hides one.
+pub(super) type ReadRules = (Vec<(permission::Rule, permission::Source)>, Places);
 
 pub struct Conversation {
     /// Whether a background worker hosts this Session, even while a Client is attached.
@@ -1310,25 +1310,27 @@ impl Conversation {
                 .collect(),
             home: places.home.clone(),
         };
+        let ruled = !policy.rules(permission::Kind::Deny).is_empty();
         move |path| {
             let denied = |path: &std::path::Path, places| {
                 let decided = policy.decide(permission::Call::Read(path), places);
                 matches!(decided, permission::Decision::Deny(_))
             };
-            denied(path, &places) || denied(&files::followed(path), &followed)
+            // To follow links takes the disk, which without a rule is for nothing.
+            ruled && (denied(path, &places) || denied(&files::followed(path), &followed))
         }
     }
 
-    /// Whether files are judged by other rules or folders than those last `known`, which it
-    /// keeps.
+    /// Whether files are hidden by other rules or folders than those last `known`, which it keeps.
+    /// Another mode and what the person allows hide none.
     pub(super) fn rules_changed(&self, known: &mut Option<ReadRules>) -> bool {
         let judged = tools::judged(&self.judgement);
-        let same =
-            |(policy, places): &ReadRules| *policy == judged.policy && *places == judged.places;
+        let rules = judged.policy.rules(permission::Kind::Deny);
+        let same = |(known, places): &ReadRules| known == rules && *places == judged.places;
         if known.as_ref().is_some_and(same) {
             return false;
         }
-        let rules = (judged.policy.clone(), judged.places.clone());
+        let rules = (rules.to_vec(), judged.places.clone());
         known.replace(rules).is_some()
     }
 

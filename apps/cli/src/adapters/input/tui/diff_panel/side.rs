@@ -45,7 +45,7 @@ pub struct Side {
     /// How many of the transcript's entries were looked through for a changed file.
     looked: usize,
     /// When the Session started.
-    since: SystemTime,
+    pub since: SystemTime,
     /// The screen's width at its last frame; 0 before the first.
     pub screen: usize,
     /// Where the last frame parted the screen: its width and the changes' part of it.
@@ -90,6 +90,11 @@ impl Side {
     /// themselves when that Session changed files (the `clear` and `resume-bare` cases).
     pub fn reopened(&mut self, journal: Option<PathBuf>) {
         self.since = started(journal);
+        self.retired();
+    }
+
+    /// As [`Self::reopened`], with the same Session.
+    pub fn retired(&mut self) {
         self.looked = 0;
         self.settled = false;
         self.panel = None;
@@ -377,11 +382,11 @@ impl Shell<'_> {
         let turns = self.changing_turns();
         let denied = self.conversation.read_denials();
         if let Some(panel) = &mut self.diff {
-            panel.judge(&denied);
+            panel.judge(moved, &denied);
             panel.tell(turns.clone());
         }
         if let Some(panel) = &mut self.side.panel {
-            panel.judge(&denied);
+            panel.judge(moved, &denied);
             panel.tell(turns);
         }
     }

@@ -144,8 +144,12 @@ impl Shell<'_> {
         width: usize,
         height: usize,
     ) -> Option<Boxed> {
+        let narrow = self.too_narrow(width);
+        if narrow.is_none() && self.diff.is_none() {
+            return None;
+        }
         let most = frame.free_above(width, height)?;
-        if let Some(narrow) = self.too_narrow(width) {
+        if let Some(narrow) = narrow {
             return (narrow.rows.len() <= most).then_some(narrow);
         }
         let panel = self.diff.as_ref()?;

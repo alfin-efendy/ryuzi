@@ -321,11 +321,11 @@ impl Panel {
         self.told.start(read);
     }
 
-    /// The Read rules are others, or the Session works in another folder: `denied` says which files
-    /// they hide now.
-    pub fn judge(&mut self, denied: impl Fn(&Path) -> bool) {
+    /// The Read rules are others, or the Session has `moved` to another folder: `denied` says which
+    /// files they hide now.
+    pub fn judge(&mut self, moved: bool, denied: impl Fn(&Path) -> bool) {
         let path = self.file().map(|file| file.path.clone());
-        self.told.judge(denied);
+        self.told.judge(moved, denied);
         self.keep(path, false);
     }
 

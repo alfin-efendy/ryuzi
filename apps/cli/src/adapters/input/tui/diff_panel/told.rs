@@ -16,6 +16,11 @@ const LOOK: Duration = Duration::from_millis(30);
 pub(super) const PAUSE: Duration = Duration::from_secs(1);
 const LONGEST_PAUSE: Duration = Duration::from_secs(30);
 
+/// How long they stand after a reading that took `took`.
+pub(super) fn pause(took: Duration) -> Duration {
+    took.clamp(PAUSE, LONGEST_PAUSE)
+}
+
 /// Whether what waits for the changes is gone.
 pub(super) type Stopped<'a> = &'a (dyn Fn() -> bool + Sync);
 
@@ -93,7 +98,7 @@ impl Told {
         };
         self.reading = None;
         let now = Instant::now();
-        self.rested = Some(now + (now - self.started).clamp(PAUSE, LONGEST_PAUSE));
+        self.rested = Some(now + pause(now - self.started));
         if let (
             Some(WorkingDiff::Read(before)),
             WorkingDiff::Merging(root) | WorkingDiff::Unavailable(Some(root)),
@@ -106,20 +111,22 @@ impl Told {
         Some(diff)
     }
 
-    /// The Read rules are others, or the Session works in another folder. The files that `denied`
-    /// says the rules hide go at once, and those they no longer hide come with the next reading.
-    pub fn judge(&mut self, denied: impl Fn(&Path) -> bool) {
+    /// The Read rules are others, or the Session has `moved` to another folder, whose changes these
+    /// are not. The files that `denied` says the rules hide go at once, and those they no longer
+    /// hide come with the next reading.
+    pub fn judge(&mut self, moved: bool, denied: impl Fn(&Path) -> bool) {
         // It is judged by the rules of before, and perhaps reads the folder the Session left.
         self.reading = None;
         self.rested = None;
         match &mut self.read {
-            // Too many to look at each here.
-            Some(WorkingDiff::Read(changes))
-                if changes.listed.is_empty() && !changes.unlisted.is_empty() =>
-            {
-                self.read = None;
+            _ if moved => self.read = None,
+            Some(WorkingDiff::Read(changes)) => {
+                match changes.files == changes.listed.len() + changes.denied.len() {
+                    true => changes.withhold(denied),
+                    // The counts are of files that are not known here.
+                    false => self.read = None,
+                }
             }
-            Some(WorkingDiff::Read(changes)) => changes.withhold(denied),
             _ => {}
         }
         self.changed();

@@ -464,6 +464,14 @@ fn changes_are_read_again_after_a_pause() {
     assert!(Instant::now() >= next);
 }
 
+/// A reading of a moment is followed by a second, and no reading by more than half a minute.
+#[test]
+fn a_pause_is_neither_short_nor_long() {
+    let seconds = [0, 1, 7, 30, 600].map(Duration::from_secs);
+    let pauses = seconds.map(|took| told::pause(took).as_secs());
+    assert_eq!(pauses, [1, 1, 7, 30, 30]);
+}
+
 /// After a slow reading git rests as long as it worked.
 #[test]
 fn slow_changes_are_read_again_after_as_long_a_pause() {
@@ -542,10 +550,21 @@ fn a_new_rule_hides_a_file_and_its_counts() {
     read(&mut panel, &work);
     let counted = |panel: &Panel| panel.told.counted(Source::Current).unwrap();
     let (files, added, removed) = counted(&panel);
-    panel.judge(|path| path.ends_with("lib.rs"));
+    panel.judge(false, |path| path.ends_with("lib.rs"));
     assert_eq!(counted(&panel), (files, added - 1, removed - 1));
     let rows = panel.boxed(SCREEN, 40, None, look()).rows.join("\n");
     assert!(rows.contains("a.txt") && !rows.contains("lib.rs"), "{rows}");
+    // Those of more files than are known here are read again, and so are another folder's.
+    let Some(WorkingDiff::Read(changes)) = &mut panel.told.read else {
+        panic!("{:?}", panel.told.read);
+    };
+    changes.files += 1;
+    let more = panel.told.read.clone();
+    panel.judge(false, |_| false);
+    assert!(panel.told.read.is_none() && panel.due());
+    panel.told.read = more;
+    panel.judge(true, |_| false);
+    assert!(panel.told.read.is_none() && panel.due());
 }
 
 /// What is read while the rules change is judged by those of before, and perhaps in the folder the
@@ -559,7 +578,7 @@ fn a_reading_under_other_rules_is_dropped() {
         ended.send(stopped()).unwrap();
         WorkingDiff::Merging(PathBuf::new())
     });
-    panel.judge(|_| false);
+    panel.judge(false, |_| false);
     release.send(()).unwrap();
     assert!(end.recv_timeout(Duration::from_secs(60)).unwrap());
     panel.poll();

@@ -37,27 +37,24 @@ pub struct Changes {
     pub removed: usize,
     /// At most [`MOST_LISTED`] files, in the order of their names; none past [`MOST_CHANGED`].
     pub listed: Vec<ChangedFile>,
-    /// The files not listed, without their lines, as far as they were looked at.
+    /// The files not listed that no Read rule hides, without their lines, as far as they were
+    /// looked at.
     pub unlisted: Vec<ChangedFile>,
     /// The files that a Read rule hides, without their lines.
     pub denied: Vec<ChangedFile>,
 }
 
 impl Changes {
-    /// Takes the files out that `denied` says a Read rule hides, and their lines from the counts.
+    /// Takes the listed files out that `denied` says a Read rule hides, and their lines from the
+    /// counts.
     pub fn withhold(&mut self, denied: impl Fn(&Path) -> bool) {
         let root = &self.root;
         let hides = |file: &ChangedFile| file.places(root).any(|place| denied(&place));
-        let (hidden, listed) = std::mem::take(&mut self.listed)
+        let (hidden, listed): (Vec<_>, _) = std::mem::take(&mut self.listed)
             .into_iter()
             .partition(hides);
         self.listed = listed;
-        // Nothing is shown of a file that is not listed but its lines among the others'.
-        let counts = |file: &ChangedFile| file.added + file.removed > 0;
-        let (more, unlisted) = (std::mem::take(&mut self.unlisted).into_iter())
-            .partition(|file| counts(file) && hides(file));
-        self.unlisted = unlisted;
-        for mut file in [hidden, more].concat() {
+        for mut file in hidden {
             self.added = self.added.saturating_sub(file.added);
             self.removed = self.removed.saturating_sub(file.removed);
             file.body = Body::Empty;
@@ -217,7 +214,6 @@ mod tests {
         (1..=count).map(|n| format!("line {n}\n")).collect()
     }
 
-    /// The files that are not listed are only known by their lines among the others'.
     #[test]
     fn a_hidden_files_lines_leave_the_counts() {
         let file = |path: &str, before: Option<&str>, added| ChangedFile {
@@ -230,20 +226,22 @@ mod tests {
         };
         let mut changes = Changes {
             root: "root".into(),
-            files: 5,
+            files: 4,
             added: 31,
-            removed: 5,
-            listed: vec![file("a", None, 1), file("b", Some("secret/b"), 2)],
-            unlisted: vec![file("c", None, 4), file("secret/d", None, 8)],
+            removed: 4,
+            listed: vec![
+                file("a", None, 1),
+                file("b", Some("secret/b"), 2),
+                file("secret/c", None, 8),
+            ],
             ..Changes::default()
         };
         changes.withhold(|path| path.starts_with("root/secret"));
-        assert_eq!((changes.files, changes.added, changes.removed), (5, 21, 3));
+        assert_eq!((changes.files, changes.added, changes.removed), (4, 21, 2));
         let names =
             |files: &[ChangedFile]| files.iter().map(|f| f.path.clone()).collect::<Vec<_>>();
         assert_eq!(names(&changes.listed), ["a"]);
-        assert_eq!(names(&changes.unlisted), ["c"]);
-        assert_eq!(names(&changes.denied), ["b", "secret/d"]);
+        assert_eq!(names(&changes.denied), ["b", "secret/c"]);
         assert!(changes.denied.iter().all(|file| file.body == Body::Empty));
     }
 

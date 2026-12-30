@@ -334,8 +334,8 @@ fn a_long_transcript_is_laid_out_once_for_the_new_width() {
 }
 
 /// Esc gives the keys back and the Turn runs on; Ctrl+C stops it wherever the keys are
-/// (fixtures/terminal/diff-sidebar-120x40.json, busy-keys), and also when it could take a mark off
-/// the changes.
+/// (fixtures/terminal/diff-sidebar-120x40.json, busy-keys), and also when it could close the open
+/// list of sources.
 #[test]
 fn ctrl_c_stops_a_turn_while_the_changes_have_the_keys() {
     for tabs in ["", "\t"] {
@@ -345,16 +345,23 @@ fn ctrl_c_stops_a_turn_while_the_changes_have_the_keys() {
 
 fn ctrl_c_stops_a_turn(tabs: &str) {
     let mut boot = Boot::default();
-    let calls = vec![bash_call("a", "echo a", "Print a")];
+    let written = write_call("w", fixture_path!("ws", "b.txt"), "b\n");
+    let calls = vec![written, bash_call("a", "echo a", "Print a")];
     let (mut shell, _record, steps) = held_turn(&mut boot, calls, false);
+    for step in [ToolStep::Running, ToolStep::Recorded, ToolStep::Answered] {
+        at_step(&steps, step).send(()).unwrap();
+    }
     let call = at_step(&steps, ToolStep::Running);
     open(&mut shell);
+    shell.wait(|shell| shell.screen().iter().any(|row| row.contains("source: ")));
     let (cancel, _) = shell.conversation.turn_control();
     report(&mut shell, "\x18\t");
     assert!(shell.side_focused());
     shell.key(Key::Esc);
     assert!(!shell.side_focused() && !cancel.stopped());
     report(&mut shell, &format!("\x18\t{tabs}"));
+    let unfolded = shell.screen()[2].trim_end().ends_with("  T1");
+    assert_eq!(unfolded, !tabs.is_empty(), "{:#?}", shell.screen());
     shell.key(Key::CtrlC);
     assert!(cancel.stopped(), "{tabs:?}");
     call.send(()).unwrap();
@@ -496,12 +503,39 @@ fn changes_of_the_folder_the_session_left_are_not_shown() {
     shell.workspace = elsewhere.0.clone();
     shell.tick(Instant::now());
     drop(release);
-    shell.wait(|shell| {
-        let screen = shell.screen();
-        let shows = |text| screen.iter().any(|row| row.contains(text));
-        assert!(!shows("a.txt"), "{screen:#?}");
-        shows("Diff unavailable")
+    let unavailable = |shell: &mut Shell| {
+        shell.wait(|shell| {
+            let screen = shell.screen();
+            let shows = |text| screen.iter().any(|row| row.contains(text));
+            assert!(!shows("a.txt"), "{screen:#?}");
+            shows("Diff unavailable")
+        });
+    };
+    unavailable(&mut shell);
+    // Those that stand there already go at once.
+    open(&mut shell);
+    shell.workspace = fixture_path!("ws").into();
+    shell.before_draw(120);
+    unavailable(&mut shell);
+}
+
+/// Another mode, or what the person allows, hides no file: what git reads meanwhile is shown.
+#[test]
+fn another_mode_leaves_the_reading_at_work() {
+    let mut boot = Boot::default();
+    let (mut shell, record) = tool_shell(&mut boot, vec![text("Done.")], Policy::default(), None);
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    shell.side.open_with(move |_| {
+        held.recv().ok();
+        changes(0)
     });
+    shell.tick(Instant::now());
+    crate::application::tools::judged(&record.judgement)
+        .policy
+        .mode = permission::Mode::Plan;
+    shell.tick(Instant::now());
+    drop(release);
+    shell.wait(|shell| shell.screen()[1].contains("1 file changed +1 -1"));
 }
 
 /// A Turn's file is judged by where it is, not by the text that names it, which escapes what a
@@ -585,6 +619,7 @@ fn files_that_were_put_back_are_read_again() {
 fn another_renderer_starts_without_the_changes() {
     let mut boot = Boot::default();
     let mut shell = start(&mut boot, vec![reply("alpha")]);
+    let since = shell.side.since;
     shell.enter("/tui fullscreen");
     assert_eq!(shell.side_cells(120), 50);
     shell.enter("/tui classic");
@@ -593,6 +628,8 @@ fn another_renderer_starts_without_the_changes() {
     shell.enter("/tui fullscreen");
     assert!(!shell.composer.classic && shell.diff.is_none());
     assert_eq!(shell.side_cells(120), 0);
+    // It is the same Session, also where the disk does not say when its journal was made.
+    assert_eq!(shell.side.since, since);
 }
 
 /// The border moves with the pointer. A long transcript is laid out for the width at which the

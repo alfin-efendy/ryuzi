@@ -503,7 +503,10 @@ fn the_marked_source_is_always_seen() {
 #[test]
 fn files_the_first_reading_did_not_name_are_told_apart_by_their_time() {
     let mut bench = Bench::open(work("late"), |_| Vec::new());
-    let named = |bench: &mut Bench, names| bench.panel.first.as_mut().unwrap().1 = names;
+    let named = |bench: &mut Bench, names| {
+        bench.panel.first.as_mut().unwrap().1 = names;
+        bench.panel.count_early();
+    };
     named(&mut bench, None);
     bench.work.write("late.txt", "late\n");
     let late = std::fs::File::options()
@@ -715,6 +718,56 @@ fn a_crowd_from_before_the_session_is_not_its_own() {
     shows(&mut bench, &more);
 }
 
+/// Of more files than any are listed of, those from before the Session are not its own either.
+#[test]
+fn more_than_can_be_listed_from_before_the_session_are_not_its_own() {
+    let work = Work::new("beside-many");
+    let names = || (0..=MOST_CHANGED).map(|at| format!("old/{at:03}.txt"));
+    names().for_each(|name| work.write(&name, "old\n"));
+    work.commit();
+    names().for_each(|name| work.write(&name, "changed\n"));
+    let mut bench = Bench::open(work, |_| Vec::new());
+    assert_eq!(bench.panel.has_changes(), Some(false));
+    let shows = |bench: &mut Bench, text: &str| {
+        let (rows, _) = bench.drawn();
+        assert!(
+            rows.iter().any(|row| row.contains(text)),
+            "{text}: {rows:#?}"
+        );
+    };
+    shows(&mut bench, "No changes this session");
+    shows(&mut bench, "+501 files edited before this session");
+    bench.panel.cycle_base();
+    shows(&mut bench, "501 files changed +501 -501");
+    shows(&mut bench, "Too many changed files to show diff");
+}
+
+/// The folder the Session goes to can have a file of the same name.
+#[test]
+fn a_mark_does_not_go_to_another_folder() {
+    let changed = |name: &str| {
+        let work = work(name);
+        work.edit("a.txt", "line 3\n", "");
+        work
+    };
+    let mut bench = Bench::open(changed("mark-here"), |work| {
+        work.edit("a.txt", "line 4\n", "");
+        Vec::new()
+    });
+    bench.does(Focus);
+    while !matches!(bench.panel.spot, Some(Spot::Ask(_))) {
+        bench.does(key(Key::Tab));
+    }
+    bench.work = changed("mark-there");
+    bench.panel.judge(true, |_| false);
+    assert!(bench.panel.told.read.is_none());
+    bench.read();
+    assert_eq!(bench.panel.told.files(Source::Current)[0].path, "a.txt");
+    assert_eq!(bench.panel.spot, None);
+    bench.does(key(Key::Enter));
+    assert!(bench.attached.is_none());
+}
+
 /// Of a file that a Read rule hides not even the lines are counted.
 #[test]
 fn a_new_rule_takes_a_files_lines_from_the_counts() {
@@ -725,7 +778,7 @@ fn a_new_rule_takes_a_files_lines_from_the_counts() {
     });
     let first = |bench: &mut Bench| bench.drawn().0[1].clone();
     assert!(first(&mut bench).starts_with("2 files changed +1 -2"));
-    bench.panel.judge(|path| path.ends_with("a.txt"));
+    bench.panel.judge(false, |path| path.ends_with("a.txt"));
     let (rows, _) = bench.drawn();
     assert!(rows[1].starts_with("2 files changed +1 -1"), "{rows:#?}");
     assert!(

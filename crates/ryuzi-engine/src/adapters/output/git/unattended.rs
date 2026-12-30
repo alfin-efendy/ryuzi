@@ -102,13 +102,16 @@ pub(in crate::adapters::output) fn run_capped(
 
 /// Runs `command` as [`run_at_once`] does and also ends it once it wrote more than `most` bytes to
 /// stdout: for a git that starts no other program. To look for what a process left running takes as
-/// long as such a git, and is left out.
+/// long as such a git, and is left out. One that is stopped by now is not started.
 pub(in crate::adapters::output) fn run_alone(
     command: Command,
     limit: Duration,
     most: usize,
     stopped: &dyn Fn() -> bool,
 ) -> Result<Output, Unfinished> {
+    if stopped() {
+        return Err(Unfinished::Stopped);
+    }
     run_to_end(command, limit, Some(most), true, stopped)
 }
 
