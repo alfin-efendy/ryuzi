@@ -133,6 +133,40 @@ impl Terminal {
 }
 
 #[test]
+fn bash_cannot_open_ryuzis_controlling_terminal() {
+    let dirs = FreshDirs::new();
+    let script = dirs.harness().join("bash.sse");
+    // Redirecting stdin alone still lets an interactive shell take over /dev/tty.
+    let input = serde_json::json!({
+        "command": "if ( : </dev/tty ) 2>/dev/null; then echo attached; else echo detached; fi > result"
+    });
+    std::fs::write(
+        &script,
+        common::mock::tool_use_script("msg_1", "toolu_1", "Bash", &input.to_string()),
+    )
+    .unwrap();
+    let mock = common::mock::MockProvider::start_with(
+        dirs.harness(),
+        &[
+            "--queue-events",
+            script.to_str().unwrap(),
+            "--reply",
+            "finished",
+        ],
+    );
+    let mut cli = dirs.command(&["--yolo", "-p", "Check the terminal."]);
+    cli.env("ANTHROPIC_API_KEY", "sk-ant-mock-not-a-real-key")
+        .env("ANTHROPIC_MODEL", "claude-opus-5-5")
+        .env("ANTHROPIC_BASE_URL", mock.base_url());
+    let mut tty = Terminal::launch(&dirs, cli, true);
+    tty.read_until("finished");
+    assert_eq!(
+        std::fs::read_to_string(dirs.workspace.join("result")).unwrap(),
+        "detached\n"
+    );
+}
+
+#[test]
 fn continuing_a_dialog_restores_single_key_input() {
     let dirs = FreshDirs::new();
     // Keep the session leader alive to inspect the terminal after Ryuzi exits.

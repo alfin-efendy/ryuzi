@@ -1962,7 +1962,18 @@ mod job {
     use std::sync::Mutex;
 
     pub fn suspended(command: &mut Command) -> &mut Command {
-        command.process_group(0)
+        // A separate process group still shares Ryuzi's controlling terminal.
+        // An interactive shell such as zsh -ic can take the foreground and
+        // leave Ryuzi to receive SIGTTIN on its next read.
+        // SAFETY: the child only calls async-signal-safe setsid and reads errno.
+        unsafe {
+            command.pre_exec(|| {
+                if libc::setsid() == -1 {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(())
+            })
+        }
     }
 
     pub fn suspended_without_window(command: &mut Command) {
@@ -1995,7 +2006,7 @@ mod job {
             let Some(group) = *active else {
                 return;
             };
-            // SAFETY: process_group(0) made the child the leader of its own group.
+            // SAFETY: setsid made the child the leader of its own process group.
             if unsafe { libc::killpg(group, libc::SIGKILL) } == -1 {
                 let error = io::Error::last_os_error();
                 if error.raw_os_error() != Some(libc::ESRCH) {

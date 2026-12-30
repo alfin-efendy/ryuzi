@@ -366,7 +366,7 @@ pub fn local_offset_ms(at: i64) -> i64 {
     }
     #[cfg(unix)]
     {
-        let Ok(raw) = libc::time_t::try_from(seconds) else {
+        let Some(raw) = libc::time_t::try_from(seconds).ok() else {
             return 0;
         };
         let mut local = std::mem::MaybeUninit::uninit();
