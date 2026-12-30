@@ -11,7 +11,7 @@
 //! their `RYUZI_*` names (ADR 0004).
 
 use super::mcp_scopes::Listening;
-use super::monitor::{provider, workspace};
+use super::mock_session::{provider, workspace};
 use super::{feed, forward, FreshDirs, DUMMY_KEY};
 use crate::common::mock::{text_script, tool_use_script};
 use serde_json::{json, Value};

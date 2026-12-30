@@ -5871,6 +5871,27 @@ fn text(reply: &str) -> Vec<Content> {
     vec![Content::Text(reply.into())]
 }
 
+#[track_caller]
+fn rows(shell: &Shell, expected: &serde_json::Value) {
+    let screen = shell.screen();
+    for (index, row) in expected.as_object().unwrap() {
+        let i = index.parse::<usize>().unwrap();
+        let want = row
+            .as_str()
+            .unwrap()
+            .replace(" · ← for agents", "")
+            .replace("Claude", "Ryuzi");
+        if want.ends_with("ctrl+g to edit in Notepad") {
+            let hint = format!("ctrl+g to edit in {}", composer::editor_name());
+            assert_eq!(screen[i], format!("{hint:>118}"));
+        } else if shell.conversation.busy() && want.starts_with("● ") {
+            assert_blinking(&screen[i], want.strip_prefix("● ").unwrap());
+        } else {
+            assert_eq!(screen[i], want, "row {i}");
+        }
+    }
+}
+
 /// A group row's first two cells blink between '● ' and two spaces.
 fn assert_blinking(row: &str, text: &str) {
     assert!(

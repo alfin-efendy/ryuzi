@@ -7,7 +7,7 @@
 //! 0004).
 
 use super::concurrency::{Case, Ran, CHILD, MODEL};
-use super::monitor::{provider, workspace};
+use super::mock_session::{provider, workspace};
 use super::{feed, FreshDirs, DUMMY_KEY};
 use crate::common::mock::{text_script, tool_use_script};
 use serde_json::{json, Value};

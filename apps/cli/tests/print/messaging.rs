@@ -6,7 +6,7 @@
 //! reached.
 
 use super::concurrency::{Case, Ran, CHILD, MODEL};
-use super::monitor::journaled;
+use super::mock_session::journaled;
 use super::FreshDirs;
 use crate::common::mock::{text_script, tool_use_script};
 use serde_json::{json, Value};
@@ -60,8 +60,14 @@ struct Replayed {
 /// held; in p-order while alpha's second is, its first reply having come; in p-ping once
 /// alpha's command is asked for.
 fn replay(name: &str) -> Replayed {
-    let recorded = recorded(name);
+    let mut recorded = recorded(name);
     let (order, busy) = (name == "p-order", name == "p-ping");
+    if busy && cfg!(unix) {
+        // Unix ping takes the packet count with -c. Keep the recording's loopback target.
+        let command = &mut recorded["queue"]["CHILD_ALPHA"][0]["toolUse"]["input"]["command"];
+        assert_eq!(command, "ping -n 13 127.0.0.1");
+        *command = json!("ping -c 13 127.0.0.1");
+    }
     let dirs = FreshDirs::new();
     fs::write(dirs.workspace.join("note.txt"), "NOTE_CONTENT_56\n").unwrap();
     fs::write(dirs.workspace.join("other.txt"), "OTHER_CONTENT_56\n").unwrap();
@@ -106,8 +112,13 @@ fn replay(name: &str) -> Replayed {
     let env = recorded["env"].as_object().unwrap().clone();
     let running = case.run_with(&argv, "", true, None, |command| {
         // The sub-agent's ping is the system's.
-        let system = std::env::var("SystemRoot").unwrap();
-        command.env("PATH", format!(r"{system}\System32;{system}"));
+        #[cfg(windows)]
+        {
+            let system = std::env::var("SystemRoot").unwrap();
+            command.env("PATH", format!(r"{system}\System32;{system}"));
+        }
+        #[cfg(unix)]
+        command.env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
         for (name, value) in &env {
             // The comparator's variables are read under Ryuzi's names (ADR 0004).
             let name = name.replace("CLAUDE_CODE_", "RYUZI_");
@@ -351,7 +362,12 @@ fn print_mode_moves_no_running_command_for_a_message() {
     let replayed = replay("p-ping");
     replayed.check();
     let ran = text_of(&replayed.result("toolu_alpha_bash")["content"]);
-    assert!(ran.contains("Reply from 127.0.0.1"), "{ran}");
+    let reply = if cfg!(windows) {
+        "Reply from 127.0.0.1"
+    } else {
+        "bytes from 127.0.0.1"
+    };
+    assert!(ran.contains(reply), "{ran}");
 }
 
 /// A run of a case of sub-agent-messages-print.json or sub-agent-senders-print.json: the recorded

@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::monitor::{bodies, provider};
+use super::mock_session::{bodies, provider};
 use super::worktree::{git_environment, path_with_git};
 use super::{feed, DUMMY_KEY};
 use crate::common::mock::{text_script, tool_use_script};

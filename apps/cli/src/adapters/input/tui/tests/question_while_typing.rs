@@ -1,11 +1,14 @@
 //! A question that comes while the draft is being edited, replayed from
 //! fixtures/authorization/question-while-typing-120x40.json on a clock of its own: the inputs and
 //! the question come at the recorded times.
-use super::authorization::rows;
 use super::*;
 use serde_json::{json, Value};
 
-const PATH: &str = r"D:\p\ws\race.txt";
+const PATH: &str = if cfg!(windows) {
+    r"D:\p\ws\race.txt"
+} else {
+    "/p/ws/race.txt"
+};
 
 struct Replay<'a> {
     shell: Shell<'a>,
@@ -59,7 +62,7 @@ impl<'a> Replay<'a> {
     fn new(boot: &'a mut Boot, case: &Value) -> Self {
         let provider = anthropic().turns(turns(case)).shared();
         let places = Places {
-            working: vec![PathBuf::from(r"D:\p\ws")],
+            working: vec![Path::new(PATH).parent().unwrap().to_owned()],
             home: None,
         };
         let mut policy = Policy::default();
@@ -711,14 +714,15 @@ fn a_mode_that_allows_a_sub_agents_call_leaves_nothing_to_ask() {
     let mut boot = Boot::default();
     let mut one = Delegating::new(&mut boot, true);
     one.key(100, Key::Char('x'));
-    let write = write_call("c1", PATH, "RACE_FILE\n");
+    let write = write_call("c1", "race.txt", "RACE_FILE\n");
     one.agent.send(vec![write]).unwrap();
     one.until(100, |s| s.conversation.waiting_questions() == (true, false));
     one.key(200, Key::BackTab);
     let record = one.record.files.clone();
+    let path = read_places().resolve(Path::new("race.txt"));
     one.until(1700, |s| {
         assert!(!s.conversation.modal());
-        file(&record, Path::new(PATH)).is_some()
+        file(&record, &path).is_some()
     });
 }
 

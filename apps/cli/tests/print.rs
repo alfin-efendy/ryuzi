@@ -15,7 +15,6 @@ mod agents;
 #[path = "print/batch_command.rs"]
 mod batch_command;
 mod common;
-#[cfg(windows)]
 #[path = "print/concurrency.rs"]
 mod concurrency;
 #[cfg(windows)]
@@ -43,6 +42,8 @@ mod mcp_task_check;
 mod mcp_tasks;
 #[path = "print/messaging.rs"]
 mod messaging;
+#[path = "print/mock_session.rs"]
+mod mock_session;
 #[cfg(windows)]
 #[path = "print/monitor.rs"]
 mod monitor;

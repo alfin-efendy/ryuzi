@@ -278,6 +278,7 @@ impl Running {
     }
 
     /// Ends the stdin of a run that was started with it left open.
+    #[cfg(windows)]
     pub(super) fn end_input(&mut self) {
         drop(self.child.as_mut().unwrap().stdin.take());
     }
@@ -982,6 +983,7 @@ fn a_turn_reaching_the_budget_stops_the_sub_agents_still_running() {
 
 /// Hold both isolated requests beside the launching Turn. ALPHA has pending work,
 /// BRAVO is clean. End both together or cancel both at print mode's wait ceiling.
+#[cfg(windows)]
 fn isolated_pair(cancel: bool) {
     use super::worktree::{git_environment, path_with_git};
     use super::worktree_tools::repository;
@@ -1089,11 +1091,13 @@ fn isolated_pair(cancel: bool) {
     }
 }
 
+#[cfg(windows)]
 #[test]
 fn subagent_worktree_workers_finish_together() {
     isolated_pair(false);
 }
 
+#[cfg(windows)]
 #[test]
 fn subagent_worktree_shutdown_joins_cancelled_workers() {
     isolated_pair(true);

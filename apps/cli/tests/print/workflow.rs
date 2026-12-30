@@ -6,7 +6,7 @@
 //! carries, listed beside each test; names, types, short functional texts and the error marks
 //! follow the recording.
 
-use super::monitor::{bodies, provider, workspace};
+use super::mock_session::{bodies, provider, workspace};
 use super::{feed, DUMMY_KEY};
 use crate::common::mock::{text_script, tool_use_script};
 use crate::common::OFFERED;
