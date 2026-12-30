@@ -7,7 +7,7 @@
 - Deviates from reference: yes: subscription providers and OpenCode Free send the client identity their backends require
 - Spec: f04/R47; product-parity/D39
 - Amends: 0014
-- Amended by: 0080
+- Amended by: 0080; 0102
 - Superseded by: none
 
 ## Context

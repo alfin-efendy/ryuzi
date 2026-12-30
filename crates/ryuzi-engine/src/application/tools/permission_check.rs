@@ -584,7 +584,15 @@ impl<E: Effects> Actions<E> {
             (Ask::ShellFlags(part), _) => {
                 lasting_rule(part, false).map_or(Offer::Nothing, Offer::Rule)
             }
-            (Ask::Read(path), _) => Offer::ReadFolder(folder(path)),
+            (Ask::Read(path), _) => {
+                let dir = folder(path);
+                // A session rule is a glob. Never turn a literal Unix name into a wider grant.
+                if cfg!(unix) && dir.to_str().is_none_or(|name| name.contains(['*', '?'])) {
+                    Offer::Nothing
+                } else {
+                    Offer::ReadFolder(dir)
+                }
+            }
             (Ask::Skill { .. }, _) => Offer::Rule(Rule {
                 tool: call.name.clone(),
                 content: call.text("skill").map(str::to_owned),

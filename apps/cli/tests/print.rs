@@ -15,7 +15,6 @@ mod agents;
 #[path = "print/batch_command.rs"]
 mod batch_command;
 mod common;
-#[cfg(windows)]
 #[path = "print/concurrency.rs"]
 mod concurrency;
 #[cfg(windows)]
@@ -43,6 +42,8 @@ mod mcp_task_check;
 mod mcp_tasks;
 #[path = "print/messaging.rs"]
 mod messaging;
+#[path = "print/mock_session.rs"]
+mod mock_session;
 #[cfg(windows)]
 #[path = "print/monitor.rs"]
 mod monitor;
@@ -5052,6 +5053,7 @@ fn compact_summary(name: &str) {
             let path = input["file_path"]
                 .as_str()
                 .unwrap()
+                .replace('\\', std::path::MAIN_SEPARATOR_STR)
                 .replace("{ws}", &workspace);
             input["file_path"] = path.into();
             common::mock::tool_use_script(&format!("msg_{id}"), id, tool, &input.to_string())
@@ -5866,6 +5868,10 @@ fn auto_compact_print_needs_a_round_before_the_last_one() {
 /// for this Model and Ryuzi's threshold; the earlier ones report 300k, below both.
 fn first_turn_compaction(combo: bool, rounds: usize) {
     let dirs = FreshDirs::new();
+    #[cfg(target_os = "macos")]
+    let _keychain = combo.then(|| {
+        ryuzi_engine::adapters::output::credentials::tests::TestKeychain::new(dirs.harness())
+    });
     let model = "claude-sonnet-5-6";
     let mut scripts = Vec::new();
     for round in 1..=rounds {
@@ -5931,6 +5937,15 @@ fn first_turn_compaction(combo: bool, rounds: usize) {
             let mut setup = dirs.command(&args);
             setup.env("RYUZI_CONFIG_DIR", dirs.dir("config"));
             let output = feed(&mut setup, format!("{input}\n"));
+            if !cfg!(any(windows, target_os = "macos")) {
+                // A Combo needs saved accounts. The store must refuse to save a key here.
+                assert!(!output.status.success());
+                assert_eq!(
+                    String::from_utf8_lossy(&output.stderr).trim(),
+                    "DPAPI is available only on Windows"
+                );
+                return;
+            }
             assert!(
                 output.status.success(),
                 "{}",

@@ -57,6 +57,11 @@ libc.workspace = true
 # Remember even a transient resize while waiting for history consent.
 signal-hook.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3.7.0"
+security-framework-sys = "2.17.0"
+zeroize = "1.9.2"
+
 [target.'cfg(windows)'.dependencies]
 clipboard-win = "5.5.0"
 # The volume and file index distinguish hard links from separate prompt files.

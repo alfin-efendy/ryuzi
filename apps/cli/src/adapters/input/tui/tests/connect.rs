@@ -445,6 +445,50 @@ fn show_address(panel: &mut connect::Panel, worker: &Interactive) {
     assert!(panel.poll());
 }
 
+/// Exercise the same copy adapter the panel uses, without touching the user's clipboard.
+#[cfg(any(windows, target_os = "macos"))]
+#[test]
+fn copy_sign_in_address_sends_the_complete_url_to_the_clipboard() {
+    const ADDRESS: &str = "https://example.invalid/authorize?scope=a%20b&state=synthetic-state";
+    const CHILD: &str = "RYUZI_TEST_CONNECT_COPY";
+    if std::env::var_os(CHILD).is_none() {
+        let scratch = Scratch::new("connect-copy");
+        let log = scratch.0.join("clipboard.json");
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                std::thread::current().name().unwrap(),
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .env("CLIPBOARD_STAND_IN_LOG", &log)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "copying the sign-in address failed"
+        );
+        for bytes in [&output.stdout, &output.stderr] {
+            assert!(!String::from_utf8_lossy(bytes).contains("synthetic-state"));
+        }
+        let entry: Value = serde_json::from_slice(&std::fs::read(log).unwrap()).unwrap();
+        assert_eq!(entry["stdin"], ADDRESS);
+        return;
+    }
+    let (mut panel, worker) = waiting("openai");
+    worker
+        .updates
+        .send(SignInUpdate::Address(ADDRESS.into()))
+        .unwrap();
+    assert!(panel.poll());
+    panel.key(Key::Char('c'));
+    assert!(panel
+        .rows(WIDTH, HEIGHT)
+        .join("")
+        .contains("Address copied."));
+    assert!(worker.answers.try_recv().is_err());
+}
+
 #[test]
 fn oversized_browser_input_is_discarded_with_the_provider_message() {
     for id in ["anthropic", "openai", "antigravity"] {

@@ -351,7 +351,12 @@ mod image_tests {
     fn the_notice_names_the_image_paste_key() {
         let windows = defaults(Platform::Windows);
         let key = named(&windows, "chat:imagePaste", Context::Chat);
-        assert_eq!(key.as_deref(), Some("alt+v"));
+        let label = if cfg!(target_os = "macos") {
+            "opt+v"
+        } else {
+            "alt+v"
+        };
+        assert_eq!(key.as_deref(), Some(label));
         assert_eq!(
             no_image("alt+v"),
             "no image in clipboard · alt+v to paste images"

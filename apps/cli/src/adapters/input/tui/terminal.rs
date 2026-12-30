@@ -21,6 +21,20 @@ use progress::Progress;
 pub(super) use reading::scripted;
 pub use reading::{Console, Event};
 
+/// Crossterm reads a cursor report from the same input as the Unix key reader.
+/// Exclude that reader until the terminal has answered the query.
+pub(super) struct CursorQuery(std::sync::Arc<std::sync::Mutex<reading::Reader>>);
+
+impl CursorQuery {
+    pub(super) fn for_console(console: &Console) -> Option<Self> {
+        cfg!(unix).then(|| Self(console.reader.clone()))
+    }
+
+    pub(super) fn lock(&self) -> impl Drop + '_ {
+        self.0.lock().unwrap()
+    }
+}
+
 /// Bracketed paste, 2031, focus reporting, kitty keyboard flags 5 and modifyOtherKeys 2.
 const SHELL_MODES: &str = "\x1b[?2004h\x1b[?2031h\x1b[?1004h\x1b[<u\x1b[>5u\x1b[>4;2m";
 /// The modes written again before a key read long after the previous one.

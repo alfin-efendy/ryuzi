@@ -1435,7 +1435,8 @@ fn failure(timeout: bool, format: &str) {
             } else {
                 let stderr = records[1]["stderr"].as_str().unwrap();
                 assert!(
-                    stderr.ends_with("bash: line 1: c10-no-such-command: command not found\n"),
+                    stderr.ends_with("bash: line 1: c10-no-such-command: command not found\n")
+                        || stderr.ends_with("bash: c10-no-such-command: command not found\n"),
                     "{stderr}"
                 );
                 pair(&records, "UserPromptSubmit", "", stderr, 127, "error");

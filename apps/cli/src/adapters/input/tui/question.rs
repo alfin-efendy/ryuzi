@@ -2878,7 +2878,16 @@ mod tests {
             let case = &fixture["expected"]["cases"][name];
             let _ = std::fs::remove_file(&path);
             if let Some(profile) = case["profile"].as_str() {
-                std::fs::write(&path, fixture["profiles"][profile].to_string()).unwrap();
+                let keys = fixture["profiles"][profile].to_string();
+                let keys = if matches!(
+                    keybindings::Platform::current(),
+                    keybindings::Platform::MacOs | keybindings::Platform::Other
+                ) {
+                    keys.replace("alt+v", "ctrl+v")
+                } else {
+                    keys
+                };
+                std::fs::write(&path, keys).unwrap();
             }
             let file = keybindings::file::Profile::open(path.clone());
             replay_recorded(&fixture, name, file.bindings(), true);
@@ -2897,6 +2906,20 @@ mod tests {
             "Tab" => Key::Tab,
             "Backspace" => Key::Backspace,
             "Delete" => Key::Delete,
+            "Alt+v"
+                if matches!(
+                    keybindings::Platform::current(),
+                    keybindings::Platform::MacOs | keybindings::Platform::Other
+                ) =>
+            {
+                Key::Other(super::super::keys::Decoded {
+                    name: Name::Char('v'),
+                    ctrl: true,
+                    shift: false,
+                    meta: false,
+                    super_key: false,
+                })
+            }
             "Alt+v" => Key::Meta('v'),
             "Ctrl+E" => Key::CtrlE,
             "Ctrl+K" => Key::CtrlK,

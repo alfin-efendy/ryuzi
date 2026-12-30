@@ -503,16 +503,18 @@ fn invalid_or_unwritable_consent_stops_launch() {
     assert!(!file.exists());
     for input in ["{", "[]", r#"{"theme":"auto"}"#] {
         fs::write(&file, input).unwrap();
-        let original = file.metadata().unwrap().permissions();
+        // Atomic replacement needs write access to the parent directory on Unix.
+        let target = if cfg!(unix) { &scratch.0 } else { &file };
+        let original = target.metadata().unwrap().permissions();
         let readonly = input.starts_with("{\"");
         if readonly {
             let mut locked = original.clone();
             locked.set_readonly(true);
-            fs::set_permissions(&file, locked).unwrap();
+            fs::set_permissions(target, locked).unwrap();
         }
         let error = failure(BypassConsent::File(&file));
         if readonly {
-            fs::set_permissions(&file, original).unwrap();
+            fs::set_permissions(target, original).unwrap();
             assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
         } else {
             assert_eq!(error.kind(), io::ErrorKind::InvalidData);
@@ -755,7 +757,7 @@ fn tools_cycle_and_journal() {
     for flag in SKIP.into_iter().chain([ALLOW]) {
         let scratch = Scratch::new("bypass-tools");
         let store = Projects {
-            workspace: PathBuf::from(r"D:\p\ws"),
+            workspace: PathBuf::from(fixture_path!("ws")),
             data: scratch.0.clone(),
             entrypoint: Entrypoint::Shell,
             recipient: None,
@@ -771,7 +773,7 @@ fn tools_cycle_and_journal() {
         };
         let start = policy(&options, &[(Source::User, &rules)]);
         let mut boot = Boot::default();
-        let file = r"D:\p\ws\note.txt";
+        let file = fixture_path!("ws", "note.txt");
         let turns = vec![
             vec![bash_call("bash", "mkdir marker", "Create marker")],
             vec![write_call("write", file, "hello")],
@@ -837,7 +839,7 @@ fn a_resumed_session_shows_its_badges() {
     use crate::application::session::Store;
     let scratch = Scratch::new("footer-resumed");
     let store = Projects {
-        workspace: PathBuf::from(r"D:\p\ws"),
+        workspace: PathBuf::from(fixture_path!("ws")),
         data: scratch.0.clone(),
         entrypoint: Entrypoint::Shell,
         recipient: None,

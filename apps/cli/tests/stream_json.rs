@@ -196,6 +196,16 @@ fn command(dirs: &FreshDirs, argv: &[&str]) -> Command {
 
 /// Starts `command` with piped streams, writes `stdin` and closes it, and waits for the output.
 fn feed(command: &mut Command, stdin: &str) -> Output {
+    if stdin.is_empty() {
+        // Give the child EOF from the start, even when the test thread cannot
+        // run again before the CLI's three-second stdin deadline.
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(writer);
+        return command
+            .stdin(reader)
+            .output()
+            .expect("run the packaged binary with an empty pipe");
+    }
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -1035,6 +1045,9 @@ fn stream_json_print_repeated_output_and_fork_destination() {
 #[test]
 fn stream_json_print_named_account() {
     let dirs = FreshDirs::new();
+    #[cfg(target_os = "macos")]
+    let _keychain =
+        ryuzi_engine::adapters::output::credentials::tests::TestKeychain::new(dirs.harness());
     let mock = MockProvider::start(dirs.harness(), "ok");
     for (name, key) in [("primary", "dummy-primary"), ("second", "dummy-second")] {
         let mut login = command(&dirs, &["auth", "login", "anthropic", "--account", name]);
@@ -1042,6 +1055,14 @@ fn stream_json_print_named_account() {
             .env_remove("ANTHROPIC_API_KEY")
             .env("ANTHROPIC_BASE_URL", mock.base_url());
         let output = feed(&mut login, key);
+        if !cfg!(any(windows, target_os = "macos")) {
+            assert!(!output.status.success());
+            assert_eq!(
+                String::from_utf8_lossy(&output.stderr).trim(),
+                "DPAPI is available only on Windows"
+            );
+            return;
+        }
         assert!(output.status.success(), "{output:?}");
     }
     for args in stream_orders(&["-p", "hi", "--account", "second"]) {
@@ -5279,7 +5300,13 @@ fn assert_summary_case(case: &Json) {
         let text = user_text(body);
         let mut from = 0;
         for tool in request["tools"].array() {
-            let input = Json::parse(&tool["input"].to_text().replace("{workspace}", workspace));
+            let recorded = tool["input"].to_text();
+            let input = if cfg!(windows) {
+                recorded
+            } else {
+                recorded.replace(r"{workspace}\\", "{workspace}/")
+            };
+            let input = Json::parse(&input.replace("{workspace}", workspace));
             let output = sent_result(next, tool["name"].str(), &input);
             for fact in [tool["name"].str().to_owned(), input.to_text(), output] {
                 let at = text[from..].find(&fact).unwrap_or_else(|| {

@@ -8,7 +8,7 @@ use std::fs;
 
 use serde_json::{json, Value};
 
-use super::monitor::{bodies, provider, workspace};
+use super::mock_session::{bodies, provider, workspace};
 use super::{feed, DUMMY_KEY};
 use crate::common::mock::{text_script, tool_use_script};
 use crate::common::FreshDirs;

@@ -4,7 +4,7 @@
 //! the `RYUZI_*` name and uses `.ryuzi` (ADR 0004, ADR 0005). The comparator's prose is compared
 //! by the facts the recording lists, in Ryuzi's words (ADR 0025, ADR 0079).
 
-use super::monitor::{bodies, provider, workspace};
+use super::mock_session::{bodies, provider, workspace};
 use super::worktree::{git, git_environment, path_with_git};
 use super::{feed, FreshDirs, DUMMY_KEY};
 use crate::common::mock::{text_script, tool_use_script};

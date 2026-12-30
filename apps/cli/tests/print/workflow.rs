@@ -6,7 +6,7 @@
 //! carries, listed beside each test; names, types, short functional texts and the error marks
 //! follow the recording.
 
-use super::monitor::{bodies, provider, workspace};
+use super::mock_session::{bodies, provider, workspace};
 use super::{feed, DUMMY_KEY};
 use crate::common::mock::{text_script, tool_use_script};
 use crate::common::OFFERED;
@@ -320,7 +320,11 @@ fn launched(name: &str) -> String {
     let session = records[0]["session_id"].as_str().unwrap();
     let folder = used["transcriptDir"].as_str().unwrap();
     assert!(
-        folder.ends_with(&format!("\\{session}\\subagents\\workflows\\{run_id}")),
+        std::path::Path::new(folder).ends_with(
+            std::path::Path::new(session)
+                .join("subagents/workflows")
+                .join(run_id)
+        ),
         "{folder}"
     );
     // The recorded result ends by naming /workflows, which print mode has not (ticket 99).
@@ -328,7 +332,13 @@ fn launched(name: &str) -> String {
     let result = result["content"].as_str().unwrap();
     let ends = "A notification arrives when the run has ended.";
     assert!(result.ends_with(ends), "{result}");
-    assert!(!result.contains("/workflows"), "{result}");
+    assert!(
+        !result
+            .replace(folder, "")
+            .replace(used["scriptPath"].as_str().unwrap(), "")
+            .contains("/workflows"),
+        "{result}"
+    );
     // The script is saved under the slug of the workflow's name and the run's ID (ticket 46).
     let script = used["scriptPath"].as_str().unwrap();
     let saved = recorded["scriptPath"].as_str().unwrap();
@@ -338,7 +348,11 @@ fn launched(name: &str) -> String {
         .unwrap()
         .replace("{runId}", run_id);
     assert!(
-        script.ends_with(&format!("\\{session}\\workflows\\scripts\\{file}")),
+        std::path::Path::new(script).ends_with(
+            std::path::Path::new(session)
+                .join("workflows/scripts")
+                .join(&file)
+        ),
         "{script}"
     );
     let result = run.tool_result(1);
@@ -359,7 +373,11 @@ fn launched(name: &str) -> String {
     assert_eq!(tag(note, "tool-use-id"), Some("toolu_wf43"));
     let file = tag(note, "output-file").unwrap();
     assert!(
-        file.ends_with(&format!("\\{session}\\tasks\\{task}.output")),
+        std::path::Path::new(file).ends_with(
+            std::path::Path::new(session)
+                .join("tasks")
+                .join(format!("{task}.output"))
+        ),
         "{file}"
     );
     assert_eq!(tag(note, "status"), recorded_note["status"].as_str());
@@ -407,7 +425,9 @@ fn a_script_that_throws_fails_its_task() {
     assert_eq!(tag(&note, "result"), None);
     let recovery = tag(&note, "recovery").unwrap();
     assert!(
-        recovery.contains("\\subagents\\workflows\\wf_"),
+        recovery
+            .replace('\\', "/")
+            .contains("/subagents/workflows/wf_"),
         "{recovery}"
     );
 }

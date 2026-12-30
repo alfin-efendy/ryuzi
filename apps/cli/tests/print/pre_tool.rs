@@ -1015,6 +1015,7 @@ fn decision_case(index: usize) {
     let denial = expected["denial"]
         .as_str()
         .unwrap_or("")
+        .replace(r"{ws}\", &format!("{{ws}}{}", std::path::MAIN_SEPARATOR))
         .replace("{ws}", &dirs.workspace.display().to_string())
         .replace("Claude Code", "Ryuzi");
     let session = &replay.result()["session_id"];

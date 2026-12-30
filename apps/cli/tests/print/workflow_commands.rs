@@ -13,7 +13,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use super::monitor::{bodies, provider};
+use super::mock_session::{bodies, provider};
 use super::{feed, DUMMY_KEY};
 use crate::common::mock::{text_script, tool_use_script};
 use crate::common::FreshDirs;

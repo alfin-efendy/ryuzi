@@ -62,15 +62,15 @@ mod tests {
 
     pub(super) fn places() -> Places {
         Places {
-            working: vec![PathBuf::from(r"D:\p\ws")],
-            home: Some(PathBuf::from(r"D:\p")),
+            working: vec![PathBuf::from(fixture_path!("ws"))],
+            home: Some(PathBuf::from(fixture_path!())),
         }
     }
 
     pub(super) fn removal_places() -> Places {
         Places {
-            working: vec![PathBuf::from(r"D:\p\outer\ws")],
-            home: Some(PathBuf::from(r"D:\p")),
+            working: vec![PathBuf::from(fixture_path!("outer", "ws"))],
+            home: Some(PathBuf::from(fixture_path!())),
         }
     }
 }

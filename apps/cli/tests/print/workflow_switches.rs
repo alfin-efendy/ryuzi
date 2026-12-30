@@ -16,7 +16,7 @@
 
 use std::fs;
 
-use super::monitor::{provider, workspace};
+use super::mock_session::{provider, workspace};
 use super::DUMMY_KEY;
 use crate::common::json::Json;
 use crate::common::mock::{text_script, tool_use_script, MockProvider};

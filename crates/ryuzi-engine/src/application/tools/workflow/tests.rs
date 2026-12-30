@@ -195,7 +195,12 @@ fn a_launch_runs_its_script_and_its_end_carries_the_value() {
     assert_eq!(record["taskType"], "local_workflow");
     assert_eq!(record["workflowName"], "echo");
     assert_eq!(record["summary"], "Echo the args");
-    let folder = format!(r"D:\s\session\subagents\workflows\{run}");
+    let folder = PathBuf::from(r"D:\s\session")
+        .join("subagents")
+        .join("workflows")
+        .join(&run)
+        .display()
+        .to_string();
     assert_eq!(record["transcriptDir"], folder.as_str());
     for fact in [task, "Echo the args", folder.as_str()] {
         assert!(launch.text.contains(fact), "{fact}");
@@ -244,9 +249,14 @@ fn a_thrown_error_fails_the_run() {
         .contains("<summary>Dynamic workflow \"Throw &lt;it&gt;\" failed: Error: boom &amp; more"));
     assert!(notice.contains("<status>failed</status>"));
     assert!(!notice.contains("<result>"));
-    assert!(notice.contains(
-        "<recovery>Transcripts of the run's agents: D:\\s\\session\\subagents\\workflows\\wf_"
-    ));
+    assert!(notice.contains(&format!(
+        "<recovery>Transcripts of the run's agents: {}",
+        PathBuf::from(r"D:\s\session")
+            .join("subagents")
+            .join("workflows")
+            .join("wf_")
+            .display()
+    )));
     assert_eq!(runs.list()[0].state, State::Failed);
 }
 

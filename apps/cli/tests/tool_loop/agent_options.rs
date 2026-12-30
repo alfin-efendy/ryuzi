@@ -183,15 +183,20 @@ fn last_result(request: &Value) -> String {
 
 /// A recorded text with the run's workspace in the place of `{ws}`.
 fn in_workspace(text: &str, run: &ToolRun) -> String {
-    text.replace("{ws}", &run.dirs.workspace.to_string_lossy())
+    text.replace('\\', std::path::MAIN_SEPARATOR_STR)
+        .replace("{ws}", &run.dirs.workspace.to_string_lossy())
 }
 
 /// A recorded value whose texts name `workspace` in the place of `{ws}`.
 fn with_workspace(value: &Value, workspace: &Path) -> Value {
     let workspace = json!(workspace.to_string_lossy()).to_string();
-    let text = value
-        .to_string()
-        .replace("{ws}", workspace.trim_matches('"'));
+    let text = value.to_string();
+    let text = if cfg!(windows) {
+        text
+    } else {
+        text.replace(r"{ws}\\", "{ws}/")
+    };
+    let text = text.replace("{ws}", workspace.trim_matches('"'));
     serde_json::from_str(&text).unwrap()
 }
 

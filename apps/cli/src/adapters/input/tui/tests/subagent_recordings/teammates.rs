@@ -147,7 +147,7 @@ fn x_on_an_idle_teammate_takes_its_row_away() {
     }
     let mut boot = Boot::default();
     let (mut shell, record, _open) = row_shell_with(&mut boot, provider, true);
-    let note = Path::new(r"D:\p\ws\note.txt");
+    let note = Path::new(fixture_path!("ws", "note.txt"));
     put_file(&record.files, note, b"alpha\nbeta\n");
     shell.enter("Start the work.");
     shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 5);
@@ -242,7 +242,7 @@ fn the_pointer_stays_on_its_teammate_when_a_sub_agent_fails() {
         shell.key(Key::Down);
     }
     assert!(pointed(&shell).starts_with("❯ ◯ beta"));
-    let read = json!({"file_path": r"D:\p\ws\none.txt"});
+    let read = json!({"file_path": fixture_path!("ws", "none.txt")});
     first
         .send(vec![tool_call("toolu_read", "Read", read)])
         .unwrap();
@@ -517,7 +517,7 @@ const MATE_MORE: &str = "<teammate-message teammate_id=\"team-lead\" summary=\"M
 /// reply.
 fn mate_view(boot: &mut Boot, provider: Recording) -> (Shell<'_>, ToolRecord, Sender<()>) {
     let (mut shell, record, open) = row_shell_with(boot, provider, true);
-    let note = Path::new(r"D:\p\ws\note.txt");
+    let note = Path::new(fixture_path!("ws", "note.txt"));
     put_file(&record.files, note, b"alpha\nbeta\n");
     shell.enter("Run the team probe.");
     shell.wait(|s| !s.conversation.busy() && record.provider.requests().len() == 3);
@@ -653,7 +653,7 @@ fn a_teammates_view_holds_its_last_messages() {
     let mut boot = Boot::default();
     let (mut shell, record, _open) = row_shell_with(&mut boot, provider, true);
     for part in 1..=30 {
-        let part = format!(r"D:\p\ws\part{part:02}.txt");
+        let part = format!("{}{MAIN_SEPARATOR}part{part:02}.txt", fixture_path!("ws"));
         put_file(&record.files, Path::new(&part), b"one line\n");
     }
     shell.enter("Start the work.");
@@ -731,7 +731,7 @@ fn view_beside_beta<'a>(
         replies.push(reply);
     }
     let (mut shell, record, _open) = row_shell_with(boot, provider, true);
-    let note = Path::new(r"D:\p\ws\note.txt");
+    let note = Path::new(fixture_path!("ws", "note.txt"));
     put_file(&record.files, note, b"alpha\nbeta\n");
     shell.enter("Start the work.");
     let ends = ["idle", if at_work { "tokens" } else { "idle" }];

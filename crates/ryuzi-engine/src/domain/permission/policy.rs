@@ -988,7 +988,7 @@ impl Policy {
 
     fn read_denial(&self, path: &Path, places: &Places) -> Option<Source> {
         self.find(Kind::Deny, "Read", |pattern| {
-            path_matches(pattern, path, places)
+            path_matches(pattern, path, places, Kind::Deny)
         })
     }
 
@@ -1009,7 +1009,7 @@ impl Policy {
                 && match rule.content.as_deref() {
                     None => true,
                     Some(_) if rule.tool == "NotebookEdit" => false,
-                    Some(pattern) => path_matches(pattern, path, places),
+                    Some(pattern) => path_matches(pattern, path, places, kind),
                 }
         })
     }
@@ -1079,8 +1079,11 @@ impl Policy {
     /// A read: a deny rule refuses it, an ask rule asks, a read inside a working directory runs,
     /// and outside one an allow rule or bypassPermissions runs it; otherwise it needs approval.
     fn decide_read(&self, path: &Path, places: &Places) -> Decision {
-        let matching =
-            |kind| self.find(kind, "Read", |pattern| path_matches(pattern, path, places));
+        let matching = |kind| {
+            self.find(kind, "Read", |pattern| {
+                path_matches(pattern, path, places, kind)
+            })
+        };
         if matching(Kind::Deny).is_some() {
             return Decision::Deny(Denial::Path);
         }
@@ -1261,7 +1264,7 @@ mod tests {
     /// grant, the person's own rule stays, and a deny rule, an ask rule and an edit are as before.
     #[test]
     fn a_commands_leave_holds_until_the_next_and_widens_nothing_else() {
-        let home = Path::new(r"D:\p\.bashrc");
+        let home = Path::new(fixture_path!(".bashrc"));
         let edit = Call::Edit {
             tool: "Edit",
             path: home,
@@ -1286,7 +1289,7 @@ mod tests {
             }
             policy.grant_command(Vec::new());
             assert!(!allowed(&policy, Call::Read(home)), "{mode:?}");
-            let own = Path::new(r"D:\p\own\a.txt");
+            let own = Path::new(fixture_path!("own", "a.txt"));
             assert!(allowed(&policy, Call::Read(own)), "{mode:?}");
         }
     }
@@ -1645,11 +1648,15 @@ mod tests {
             "tar -C../sub -xf a.tar",
             "tar -C/tmp/x -xf a.tar",
             "tar -vC/tmp/x -xf a.tar",
+            #[cfg(windows)]
             "tar -CD:/tmp/x -xf a.tar",
+            #[cfg(unix)]
+            "tar -C/var/tmp/x -xf a.tar",
             "tar --directory=../sub -xf a.tar",
             "tar -C~/sub -xf a.tar",
         ] {
-            let mut policy = hook_shell_policy_at(command, &places).unwrap();
+            let mut policy = hook_shell_policy_at(command, &places)
+                .unwrap_or_else(|error| panic!("{command}: {error:?}"));
             assert_eq!(
                 policy.hook_shell,
                 Some(HookShell::Wildcard { incoming: false }),
@@ -1909,20 +1916,55 @@ mod tests {
     /// read of anything in that folder, as an outside read with the rule shows.
     #[test]
     fn a_folder_rule_allows_reading_in_the_folder_only() {
-        assert_eq!(posix_path(Path::new(r"D:\p\outside")), "/d/p/outside");
-        let rule = read_folder_rule(Path::new(r"D:\p\outside"));
+        assert_eq!(
+            posix_path(Path::new(fixture_path!("outside"))),
+            "/d/p/outside"
+        );
+        let rule = read_folder_rule(Path::new(fixture_path!("outside")));
         assert_eq!(rule.text(), "Read(//d/p/outside/**)");
         let mut policy = Policy::default();
         policy.allow(rule, Source::Session);
         let places = places();
         assert_eq!(
-            policy.decide(Call::Read(Path::new(r"D:\p\outside\notes.txt")), &places),
+            policy.decide(
+                Call::Read(Path::new(fixture_path!("outside", "notes.txt"))),
+                &places
+            ),
             Decision::Allow(Grant::Rule(Source::Session))
         );
         assert!(matches!(
-            policy.decide(Call::Read(Path::new(r"D:\p\other\notes.txt")), &places),
+            policy.decide(
+                Call::Read(Path::new(fixture_path!("other", "notes.txt"))),
+                &places
+            ),
             Decision::Ask(Ask::Read(_))
         ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unix_read_grants_keep_case_and_literal_backslashes() {
+        let places = places();
+        for (folder, sibling) in [
+            ("/d/p/outside", "/d/p/OUTSIDE/notes.txt"),
+            ("/d/p/outside", r"/d/p/outside\notes.txt"),
+            (r"/d/p/out\side", "/d/p/out/side/notes.txt"),
+        ] {
+            let mut policy = Policy::default();
+            let folder = Path::new(folder);
+            policy.allow(read_folder_rule(folder), Source::Session);
+            assert_eq!(
+                policy.decide(Call::Read(&folder.join("notes.txt")), &places),
+                Decision::Allow(Grant::Rule(Source::Session))
+            );
+            assert!(
+                matches!(
+                    policy.decide(Call::Read(Path::new(sibling)), &places),
+                    Decision::Ask(Ask::Read(_))
+                ),
+                "{sibling}"
+            );
+        }
     }
 
     fn bash_allow(rules: &[&str]) -> Policy {
@@ -3226,6 +3268,39 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn unix_shell_operands_respect_the_workspace_boundary() {
+        let places = Places {
+            working: vec![PathBuf::from("/d/ws")],
+            home: None,
+        };
+        let policy = bash_allow(&["Bash(mkdir *)"]);
+        for command in ["mkdir marker", "mkdir /d/ws/marker"] {
+            assert!(
+                matches!(
+                    policy.decide(Call::Bash(command), &places),
+                    Decision::Allow(_)
+                ),
+                "{command}"
+            );
+        }
+        for command in [
+            "mkdir ../other",
+            "mkdir /d/ws2/marker",
+            "mkdir /d/WS/marker",
+            "mkdir /d/ws/../other",
+        ] {
+            assert!(
+                matches!(
+                    policy.decide(Call::Bash(command), &places),
+                    Decision::Ask(Ask::ShellOutside { .. })
+                ),
+                "{command}"
+            );
+        }
+    }
+
     /// Git Bash resolves a drive-less absolute path under its installation
     /// (measured on 2026-12-14, ticket 34).
     #[test]
@@ -3918,7 +3993,7 @@ mod tests {
     #[test]
     fn a_change_is_denied_by_its_own_rules_then_by_a_read_rule() {
         let places = places();
-        let file = PathBuf::from(r"D:\p\ws\secret\a.txt");
+        let file = PathBuf::from(fixture_path!("ws", "secret", "a.txt"));
         let with = |deny: &[&str]| {
             policy(
                 Launch {
@@ -5206,7 +5281,9 @@ mod tests {
     #[test]
     fn dangerous_removal_order() {
         let places = removal_places();
-        let refused = Decision::Deny(Denial::DangerousRemoval(PathBuf::from(r"D:\p\outer")));
+        let refused = Decision::Deny(Denial::DangerousRemoval(PathBuf::from(fixture_path!(
+            "outer"
+        ))));
         for mode in [
             Mode::Default,
             Mode::AcceptEdits,

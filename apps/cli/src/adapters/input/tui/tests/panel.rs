@@ -486,7 +486,7 @@ fn tool_search_rule_dialog_and_remember_choice() {
         " /permissions to update rules",
         " Do you want to proceed?",
         " ❯ 1. Yes",
-        r"   2. Yes, and don't ask again for ToolSearch commands in D:\p\ws",
+        &format!("   2. Yes, and don't ask again for ToolSearch commands in {}",fixture_path!("ws")),
         "   3. No",
         " Esc to cancel · Tab to amend",
     ] {
@@ -677,7 +677,9 @@ fn plan_reminder_after_files_only_rewind() {
     let request = steps[5]["requests"][1].as_str().unwrap();
     let (_, note) = request.split_once("starts '").unwrap();
     let (prefix, _) = note.split_once("'. Nothing").unwrap();
-    let prefix = prefix.replace("{workspace}", &scratch.0.display().to_string());
+    let prefix = prefix
+        .replace('\\', std::path::MAIN_SEPARATOR_STR)
+        .replace("{workspace}", &scratch.0.display().to_string());
     assert!(matches!(&fifth[fifth.len() - 2..],
         [Message::User(line), Message::System(note)] if line == prompt && note.starts_with(&prefix)));
     assert!(sixth.last().is_some_and(is_reminder));
@@ -1813,7 +1815,7 @@ fn restore_after_automatic(
     let panel = screen.iter().position(|row| row == "  Rewind").unwrap();
     // The rows under the prompts name the changed file by its path.
     let listed = screen[panel..].iter();
-    let listed = listed.map(|row| row.trim().rsplit('\\').next().unwrap());
+    let listed = listed.map(|row| row.trim().rsplit(MAIN_SEPARATOR).next().unwrap());
     let listed: Vec<&str> = listed.filter(|row| !row.is_empty()).collect();
     let mut offered = Vec::new();
     for line in after {
@@ -2740,7 +2742,7 @@ fn refusing_shell<'a>(
         .collect();
     let policy = Policy::new(&launch, &sources, true);
     let places = Places {
-        working: vec![PathBuf::from(r"D:\p\ws")],
+        working: vec![PathBuf::from(fixture_path!("ws"))],
         home,
     };
     let provider = anthropic().turns(turns).shared();
@@ -2839,7 +2841,7 @@ fn workspace_tab(extra: &[&str], focus: Option<usize>, footer: &str) -> Vec<Stri
         "",
         &format!("  {WORKSPACE}"),
         "",
-        r"  Started in:  D:\p\ws",
+        &format!("  Started in:  {}", fixture_path!("ws")),
         "",
     ]);
     rows[0] = overline();
@@ -4091,9 +4093,18 @@ fn add_dir_dialog(folder: &str, focus: usize) -> Vec<String> {
 
 pub(super) fn extra_files() -> Vec<(PathBuf, Vec<u8>)> {
     vec![
-        (PathBuf::from(r"D:\p\extraA\a.txt"), b"alpha\n".to_vec()),
-        (PathBuf::from(r"D:\p\extraB\b.txt"), b"beta\n".to_vec()),
-        (PathBuf::from(r"D:\p\afile.txt"), b"file\n".to_vec()),
+        (
+            PathBuf::from(fixture_path!("extraA", "a.txt")),
+            b"alpha\n".to_vec(),
+        ),
+        (
+            PathBuf::from(fixture_path!("extraB", "b.txt")),
+            b"beta\n".to_vec(),
+        ),
+        (
+            PathBuf::from(fixture_path!("afile.txt")),
+            b"file\n".to_vec(),
+        ),
     ]
 }
 
@@ -6144,7 +6155,7 @@ fn rewind_summary_restore_after_failed_follow_up() {
     let scratch = Scratch::new("summary-restore-failed");
     let path = rewind_path(&scratch.0);
     let mut boot = Boot::default();
-    let file = r"D:\p\ws\notes.txt";
+    let file = fixture_path!("ws", "notes.txt");
     let (provider, release) = anthropic()
         .turns(vec![vec![read_call("read", file)]])
         .scripted(

@@ -1758,7 +1758,7 @@ impl Conversation {
         }
     }
 
-    #[cfg(all(test, windows))]
+    #[cfg(test)]
     pub(super) fn selected_account(&self, provider: &str) -> Option<&str> {
         self.chat.selected_account(provider)
     }

@@ -133,7 +133,7 @@ impl Effects for Offline {
         Ok(tools::agent::Checkout {
             session: worktree::Session {
                 original: working.to_path_buf(),
-                path: working.join(r".ryuzi\worktrees").join(name),
+                path: working.join(".ryuzi").join("worktrees").join(name),
                 branch: None,
                 repository: working.to_path_buf(),
                 lock: None,
@@ -545,7 +545,7 @@ fn subagent_tasks_run_1() {
     let scratch = Scratch::new("agent-tasks");
     let writer = Writer::create(
         scratch.0.join("session.jsonl"),
-        Path::new(r"D:\p\ws"),
+        Path::new(fixture_path!("ws")),
         Entrypoint::Shell,
     );
     shell
@@ -638,7 +638,7 @@ fn subagents_parallel_run_1() {
     let (mut shell, record) = background_shell(&mut boot, provider);
     let writer = Writer::create(
         scratch.0.join("session.jsonl"),
-        Path::new(r"D:\p\ws"),
+        Path::new(fixture_path!("ws")),
         Entrypoint::Shell,
     );
     shell
@@ -831,7 +831,7 @@ fn subagent_detailed_transcript_run_1() {
     let scratch = Scratch::new("agent-detail");
     let writer = Writer::create(
         scratch.0.join("session.jsonl"),
-        Path::new(r"D:\p\ws"),
+        Path::new(fixture_path!("ws")),
         Entrypoint::Shell,
     );
     shell
@@ -1093,7 +1093,7 @@ fn subagent_write_modes() {
         "../../../../../../../tests/fixtures/authorization/subagent-write-modes-120x40.json"
     ))
     .unwrap();
-    let path = r"D:\p\ws\sub-note.txt";
+    let path = fixture_path!("ws", "sub-note.txt");
     for case in fixture["cases"].as_array().unwrap() {
         let mode = case["argv"][1].as_str().unwrap();
         let expect = &case["expect"];
@@ -1967,11 +1967,11 @@ fn replied(blocks: &Value) -> Vec<Content> {
         .map(|block| match block["type"].as_str().unwrap() {
             "text" => Content::Text(block["text"].as_str().unwrap().into()),
             _ => {
-                let input = block["input"].to_string().replace("{ws}", r"D:\\p\\ws");
+                let input = recorded_input(&block["input"], "{ws}", fixture_path!("ws"));
                 tool_call(
                     block["id"].as_str().unwrap(),
                     block["name"].as_str().unwrap(),
-                    serde_json::from_str(&input).unwrap(),
+                    input,
                 )
             }
         })
@@ -2044,7 +2044,11 @@ fn viewing_with<'a>(
     let (open, gate) = std::sync::mpsc::channel();
     let gate = Arc::new(Mutex::new(gate));
     let (ran, files) = (record.ran.clone(), record.files.clone());
-    put_file(&files, Path::new(r"D:\p\ws\note.txt"), b"alpha\nbeta\n");
+    put_file(
+        &files,
+        Path::new(fixture_path!("ws", "note.txt")),
+        b"alpha\nbeta\n",
+    );
     shell.conversation.background_agents(move || {
         Box::new(Offline {
             ran: ran.clone(),
@@ -2056,7 +2060,7 @@ fn viewing_with<'a>(
     if let Some(folder) = journal {
         let writer = Writer::create(
             folder.join("session.jsonl"),
-            Path::new(r"D:\p\ws"),
+            Path::new(fixture_path!("ws")),
             Entrypoint::Shell,
         );
         shell
@@ -2517,7 +2521,11 @@ impl RowEnds {
             .unwrap();
         let recorded: Vec<String> = (0..=39)
             .map(|row: usize| expanded(step["rows"][row.to_string()].as_str().unwrap_or("")))
-            .map(|row| row.replace("Claude", "Ryuzi").replace("{ws}", r"D:\p\ws"))
+            .map(|row| {
+                row.replace("Claude", "Ryuzi")
+                    .replace("{ws}", fixture_path!("ws"))
+                    .replace('\\', std::path::MAIN_SEPARATOR_STR)
+            })
             .collect();
         let running = label.starts_with("running");
         for row in rows {
@@ -2681,7 +2689,7 @@ fn row_after_a_read<'a>(
     let first = provider.hold_prompt(ROW_ALPHA);
     let next = provider.hold_prompt("toolu_a1");
     let (mut shell, record, _open) = row_shell(boot, provider);
-    let note = Path::new(r"D:\p\ws\note.txt");
+    let note = Path::new(fixture_path!("ws", "note.txt"));
     put_file(&record.files, note, b"alpha\nbeta\n");
     shell.enter("Start the work.");
     first.send(run.child("CHILD_ALPHA", 0)).unwrap();
@@ -2774,7 +2782,7 @@ fn two_rows_after_a_read<'a>(
         .map(|child| provider.hold_prompt(&format!("{child}: read note.txt, then report.")));
     let next = ["toolu_a1", "toolu_b1"].map(|call| provider.hold_prompt(call));
     let (mut shell, record, _open) = row_shell(boot, provider);
-    let note = Path::new(r"D:\p\ws\note.txt");
+    let note = Path::new(fixture_path!("ws", "note.txt"));
     put_file(&record.files, note, b"alpha\nbeta\n");
     shell.enter("Start the work.");
     for (child, first) in children.into_iter().zip(first) {

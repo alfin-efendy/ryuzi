@@ -12,8 +12,8 @@ const RECORDING: &str = include_str!(
 );
 
 const RULE: &str = "Bash(echo local-allow)";
-const EXTRA_A: &str = r"D:\p\extraA";
-const EXTRA_B: &str = r"D:\p\extraB";
+const EXTRA_A: &str = fixture_path!("extraA");
+const EXTRA_B: &str = fixture_path!("extraB");
 
 /// A question of the panel, as the recording names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -349,8 +349,9 @@ fn ryuzi(row: &str) -> String {
     .replace("Claude Code", "Ryuzi")
     .replace("   Auto mode", "")
     .replace('\u{a0}', " ")
-    .replace("{ws}", r"D:\p\ws")
-    .replace("{root}", r"D:\p")
+    .replace("{ws}", fixture_path!("ws"))
+    .replace(r"{root}\", &format!("{}{MAIN_SEPARATOR}", fixture_path!()))
+    .replace("{root}", fixture_path!())
 }
 
 /// The screen rows of the open panel that are not blank, from its upper rule down.
@@ -458,7 +459,7 @@ fn replay(recording: &Value, case: &Value) -> bool {
     let listed = |folder: &&str| (shown(&shell).iter()).any(|(_, row)| row[..].ends_with(*folder));
     let working: Vec<_> = (["ws", "extraA", "extraB"].iter())
         .filter(|folder| **folder == "ws" || listed(folder))
-        .map(|folder| PathBuf::from(format!(r"D:\p\{folder}")))
+        .map(|folder| Path::new(fixture_path!()).join(folder))
         .collect();
     assert_eq!(state(&shell, &log).1, working, "{name}");
     if let Some(changes) = case["changes"].as_str() {

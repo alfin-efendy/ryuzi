@@ -59,7 +59,13 @@ pub(super) fn publish(shell: &mut Shell, shown: Instant) {
 /// A published `mkdir marker` or Edit prompt, its record and the time of its frame.
 pub(super) fn asked<'a>(boot: &'a mut Boot, edit: bool) -> (Shell<'a>, ToolRecord, Instant) {
     let call = match edit {
-        true => edit_call("c1", r"D:\p\ws\unread.txt", "unread line", "edited", None),
+        true => edit_call(
+            "c1",
+            fixture_path!("ws", "unread.txt"),
+            "unread line",
+            "edited",
+            None,
+        ),
         false => bash_call("c1", "mkdir marker", "Create a marker directory"),
     };
     let turns = vec![vec![call], text("Done.")];
@@ -83,7 +89,7 @@ fn outcome(mut shell: Shell, record: &ToolRecord) -> impl PartialEq + std::fmt::
         .flat_map(|entry| entry.rows(WIDTH))
         .filter(|row| !row.starts_with('✻'))
         .collect();
-    let file = record.file(r"D:\p\ws\unread.txt");
+    let file = record.file(fixture_path!("ws", "unread.txt"));
     (
         rows,
         requests,

@@ -216,7 +216,8 @@ pub(super) fn ask(console: &mut Console, dialog: &Dialog) -> io::Result<Answer> 
     let width = usize::from(crossterm::terminal::size()?.0);
     let height = dialog.rows(width, 0, false).len() + 1;
     let viewport = Viewport::Inline(u16::try_from(height).unwrap_or(u16::MAX));
-    let mut terminal = Terminal::with_options(backend(), TerminalOptions { viewport })?;
+    let mut terminal =
+        Terminal::with_options(backend().inline(console), TerminalOptions { viewport })?;
     ask_on(console, dialog, &mut terminal)
 }
 

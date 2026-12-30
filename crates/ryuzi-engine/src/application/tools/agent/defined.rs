@@ -262,7 +262,7 @@ mod tests {
     }
 
     fn write(file: &str) -> ToolUse {
-        let input = serde_json::json!({"file_path": format!(r"D:\p\ws\{file}"), "content": "x"});
+        let input = serde_json::json!({"file_path": Path::new(fixture_path!("ws")).join(file), "content": "x"});
         call("w", "Write", &input.to_string())
     }
 
@@ -713,7 +713,9 @@ mod tests {
                 assert_eq!(replies.count(), 0, "{what}");
                 assert_eq!(actions.mode(), Mode::Default, "{what}");
                 drop(actions);
-                let written = memory.files.contains_key(Path::new(r"D:\p\ws\a.txt"));
+                let written = memory
+                    .files
+                    .contains_key(Path::new(fixture_path!("ws", "a.txt")));
                 let outcome = match (written, asked) {
                     (true, 0) => "runs",
                     (true, _) => "asks",
@@ -766,7 +768,9 @@ mod tests {
                 assert_eq!(actions.offered(), offered, "{what}");
                 assert_eq!(outcome(&mut actions, "b.txt"), "asks", "{what}");
                 drop(actions);
-                let written = memory.files.contains_key(Path::new(r"D:\p\ws\a.txt"));
+                let written = memory
+                    .files
+                    .contains_key(Path::new(fixture_path!("ws", "a.txt")));
                 assert_eq!(written, runs, "{what}");
             }
         }

@@ -1,3 +1,8 @@
+#[cfg(test)]
+#[macro_use]
+#[path = "../../../tests/paths.rs"]
+mod paths;
+
 mod adapters;
 
 use std::io::{self, IsTerminal};

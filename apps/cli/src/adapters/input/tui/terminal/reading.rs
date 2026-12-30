@@ -32,6 +32,8 @@ pub(super) enum Received {
     /// The console's size changed, and when the reader learnt it.
     #[cfg_attr(unix, allow(dead_code))] // Unix reports resizes through SIGWINCH.
     Resize(Instant),
+    #[cfg(unix)]
+    Continued,
     Wake,
     Closed,
 }
@@ -190,6 +192,16 @@ impl Reader {
     }
 }
 
+#[cfg(unix)]
+struct Handler(signal_hook::SigId);
+
+#[cfg(unix)]
+impl Drop for Handler {
+    fn drop(&mut self) {
+        signal_hook::low_level::unregister(self.0);
+    }
+}
+
 /// The console while the shell runs. Dropping it restores the console.
 pub struct Console {
     pub(in super::super) alternate: bool,
@@ -206,9 +218,11 @@ pub struct Console {
     #[cfg(test)]
     pub(super) history_frame_time: Option<Instant>,
     #[cfg(unix)]
-    resized: Arc<std::sync::atomic::AtomicBool>,
+    resize_flag: Arc<std::sync::atomic::AtomicBool>,
     #[cfg(unix)]
-    resize_handler: signal_hook::SigId,
+    _resize_handler: Handler,
+    #[cfg(unix)]
+    _continue_handler: Option<Handler>,
     pub(super) partial_char: bool,
     pub(super) wake: Sender<Received>,
     pub(super) parser: Parser,
@@ -252,16 +266,30 @@ impl Console {
         #[cfg(windows)]
         crossterm::ansi_support::supports_ansi();
         #[cfg(unix)]
-        let resized = Arc::default();
+        let resize_flag = Arc::default();
         #[cfg(unix)]
-        let resize_handler = signal_hook::flag::register(libc::SIGWINCH, Arc::clone(&resized))?;
-        let modes = mode::Saved::raw().inspect_err(|_| {
-            #[cfg(unix)]
-            signal_hook::low_level::unregister(resize_handler);
-        })?;
+        let resize_handler = Handler(signal_hook::flag::register(
+            libc::SIGWINCH,
+            Arc::clone(&resize_flag),
+        )?);
+        // A flag alone cannot wake the reader when the shell has turned
+        // canonical input back on. Poll the signal pipe alongside stdin.
+        #[cfg(unix)]
+        let (continued, notify) = std::os::unix::net::UnixStream::pair()?;
+        #[cfg(unix)]
+        let continue_handler = Handler(signal_hook::low_level::pipe::register(
+            libc::SIGCONT,
+            notify,
+        )?);
+        let modes = mode::Saved::raw()?;
         let (wake, received) = mpsc::channel();
         let reader = Arc::default();
-        reader::spawn(wake.clone(), Arc::clone(&reader));
+        reader::spawn(
+            wake.clone(),
+            Arc::clone(&reader),
+            #[cfg(unix)]
+            continued,
+        );
         let console = Console {
             alternate: false,
             restored: false,
@@ -275,9 +303,11 @@ impl Console {
             #[cfg(test)]
             history_frame_time: None,
             #[cfg(unix)]
-            resized,
+            resize_flag,
             #[cfg(unix)]
-            resize_handler,
+            _resize_handler: resize_handler,
+            #[cfg(unix)]
+            _continue_handler: Some(continue_handler),
             partial_char: false,
             wake,
             parser: Parser::default(),
@@ -569,6 +599,13 @@ impl Console {
                     self.resized = Some(at);
                     return Ok(Some(Event::Resize));
                 }
+                #[cfg(unix)]
+                Ok(Received::Continued) => {
+                    if self.modes.continued()? {
+                        self.resume()?;
+                        return Ok(Some(Event::Resize));
+                    }
+                }
                 Ok(Received::Wake) => return Ok(None),
                 Err(RecvTimeoutError::Timeout) => {
                     let now = Instant::now();
@@ -635,7 +672,7 @@ impl Console {
     pub fn take_resize(&self) -> bool {
         #[cfg(unix)]
         {
-            self.resized
+            self.resize_flag
                 .swap(false, std::sync::atomic::Ordering::Relaxed)
         }
         #[cfg(not(unix))]
@@ -923,8 +960,6 @@ impl Console {
 
 impl Drop for Console {
     fn drop(&mut self) {
-        #[cfg(unix)]
-        signal_hook::low_level::unregister(self.resize_handler);
         // The reader thread waits for input it can no longer deliver. It must leave that input
         // to whoever reads the console next, such as an attached Client after the agent view.
         self.reader
@@ -940,7 +975,7 @@ impl Drop for Console {
 pub(super) fn console() -> Console {
     let (wake, received) = mpsc::channel();
     #[cfg(unix)]
-    let resized = Arc::default();
+    let resize_flag = Arc::default();
     Console {
         alternate: false,
         restored: true,
@@ -956,9 +991,13 @@ pub(super) fn console() -> Console {
         history_clicks: false,
         history_frame_time: None,
         #[cfg(unix)]
-        resize_handler: signal_hook::flag::register(libc::SIGWINCH, Arc::clone(&resized)).unwrap(),
+        _resize_handler: Handler(
+            signal_hook::flag::register(libc::SIGWINCH, Arc::clone(&resize_flag)).unwrap(),
+        ),
         #[cfg(unix)]
-        resized,
+        _continue_handler: None,
+        #[cfg(unix)]
+        resize_flag,
         partial_char: false,
         wake,
         parser: Parser::default(),

@@ -2,27 +2,6 @@
 use super::*;
 use serde_json::Value;
 
-#[track_caller]
-pub(super) fn rows(shell: &Shell, expected: &Value) {
-    let screen = shell.screen();
-    for (index, row) in expected.as_object().unwrap() {
-        let i = index.parse::<usize>().unwrap();
-        let want = row
-            .as_str()
-            .unwrap()
-            .replace(" · ← for agents", "")
-            .replace("Claude", "Ryuzi");
-        if want.ends_with("ctrl+g to edit in Notepad") {
-            let hint = format!("ctrl+g to edit in {}", composer::editor_name());
-            assert_eq!(screen[i], format!("{hint:>118}"));
-        } else if shell.conversation.busy() && want.starts_with("● ") {
-            assert_blinking(&screen[i], want.strip_prefix("● ").unwrap());
-        } else {
-            assert_eq!(screen[i], want, "row {i}");
-        }
-    }
-}
-
 #[test]
 fn keys_before_question() {
     let fixture: Value = serde_json::from_str(include_str!(

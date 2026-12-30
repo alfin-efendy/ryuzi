@@ -683,7 +683,7 @@ fn the_metadata_of_a_waiting_sub_agent_are_a_foreground_ones() {
         let (mut shell, record) = background_shell_from(&mut boot, provider, setup);
         let writer = Writer::create(
             scratch.0.join("session.jsonl"),
-            Path::new(r"D:\p\ws"),
+            Path::new(fixture_path!("ws")),
             Entrypoint::Shell,
         );
         let recorder = Recorder::new(Box::new(writer));

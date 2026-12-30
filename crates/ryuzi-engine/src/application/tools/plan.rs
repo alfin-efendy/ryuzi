@@ -756,8 +756,8 @@ mod exit_plan_tests {
 
     fn places() -> Places {
         Places {
-            working: vec![PathBuf::from(r"D:\p\ws")],
-            home: Some(PathBuf::from(r"D:\p")),
+            working: vec![PathBuf::from(fixture_path!("ws"))],
+            home: Some(PathBuf::from(fixture_path!())),
         }
     }
 
@@ -794,7 +794,7 @@ mod exit_plan_tests {
         let mut actions = Actions::new(Policy::default(), places(), Disk::default())
             .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         actions.set_shell_mode(Mode::Plan);
-        actions.prepare_plan(Path::new(r"D:\p\profile"), "Plan.");
+        actions.prepare_plan(Path::new(fixture_path!("profile")), "Plan.");
         let judged = actions.judged();
         let mut history = Vec::new();
         let full = judged.plan_instructions(&history).unwrap();
@@ -818,7 +818,7 @@ mod exit_plan_tests {
         let mut actions = Actions::new(Policy::default(), places(), Disk::default())
             .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         actions.set_shell_mode(Mode::Plan);
-        actions.set_plan_profile(Some(PathBuf::from(r"D:\p\profile")));
+        actions.set_plan_profile(Some(PathBuf::from(fixture_path!("profile"))));
         let mut history = Vec::new();
         for turn in 0..=6 {
             history.push(Message::User(format!("Prompt {turn}")));
@@ -859,7 +859,7 @@ mod exit_plan_tests {
         let mut actions = Actions::new(Policy::default(), places(), Disk::default())
             .for_client(ClientCapabilities::all(), Entrypoint::Shell);
         actions.set_shell_mode(Mode::Plan);
-        let path = actions.plan_for_replay(Path::new(r"D:\p\profile"), false);
+        let path = actions.plan_for_replay(Path::new(fixture_path!("profile")), false);
         let write = call("w", "Write", json!({"file_path":path,"content":"ours"}));
         assert_eq!(actions.check(&write), Check::Run(Grant::PlanFile));
         let (_, report) = actions.run(&write, Grant::PlanFile, &Cancel::default());
@@ -883,7 +883,7 @@ mod exit_plan_tests {
 
     #[test]
     fn exit_plan_relative_write() {
-        let profile = Path::new(r"D:\p\profile");
+        let profile = Path::new(fixture_path!("profile"));
         let path = profile.join("plans/draft.md");
         let mut disk = Disk::default();
         disk.write(&path, b"draft").unwrap();
@@ -902,7 +902,7 @@ mod exit_plan_tests {
 
     #[test]
     fn exit_plan_missing_identity() {
-        let profile = Path::new(r"D:\p\profile");
+        let profile = Path::new(fixture_path!("profile"));
         let path = profile.join("plans/draft.md");
         let mut disk = Disk::default();
         disk.write(&path, b"replacement").unwrap();
@@ -1298,7 +1298,11 @@ mod exit_plan_tests {
     #[test]
     fn exit_plan_mode_reads_disk_and_applies_mode_to_later_calls_in_same_reply() {
         let mut disk = Disk::default();
-        let plan_path = PathBuf::from(r"D:\p\profile\plans\plan-the-marker-airy-alder.md");
+        let plan_path = PathBuf::from(fixture_path!(
+            "profile",
+            "plans",
+            "plan-the-marker-airy-alder.md"
+        ));
         disk.0
             .insert(plan_path.clone(), b"## Plan\n\n1. From disk.\n".to_vec());
         let mut actions = Actions::new(Policy::default(), places(), disk)
@@ -1321,7 +1325,7 @@ mod exit_plan_tests {
         actions.judged().plan.path = Some(plan_path.clone());
         actions.judged().plan.owned = Some((0, [1; 16]));
         let shared = actions.judgement();
-        let target = PathBuf::from(r"D:\p\ws\after.txt");
+        let target = PathBuf::from(fixture_path!("ws", "after.txt"));
         let mut replies = vec![
             make_reply(
                 vec![
@@ -1595,7 +1599,7 @@ mod exit_plan_tests {
     fn entering() -> Actions<Disk> {
         let mut actions = Actions::new(Policy::default(), places(), Disk::default())
             .for_client(ClientCapabilities::all(), Entrypoint::Shell);
-        actions.set_plan_profile(Some(PathBuf::from(r"D:\p\profile")));
+        actions.set_plan_profile(Some(PathBuf::from(fixture_path!("profile"))));
         actions
     }
 

@@ -229,10 +229,10 @@ mod progress {
     }
 }
 
-/// The user explicitly selected the clipboard in the export dialog, or copied a mouse selection.
+/// Copies a sign-in address, an exported transcript or a mouse selection.
 /// The test build writes to the synthetic clipboard `CLIPBOARD_STAND_IN_LOG` names, when it is
 /// set, one JSON line per write in the form of tools/clipboard-stand-in's log.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub fn copy_to_clipboard(text: &str) -> std::io::Result<()> {
     #[cfg(feature = "testing")]
     if let Some(log) = std::env::var_os("CLIPBOARD_STAND_IN_LOG") {
@@ -244,11 +244,34 @@ pub fn copy_to_clipboard(text: &str) -> std::io::Result<()> {
             .open(log)?;
         return writeln!(file, "{line}");
     }
-    clipboard_win::set_clipboard_string(text)
-        .map_err(|error| std::io::Error::other(error.to_string()))
+    #[cfg(windows)]
+    return clipboard_win::set_clipboard_string(text)
+        .map_err(|error| std::io::Error::other(error.to_string()));
+    #[cfg(target_os = "macos")]
+    copy_with(std::process::Command::new("/usr/bin/pbcopy"), text)
 }
 
-#[cfg(not(windows))]
+/// Send the exact text through stdin so a sign-in URL never appears in process arguments.
+#[cfg(target_os = "macos")]
+fn copy_with(mut command: std::process::Command, text: &str) -> std::io::Result<()> {
+    use std::io::{Error, Write};
+    use std::process::Stdio;
+    let mut child = command
+        .env("LC_ALL", "en_US.UTF-8")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let wrote = child.stdin.take().unwrap().write_all(text.as_bytes());
+    let status = child.wait()?;
+    wrote?;
+    if !status.success() {
+        return Err(Error::other("Could not copy to the macOS clipboard."));
+    }
+    Ok(())
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn copy_to_clipboard(_: &str) -> std::io::Result<()> {
     Err(std::io::ErrorKind::Unsupported.into())
 }
@@ -343,7 +366,7 @@ pub fn local_offset_ms(at: i64) -> i64 {
     }
     #[cfg(unix)]
     {
-        let Ok(raw) = libc::time_t::try_from(seconds) else {
+        let Some(raw) = libc::time_t::try_from(seconds).ok() else {
             return 0;
         };
         let mut local = std::mem::MaybeUninit::uninit();
@@ -689,9 +712,9 @@ mod windows {
     }
 }
 
-/// Console control events are Windows's; elsewhere print mode is not interrupted yet.
-#[cfg(not(windows))]
-pub fn interrupt_on_console_events(_interrupt: crate::application::retry::Interrupt) {}
+/// Print mode cancels its Turn on Ctrl+C so it can stop commands in their own process groups.
+#[cfg(unix)]
+pub use end_through as interrupt_on_console_events;
 
 /// Elsewhere the signal ends the process.
 #[cfg(not(windows))]
@@ -720,13 +743,75 @@ pub fn end_through(interrupt: crate::application::retry::Interrupt) {
     });
 }
 
-#[cfg(not(windows))]
+/// A terminated child is gone even before its parent waits. If process information is
+/// unavailable, signal zero checks existence without sending a signal. Treat an inaccessible
+/// process as alive so another writer cannot take its session lock.
+#[cfg(target_os = "macos")]
+pub fn gone(pid: u32) -> bool {
+    let Ok(pid @ 1..) = libc::pid_t::try_from(pid) else {
+        return true;
+    };
+    if let Some(info) = process_info(pid) {
+        return info.pbi_status == libc::SZOMB;
+    }
+    // SAFETY: pid is positive and signal zero takes no action.
+    unsafe {
+        libc::kill(pid, 0) == -1
+            && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+    }
+}
+
+/// Start time in microseconds since the Unix epoch. The lock owner uses it to detect PID reuse.
+#[cfg(target_os = "macos")]
+pub fn started(pid: u32) -> Option<u64> {
+    let info = process_info(pid.try_into().ok()?)?;
+    Some(info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec)
+}
+
+#[cfg(target_os = "macos")]
+fn process_info(pid: libc::pid_t) -> Option<libc::proc_bsdinfo> {
+    let mut info = std::mem::MaybeUninit::<libc::proc_bsdinfo>::uninit();
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    // Include zombies so a terminated child is identifiable before its owner waits.
+    const INCLUDE_ZOMBIES: u64 = 1;
+    // SAFETY: the flavor matches the buffer type and the supplied size is its full capacity.
+    let bytes = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDTBSDINFO,
+            INCLUDE_ZOMBIES,
+            info.as_mut_ptr().cast(),
+            size,
+        )
+    };
+    if bytes != size {
+        return None;
+    }
+    // SAFETY: proc_pidinfo wrote the entire structure.
+    Some(unsafe { info.assume_init() })
+}
+
+/// Linux keeps the PID of an exited child until its parent collects the status.
+/// A process we cannot inspect must still count as alive for session locks.
+#[cfg(target_os = "linux")]
+pub fn gone(pid: u32) -> bool {
+    match std::fs::read(format!("/proc/{pid}/stat")) {
+        // The state follows the command name, which can contain ')' and non-UTF-8 bytes.
+        Ok(stat) => stat
+            .rsplit(|&byte| byte == b')')
+            .next()
+            .is_some_and(|fields| fields.starts_with(b" Z ")),
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 pub fn gone(pid: u32) -> bool {
     !std::path::Path::new(&format!("/proc/{pid}")).exists()
 }
 
 /// When the process `pid` names started, in clock ticks since boot; `None` when it is not known.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn started(pid: u32) -> Option<u64> {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     // The fields after the command name, which ends with the last ')'; the start time is the
@@ -768,6 +853,24 @@ pub fn local_file_stamp() -> String {
 mod tests {
     use super::*;
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn clipboard_writer_preserves_the_address_and_checks_the_exit_status() {
+        use crate::adapters::output::profile::tests::Scratch;
+        let scratch = Scratch::new("clipboard-stdin");
+        let file = scratch.0.join("expected");
+        let address = "https://example.invalid/authorize?state=a%20b&scope=read+write";
+        std::fs::write(&file, address).unwrap();
+        let compare = || {
+            let mut command = std::process::Command::new("/usr/bin/cmp");
+            command.arg("-s").arg(&file).arg("-");
+            command
+        };
+        copy_with(compare(), address).unwrap();
+        let error = copy_with(compare(), "a different address").unwrap_err();
+        assert!(!error.to_string().contains("different address"));
+    }
+
     #[test]
     fn this_process_is_running_and_an_exited_one_is_gone() {
         assert!(!gone(std::process::id()));
@@ -779,6 +882,27 @@ mod tests {
         let pid = child.id();
         child.wait().unwrap();
         assert!(gone(pid));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_exited_child_is_gone_before_its_parent_collects_the_status() {
+        let mut child = std::process::Command::new("/bin/true").spawn().unwrap();
+        let mut info = std::mem::MaybeUninit::<libc::siginfo_t>::uninit();
+        // SAFETY: info is writable and the PID belongs to this child. WNOWAIT leaves
+        // its exit status for Child::wait, just as a closed MCP peer does until drop.
+        let result = unsafe {
+            libc::waitid(
+                libc::P_PID,
+                child.id(),
+                info.as_mut_ptr(),
+                libc::WEXITED | libc::WNOWAIT,
+            )
+        };
+        let exited = gone(child.id());
+        child.wait().unwrap();
+        assert_eq!(result, 0);
+        assert!(exited);
     }
 
     /// Processor times that went back between two reads end no program that a test runs.

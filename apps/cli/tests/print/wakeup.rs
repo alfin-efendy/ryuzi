@@ -778,7 +778,14 @@ fn loop_without_a_task_runs_the_tasks_of_loop_md() {
     carries(
         &instruction,
         &[
-            ("the file", &[r"\.ryuzi\loop.md"]),
+            (
+                "the file",
+                &[if cfg!(windows) {
+                    r"\.ryuzi\loop.md"
+                } else {
+                    "/.ryuzi/loop.md"
+                }],
+            ),
             ("its sentinel", &["`<<loop.md-dynamic>>`"]),
             ("dynamic pacing", &["ScheduleWakeup"]),
             ("an unchanged run", &["noop"]),
@@ -821,7 +828,11 @@ fn loop_takes_its_tasks_from_the_workspace_or_the_profile() {
             (r"{profile}\loop.md", r"\config\loop.md`"),
         ] {
             let named = recorded_file == Some(theirs);
-            assert_eq!(instruction.contains(ours), named, "{name}: {ours}");
+            assert_eq!(
+                instruction.contains(&ours.replace('\\', std::path::MAIN_SEPARATOR_STR)),
+                named,
+                "{name}: {ours}"
+            );
         }
         let lists = |key: &str, word: &str| {
             let listed = holds[key].as_array();

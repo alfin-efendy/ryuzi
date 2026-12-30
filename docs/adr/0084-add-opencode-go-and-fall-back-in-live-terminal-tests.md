@@ -7,7 +7,7 @@
 - Deviates from reference: yes: Ryuzi offers OpenCode Go as a separate Provider
 - Spec: f04/R58; f04/R59; f04/R60; f04/R61; f04/R62; f04/R63; f04/R64; f04/R65; f04/R66; f04/R67; product-parity/D39
 - Amends: 0014 (Provider list and subscription login); 0080 (terminal live tests only)
-- Amended by: none
+- Amended by: 0102
 - Superseded by: none
 
 ## Context

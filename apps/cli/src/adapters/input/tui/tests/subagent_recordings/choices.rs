@@ -158,7 +158,7 @@ fn an_agents_model_and_effort_are_on_its_request() {
     let scratch = Scratch::new("agent-choices");
     let writer = Writer::create(
         scratch.0.join("session.jsonl"),
-        Path::new(r"D:\p\ws"),
+        Path::new(fixture_path!("ws")),
         Entrypoint::Shell,
     );
     let recorder = Recorder::new(Box::new(writer));
@@ -228,7 +228,7 @@ fn an_agent_runs_at_the_effort_told_when_it_started() {
     chat.choose_headless(&format!("anthropic::{MODEL}"))
         .unwrap();
     let files = Files::default();
-    put_file(&files, Path::new(r"D:\p\ws\.git"), b"");
+    put_file(&files, Path::new(fixture_path!("ws", ".git")), b"");
     let repository = move |making| -> Box<dyn Effects + Send> {
         Box::new(Offline {
             ran: Arc::default(),
@@ -451,7 +451,7 @@ fn a_resumed_agents_metadata_names_what_it_went_on_with() {
     let scratch = Scratch::new("agent-resumed-elsewhere");
     let writer = Writer::create(
         scratch.0.join("session.jsonl"),
-        Path::new(r"D:\p\ws"),
+        Path::new(fixture_path!("ws")),
         Entrypoint::Shell,
     );
     let recorder = Recorder::new(Box::new(writer));
@@ -592,7 +592,7 @@ fn isolating(
 ) -> (Shell<'_>, ToolRecord) {
     let ran: Arc<Mutex<Vec<String>>> = Arc::default();
     let files = Files::default();
-    put_file(&files, Path::new(r"D:\p\ws\.git"), b"");
+    put_file(&files, Path::new(fixture_path!("ws", ".git")), b"");
     let gate = gate.map(|gate| Arc::new(Mutex::new(gate)));
     let effects = {
         let (ran, files) = (ran.clone(), files.clone());
@@ -634,7 +634,11 @@ fn isolating(
 /// The folder of the worktree that the one agent of `shell` works in.
 fn worktree_folder(shell: &Shell<'_>) -> String {
     let tasks = shell.conversation.agent_tasks();
-    format!(r"D:\p\ws\.ryuzi\worktrees\agent-{}", tasks[0].id)
+    format!(
+        "{}{MAIN_SEPARATOR}agent-{}",
+        fixture_path!("ws", ".ryuzi", "worktrees"),
+        tasks[0].id
+    )
 }
 
 /// [`worktree_folder`], where the agent wrote, so that it stays.

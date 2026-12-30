@@ -314,6 +314,7 @@ impl Local {
                 {
                     waiting.end();
                     let _ = child.kill();
+                    let _ = child.wait();
                     break bash::BACKGROUND_TIMEOUT;
                 }
                 match chunks.recv_timeout(POLL) {
@@ -1953,32 +1954,69 @@ pub(super) mod job {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(unix)]
 mod job {
+    use std::io::{self, Write};
+    use std::os::unix::process::CommandExt;
     use std::process::{Child, Command};
+    use std::sync::Mutex;
 
     pub fn suspended(command: &mut Command) -> &mut Command {
-        command
+        // A separate process group still shares Ryuzi's controlling terminal.
+        // An interactive shell such as zsh -ic can take the foreground and
+        // leave Ryuzi to receive SIGTTIN on its next read.
+        // SAFETY: the child only calls async-signal-safe setsid and reads errno.
+        unsafe {
+            command.pre_exec(|| {
+                if libc::setsid() == -1 {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(())
+            })
+        }
     }
 
-    pub fn suspended_without_window(_command: &mut Command) {}
+    pub fn suspended_without_window(command: &mut Command) {
+        suspended(command);
+    }
 
-    pub struct Job;
+    /// A separate process group lets a stop reach the shell and its pipeline.
+    #[derive(Default)]
+    pub struct Job {
+        group: Mutex<Option<libc::pid_t>>,
+    }
 
     impl Job {
         pub fn new() -> Job {
-            Job
+            Self::default()
         }
 
         pub fn handle(&self) -> usize {
-            0
+            super::locked(&self.group).unwrap_or_default() as usize
         }
 
-        pub fn start(&self, _child: &Child) -> Result<(), String> {
+        pub fn start(&self, child: &Child) -> Result<(), String> {
+            let group = libc::pid_t::try_from(child.id()).map_err(|e| e.to_string())?;
+            *super::locked(&self.group) = Some(group);
             Ok(())
         }
 
-        pub fn end(&self) {}
+        pub fn end(&self) {
+            let mut active = super::locked(&self.group);
+            let Some(group) = *active else {
+                return;
+            };
+            // SAFETY: setsid made the child the leader of its own process group.
+            if unsafe { libc::killpg(group, libc::SIGKILL) } == -1 {
+                let error = io::Error::last_os_error();
+                if error.raw_os_error() != Some(libc::ESRCH) {
+                    // The waiter still owns the child and can retry the stop.
+                    let _ = writeln!(io::stderr(), "Could not stop shell group {group}: {error}");
+                    return;
+                }
+            }
+            *active = None;
+        }
     }
 }
 

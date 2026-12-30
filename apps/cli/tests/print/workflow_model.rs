@@ -18,7 +18,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 
-use super::monitor::{provider, workspace};
+use super::mock_session::{provider, workspace};
 use super::DUMMY_KEY;
 use crate::common::mock::{text_script, tool_use_script};
 use crate::common::{family_model, FreshDirs};

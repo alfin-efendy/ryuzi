@@ -197,7 +197,26 @@ pub fn browser(url: &str) -> Result<()> {
     Ok(())
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub fn browser(url: &str) -> Result<()> {
+    if print_instead_of_browser(url) {
+        return Ok(());
+    }
+    use std::process::{Command, Stdio};
+    let status = Command::new("/usr/bin/open")
+        .args(["--", url])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    if status.is_ok_and(|exit| exit.success()) {
+        Ok(())
+    } else {
+        Err("Could not open the sign-in page. Try manual sign-in.".into())
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn browser(url: &str) -> Result<()> {
     if print_instead_of_browser(url) {
         return Ok(());

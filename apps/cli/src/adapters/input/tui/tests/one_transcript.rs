@@ -1095,7 +1095,7 @@ fn a_call_that_asked_reopens_as_it_showed() {
         (
             "a Read refused",
             one(
-                vec![read_call("r", r"D:\outside\notes.txt")],
+                vec![read_call("r", fixture_path!("outside", "notes.txt"))],
                 vec![Key::Esc],
             ),
         ),

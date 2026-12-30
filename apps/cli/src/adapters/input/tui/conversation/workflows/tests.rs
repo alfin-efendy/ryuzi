@@ -262,7 +262,7 @@ fn a_reopened_shell_shows_a_run_that_did_not_finish_until_the_model_is_told() {
     let used = json!({
         "status": "async_launched", "taskId": "w1", "taskType": "local_workflow",
         "workflowName": "held", "runId": "wf_1", "summary": "Held run",
-        "transcriptDir": format!("D:\\p\\{id}\\subagents\\workflows\\wf_1"),
+        "transcriptDir": format!("D:\\p\\{id}\\subagents\\workflows\\wf_1").replace('\\',std::path::MAIN_SEPARATOR_STR),
     });
     let launched = Message::UserBlocks(vec![Content::ToolResult(result)]);
     recorder.tool(&launched, ToolRecord::Used(used)).unwrap();
