@@ -404,7 +404,8 @@ fn the_lines_of_a_hidden_file_are_neither_read_nor_counted() {
     assert_eq!(hidden, ["moved.txt", "new.key", "z.key"]);
     assert!(changes.denied.iter().all(|file| file.body == Body::Empty));
     let mut listed = changes.listed.iter().chain(&changes.unlisted);
-    assert!(listed.all(|file| !hides(&work.root.join(&file.path))));
+    // With no time to compare it with, nobody looks when a file was written.
+    assert!(listed.all(|file| !hides(&work.root.join(&file.path)) && file.modified.is_none()));
 }
 
 /// A link can be led to a hidden file while git reads, also one of too many to list. Once the time

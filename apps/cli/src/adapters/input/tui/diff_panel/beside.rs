@@ -272,7 +272,7 @@ pub struct Sidebar {
     /// Session is not the Session's, unless it differs only since then.
     since: SystemTime,
     first: Option<(PathBuf, Option<HashSet<String>>)>,
-    /// Counted once whenever other files are told or shown: there can be thousands.
+    /// Counted once for the changes that were read, the base and the Session: there can be thousands.
     early: Early,
     source: Source,
     /// The marked option of the open list of sources.
@@ -385,7 +385,9 @@ impl Sidebar {
             return;
         };
         if self.told.is_elsewhere(&diff) {
-            [self.spot, self.hover] = [None; 2];
+            for mark in [&mut self.spot, &mut self.hover] {
+                mark.take_if(|spot| matches!(spot, Spot::File(_) | Spot::Ask(_)));
+            }
         }
         if let WorkingDiff::Read(changes) = &diff {
             // The Session went to a worktree, or came back from one.
@@ -398,7 +400,10 @@ impl Sidebar {
             });
         }
         if self.told.read.as_ref() != Some(&diff) {
-            self.relist(|panel| panel.told.read = Some(diff));
+            self.relist(|panel| {
+                panel.told.read = Some(diff);
+                panel.count_early();
+            });
             self.times += 1;
         }
     }
@@ -415,7 +420,10 @@ impl Sidebar {
     /// The Read rules are others, or the Session has `moved` to another folder: `denied` says which
     /// files they hide now.
     pub fn judge(&mut self, moved: bool, denied: impl Fn(&Path) -> bool) {
-        self.relist(|panel| panel.told.judge(moved, denied));
+        self.relist(|panel| {
+            panel.told.judge(moved, denied);
+            panel.count_early();
+        });
         self.times += 1;
     }
 
@@ -428,7 +436,6 @@ impl Sidebar {
             Some((spot?, path))
         });
         act(self);
-        self.count_early();
         let parted = self.parted();
         [self.spot, self.hover] = marks.map(|mark| match mark? {
             (spot, Some(path)) => parted.moved(spot, &path),
@@ -1045,7 +1052,10 @@ impl Sidebar {
 
     /// Shows the next of the changes it can be about.
     pub fn cycle_base(&mut self) {
-        self.relist(|panel| panel.base = panel.base.next());
+        self.relist(|panel| {
+            panel.base = panel.base.next();
+            panel.count_early();
+        });
         self.scroll = 0;
     }
 

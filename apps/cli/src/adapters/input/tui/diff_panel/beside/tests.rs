@@ -774,6 +774,25 @@ fn a_mark_does_not_go_to_another_folder() {
     }
 }
 
+/// Only what stands for a file is another one there: the open list of sources keeps its mark.
+#[test]
+fn an_open_list_of_sources_outlives_its_repository() {
+    let mut bench = Bench::open(work("sources-here"), first_turn);
+    bench.does(Focus);
+    bench.does(key(Key::Tab));
+    assert_eq!(bench.panel.open, Some(0));
+    bench.work = dirty("sources-there");
+    bench.panel.changed();
+    bench.read();
+    assert_eq!(bench.panel.told.changes().unwrap().root, bench.work.root);
+    bench.does(key(Key::Down));
+    bench.does(key(Key::Enter));
+    assert_eq!(
+        (bench.panel.open, bench.panel.source),
+        (None, Source::Turn(1))
+    );
+}
+
 /// Of a file that a Read rule hides not even the lines are counted.
 #[test]
 fn a_new_rule_takes_a_files_lines_from_the_counts() {
@@ -792,4 +811,13 @@ fn a_new_rule_takes_a_files_lines_from_the_counts() {
         "{rows:#?}"
     );
     assert!(!rows.iter().any(|row| row.contains("a.txt")), "{rows:#?}");
+    // Those of a file from before the Session were not in them, and are not taken twice.
+    let mut bench = Bench::open(dirty("rule-before"), |work| {
+        work.edit("a.txt", "line 3\n", "");
+        Vec::new()
+    });
+    let counted = first(&mut bench);
+    assert!(counted.starts_with("1 file changed"), "{counted}");
+    bench.panel.judge(false, |path| path.ends_with("lib.rs"));
+    assert_eq!(first(&mut bench), counted);
 }

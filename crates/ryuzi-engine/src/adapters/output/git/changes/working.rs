@@ -93,9 +93,10 @@ fn read(
         }
     };
     let base = base.trim();
+    // When they were written tells only those before `since` from the others.
     let look_at = |files: &mut [ChangedFile]| {
         for file in files {
-            if stopped() {
+            if stopped() || since.is_none() {
                 return;
             }
             file.modified = written(&root.join(&file.path));
@@ -154,13 +155,14 @@ fn read(
     let denied = |path: &Path| stopped() || denied(path);
     changes.withhold(denied);
     look_at(&mut changes.denied);
-    let mut listed = std::mem::take(&mut changes.listed);
-    look_at(&mut listed);
+    let mut all = std::mem::take(&mut changes.listed);
+    look_at(&mut all);
     let most = if few { MOST_LISTED } else { 0 };
-    if listed.len() > most {
-        listed.sort_by_key(before);
+    if all.len() > most {
+        all.sort_by_key(before);
     }
-    changes.unlisted = listed.split_off(listed.len().min(most));
+    let mut listed: Vec<ChangedFile> = all.drain(..all.len().min(most)).collect();
+    changes.unlisted = all;
     if committed {
         read_lines(&mut listed, base, ask)?;
     }
