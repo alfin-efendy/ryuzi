@@ -791,7 +791,21 @@ fn process_info(pid: libc::pid_t) -> Option<libc::proc_bsdinfo> {
     Some(unsafe { info.assume_init() })
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+/// Linux keeps the PID of an exited child until its parent collects the status.
+/// A process we cannot inspect must still count as alive for session locks.
+#[cfg(target_os = "linux")]
+pub fn gone(pid: u32) -> bool {
+    match std::fs::read(format!("/proc/{pid}/stat")) {
+        // The state follows the command name, which can contain ')' and non-UTF-8 bytes.
+        Ok(stat) => stat
+            .rsplit(|&byte| byte == b')')
+            .next()
+            .is_some_and(|fields| fields.starts_with(b" Z ")),
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 pub fn gone(pid: u32) -> bool {
     !std::path::Path::new(&format!("/proc/{pid}")).exists()
 }
@@ -868,6 +882,27 @@ mod tests {
         let pid = child.id();
         child.wait().unwrap();
         assert!(gone(pid));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_exited_child_is_gone_before_its_parent_collects_the_status() {
+        let mut child = std::process::Command::new("/bin/true").spawn().unwrap();
+        let mut info = std::mem::MaybeUninit::<libc::siginfo_t>::uninit();
+        // SAFETY: info is writable and the PID belongs to this child. WNOWAIT leaves
+        // its exit status for Child::wait, just as a closed MCP peer does until drop.
+        let result = unsafe {
+            libc::waitid(
+                libc::P_PID,
+                child.id(),
+                info.as_mut_ptr(),
+                libc::WEXITED | libc::WNOWAIT,
+            )
+        };
+        let exited = gone(child.id());
+        child.wait().unwrap();
+        assert_eq!(result, 0);
+        assert!(exited);
     }
 
     /// Processor times that went back between two reads end no program that a test runs.
