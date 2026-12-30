@@ -1,0 +1,190 @@
+//! Job control on a private terminal, with no shell or profile from the caller.
+#![cfg(any(target_os = "macos", target_os = "linux"))]
+
+mod common;
+
+use common::FreshDirs;
+use std::fs::File;
+use std::io::{self, Read, Write};
+use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::unix::process::CommandExt;
+use std::process::{Child, Command};
+use std::ptr;
+use std::time::{Duration, Instant};
+
+struct Terminal {
+    master: File,
+    slave: File,
+    // Close the terminal before reaping the job, even on a failed assertion.
+    job: Job,
+}
+
+struct Job(Child);
+
+impl Drop for Job {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+impl Terminal {
+    fn launch(dirs: &FreshDirs, mut command: Command) -> Self {
+        let mut size = libc::winsize {
+            ws_row: 40,
+            ws_col: 120,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        };
+        let (mut master, mut slave) = (-1, -1);
+        // SAFETY: openpty initializes both descriptors on success. Each File owns one.
+        let (master, slave) = unsafe {
+            assert_eq!(
+                libc::openpty(
+                    &mut master,
+                    &mut slave,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    &raw mut size
+                ),
+                0
+            );
+            for fd in [master, slave] {
+                assert_eq!(libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC), 0);
+            }
+            (File::from_raw_fd(master), File::from_raw_fd(slave))
+        };
+        std::fs::write(
+            dirs.dir("config").join(".ryuzi.json"),
+            r#"{"hasCompletedOnboarding":true}"#,
+        )
+        .unwrap();
+        command
+            .env("RYUZI_CONFIG_DIR", dirs.dir("config"))
+            .env("TERM", "xterm-256color")
+            .stdin(slave.try_clone().unwrap())
+            .stdout(slave.try_clone().unwrap())
+            .stderr(slave.try_clone().unwrap());
+        // SAFETY: only async-signal-safe calls before exec. stdin is the private slave.
+        unsafe {
+            command.pre_exec(|| {
+                if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        Self {
+            job: Job(command.spawn().unwrap()),
+            master,
+            slave,
+        }
+    }
+
+    fn read_until(&mut self, expected: &str) {
+        let mut output = Vec::new();
+        let mut fd = libc::pollfd {
+            fd: self.master.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let end = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < end {
+            // SAFETY: fd describes one open descriptor.
+            if unsafe { libc::poll(&mut fd, 1, 100) } > 0 {
+                let mut buffer = [0; 4096];
+                let n = self.master.read(&mut buffer).unwrap();
+                output.extend_from_slice(&buffer[..n]);
+                let text = String::from_utf8_lossy(&output);
+                assert!(
+                    !text.contains("Interrupted system call"),
+                    "fg failed: {text}"
+                );
+                if text.contains(expected) {
+                    return;
+                }
+                if text.ends_with("\x1b[6n") {
+                    self.master.write_all(b"\x1b[1;1R").unwrap();
+                }
+            }
+            if self.job.0.try_wait().unwrap().is_some() {
+                break;
+            }
+        }
+        panic!(
+            "waiting for {expected:?}: {}",
+            String::from_utf8_lossy(&output)
+        );
+    }
+
+    fn modes(&self) -> libc::termios {
+        let mut modes = std::mem::MaybeUninit::uninit();
+        // SAFETY: tcgetattr initializes modes on success.
+        unsafe {
+            assert_eq!(
+                libc::tcgetattr(self.slave.as_raw_fd(), modes.as_mut_ptr()),
+                0
+            );
+            modes.assume_init()
+        }
+    }
+}
+
+#[test]
+fn continuing_a_dialog_restores_single_key_input() {
+    let dirs = FreshDirs::new();
+    // Keep the session leader alive to inspect the terminal after Ryuzi exits.
+    let mut shell = dirs.command_of(
+        "/bin/sh",
+        &[
+            "-c",
+            r#""$RYUZI_EXE" --yolo && echo closed && read -r line"#,
+        ],
+    );
+    shell.env("RYUZI_EXE", env!("CARGO_BIN_EXE_ryuzi"));
+    let mut tty = Terminal::launch(&dirs, shell);
+    tty.read_until("cancel");
+    let mut modes = tty.modes();
+    let cooked = libc::ICANON | libc::ECHO | libc::ISIG;
+    assert_eq!(modes.c_lflag & cooked, 0);
+    // Reproduce the shell restoring its line discipline before continuing the job.
+    modes.c_lflag |= cooked;
+    // SAFETY: modes came from this slave. setsid isolated the child process group.
+    unsafe {
+        assert_eq!(
+            libc::tcsetattr(tty.slave.as_raw_fd(), libc::TCSANOW, &modes),
+            0
+        );
+        assert_eq!(libc::killpg(tty.job.0.id() as _, libc::SIGCONT), 0);
+    }
+    let end = Instant::now() + Duration::from_secs(5);
+    while tty.modes().c_lflag & cooked != 0 {
+        assert!(
+            Instant::now() < end,
+            "terminal still in canonical mode after SIGCONT"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    tty.master.write_all(b"\x1b").unwrap();
+    tty.read_until("closed");
+    assert_eq!(tty.modes().c_lflag & cooked, cooked);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn foregrounding_a_background_launch_opens_the_dialog() {
+    let dirs = FreshDirs::new();
+    let mut shell = dirs.command_of("/bin/zsh", &["-fi"]);
+    shell
+        .env("RYUZI_EXE", env!("CARGO_BIN_EXE_ryuzi"))
+        .env("PS1", "ready> ");
+    let mut tty = Terminal::launch(&dirs, shell);
+    tty.read_until("ready>");
+    tty.master.write_all(b"\"$RYUZI_EXE\" --yolo &\r").unwrap();
+    tty.read_until("suspended (tty output)");
+    tty.master.write_all(b"fg %1\r").unwrap();
+    tty.read_until("cancel");
+    assert_eq!(tty.modes().c_lflag & (libc::ICANON | libc::ECHO), 0);
+    tty.master.write_all(b"\x1b").unwrap();
+    tty.read_until("ready>");
+}

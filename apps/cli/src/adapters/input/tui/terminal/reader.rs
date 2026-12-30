@@ -492,7 +492,9 @@ fn turn_keys_invalid_utf8() {
 
 #[cfg(not(windows))]
 mod other {
-    use std::io;
+    use std::io::{self, Read};
+    use std::os::fd::AsRawFd;
+    use std::os::unix::net::UnixStream;
     use std::sync::mpsc::Sender;
     use std::thread;
     use std::time::Instant;
@@ -513,40 +515,55 @@ mod other {
         }
     }
 
-    pub fn spawn(sender: Sender<Received>, reader: Arc<Mutex<Reader>>) {
+    pub fn spawn(sender: Sender<Received>, reader: Arc<Mutex<Reader>>, continued: UnixStream) {
         thread::spawn(move || {
-            read(&sender, &reader);
+            read(&sender, &reader, continued);
             let _ = sender.send(Received::Closed);
         });
     }
 
-    fn read(sender: &Sender<Received>, reader: &Mutex<Reader>) {
+    fn read(sender: &Sender<Received>, reader: &Mutex<Reader>, mut continued: UnixStream) {
         let mut buffer = [0u8; 1024];
         let mut pending = Vec::new();
-        let mut stdin = libc::pollfd {
-            fd: libc::STDIN_FILENO,
+        let input = |fd| libc::pollfd {
+            fd,
             events: libc::POLLIN,
             revents: 0,
         };
+        // SAFETY: both descriptors stay open for the life of this reader.
+        let poll = |fds: &mut [libc::pollfd], timeout| unsafe {
+            libc::poll(fds.as_mut_ptr(), fds.len() as _, timeout)
+        };
+        let mut fds = [input(libc::STDIN_FILENO), input(continued.as_raw_fd())];
         // What stands unread when the reader comes back to its wait came in since then.
         let mut since = Instant::now();
         loop {
-            // SAFETY: stdin is one valid pollfd. Wait outside the reader lock.
-            let stood = unsafe { libc::poll(&mut stdin, 1, 0) } > 0;
-            // SAFETY: as above.
-            if !stood && unsafe { libc::poll(&mut stdin, 1, -1) } < 0 {
+            let stood = poll(&mut fds, 0) > 0;
+            if !stood && poll(&mut fds, -1) < 0 {
                 if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
                     continue;
                 }
                 return;
+            }
+            if fds[1].revents != 0 {
+                match continued.read(&mut [0; 64]) {
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                    // Unregistering the handler closes the writer.
+                    Ok(0) | Err(_) => return,
+                    Ok(_) => {
+                        if sender.send(Received::Continued).is_err() {
+                            return;
+                        }
+                        continue;
+                    }
+                }
             }
             // As in the Windows reader.
             let from = if stood { since } else { Instant::now() };
             let mut state = reader.lock().unwrap();
             // The editor may have consumed the input that woke poll while
             // this thread was waiting for the reader lock.
-            // SAFETY: stdin is the same single pollfd as above.
-            if unsafe { libc::poll(&mut stdin, 1, 0) } <= 0 {
+            if poll(&mut fds[..1], 0) <= 0 {
                 continue;
             }
             let Some((frame, count)) = state.next_batch(buffer.len()) else {
@@ -555,7 +572,7 @@ mod other {
             let counted = Instant::now();
             // SAFETY: count is bounded by the buffer. Avoid stdin's read-ahead,
             // which would hide unread bytes from FIONREAD.
-            let read = unsafe { libc::read(stdin.fd, buffer.as_mut_ptr().cast(), count) };
+            let read = unsafe { libc::read(fds[0].fd, buffer.as_mut_ptr().cast(), count) };
             if read < 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
                 continue;
             }

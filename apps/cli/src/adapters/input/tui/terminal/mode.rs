@@ -84,12 +84,35 @@ mod other {
 
     pub struct Saved;
 
-    pub use crossterm::terminal::enable_raw_mode as resume_raw;
+    // A background tcsetattr can stop the job with SIGTTOU. On macOS the
+    // interrupted call finishes with EINTR once the shell brings us forward.
+    pub fn resume_raw() -> io::Result<()> {
+        loop {
+            match crossterm::terminal::enable_raw_mode() {
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                result => return result,
+            }
+        }
+    }
 
     impl Saved {
         pub fn raw() -> io::Result<Saved> {
-            crossterm::terminal::enable_raw_mode()?;
+            resume_raw()?;
             Ok(Saved)
+        }
+
+        /// A shell may put the terminal back in line mode while the job is
+        /// stopped. Only fg gives it back to us. bg must not change its modes.
+        #[cfg(unix)]
+        pub fn continued(&self) -> io::Result<bool> {
+            // SAFETY: these calls only query the process groups.
+            if unsafe { libc::tcgetpgrp(libc::STDIN_FILENO) != libc::getpgrp() } {
+                return Ok(false);
+            }
+            // Crossterm remembers the first enable and would skip a second one.
+            crossterm::terminal::disable_raw_mode()?;
+            resume_raw()?;
+            Ok(true)
         }
 
         pub fn cooked(&self) {
