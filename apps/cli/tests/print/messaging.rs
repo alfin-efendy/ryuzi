@@ -416,10 +416,17 @@ fn waits(name: &str, conversation: &str, n: usize) -> Option<When> {
         ("p-main-two", "CHILD_BETA", 3) => When::Came(MAIN, 6),
         ("p-race", "CHILD_ALPHA", 3) => When::Came(MAIN, 5),
         ("p-ended" | "p-ended-round", "CHILD_ALPHA", 3) => When::Lent,
+        // The sender's next request is on its way before the run its message started ends.
+        ("p-ended" | "p-ended-round" | "p-sender-fg", "CHILD_BETA", 2) => {
+            When::Came("CHILD_ALPHA", 3)
+        }
+        ("p-child-ended", "CHILD_GAMMA", 2) => When::Came("CHILD_ALPHA", 4),
         ("p-ended-first", "CHILD_BETA", 2) => When::Came(MAIN, 5),
         ("p-child-ended", "CHILD_ALPHA", 4) => When::Lent,
         ("p-parent", "CHILD_GAMMA", 4) => When::Came(MAIN, 4),
         ("p-consent", "CHILD_BETA", 3) => When::Came(MAIN, 4),
+        // The stop finds the sender in its last request.
+        ("p-sender-stopped-child", MAIN, 4) => When::Came("CHILD_ALPHA", 5),
         // The sender is stopped by then.
         ("p-sender-stopped-child", "CHILD_ALPHA", 5) => When::Came(MAIN, 6),
         ("p-sender-fg", "CHILD_ALPHA", 3) => When::Ended(2),
