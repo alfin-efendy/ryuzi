@@ -232,6 +232,9 @@ pub(super) fn comparable(snapshot: &Value) -> Value {
                 for (name, member) in members.iter_mut() {
                     let number = member.is_u64();
                     match name.as_str() {
+                        "scriptPath" if member.is_string() => {
+                            *member = json!(member.as_str().unwrap().replace('\\', "/"));
+                        }
                         "startTime" | "startedAt" | "queuedAt" | "lastProgressAt" if number => {
                             *member = json!("{epochMs}");
                         }

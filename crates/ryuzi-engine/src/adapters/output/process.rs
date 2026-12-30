@@ -689,9 +689,9 @@ mod windows {
     }
 }
 
-/// Console control events are Windows's; elsewhere print mode is not interrupted yet.
-#[cfg(not(windows))]
-pub fn interrupt_on_console_events(_interrupt: crate::application::retry::Interrupt) {}
+/// Print mode cancels its Turn on Ctrl+C so it can stop commands in their own process groups.
+#[cfg(unix)]
+pub use end_through as interrupt_on_console_events;
 
 /// Elsewhere the signal ends the process.
 #[cfg(not(windows))]
@@ -720,13 +720,61 @@ pub fn end_through(interrupt: crate::application::retry::Interrupt) {
     });
 }
 
-#[cfg(not(windows))]
+/// A terminated child is gone even before its parent waits. If process information is
+/// unavailable, signal zero checks existence without sending a signal. Treat an inaccessible
+/// process as alive so another writer cannot take its session lock.
+#[cfg(target_os = "macos")]
+pub fn gone(pid: u32) -> bool {
+    let Ok(pid @ 1..) = libc::pid_t::try_from(pid) else {
+        return true;
+    };
+    if let Some(info) = process_info(pid) {
+        return info.pbi_status == libc::SZOMB;
+    }
+    // SAFETY: pid is positive and signal zero takes no action.
+    unsafe {
+        libc::kill(pid, 0) == -1
+            && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+    }
+}
+
+/// Start time in microseconds since the Unix epoch. The lock owner uses it to detect PID reuse.
+#[cfg(target_os = "macos")]
+pub fn started(pid: u32) -> Option<u64> {
+    let info = process_info(pid.try_into().ok()?)?;
+    Some(info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec)
+}
+
+#[cfg(target_os = "macos")]
+fn process_info(pid: libc::pid_t) -> Option<libc::proc_bsdinfo> {
+    let mut info = std::mem::MaybeUninit::<libc::proc_bsdinfo>::uninit();
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    // Include zombies so a terminated child is identifiable before its owner waits.
+    const INCLUDE_ZOMBIES: u64 = 1;
+    // SAFETY: the flavor matches the buffer type and the supplied size is its full capacity.
+    let bytes = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDTBSDINFO,
+            INCLUDE_ZOMBIES,
+            info.as_mut_ptr().cast(),
+            size,
+        )
+    };
+    if bytes != size {
+        return None;
+    }
+    // SAFETY: proc_pidinfo wrote the entire structure.
+    Some(unsafe { info.assume_init() })
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn gone(pid: u32) -> bool {
     !std::path::Path::new(&format!("/proc/{pid}")).exists()
 }
 
 /// When the process `pid` names started, in clock ticks since boot; `None` when it is not known.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn started(pid: u32) -> Option<u64> {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     // The fields after the command name, which ends with the last ')'; the start time is the

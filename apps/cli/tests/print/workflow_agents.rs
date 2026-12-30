@@ -15,7 +15,7 @@ use std::path::Path;
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-use super::monitor::{provider, workspace};
+use super::mock_session::{provider, workspace};
 use super::DUMMY_KEY;
 use crate::common::mock::{text_script, tool_use_script, MockProvider};
 use crate::common::{entries_of, FreshDirs, OFFERED};
@@ -430,9 +430,13 @@ fn session_usage(records: &[Value]) -> Vec<Value> {
 /// as this run's `workspace`.
 fn recorded_session_usage(case: &Value, workspace: &Path) -> Vec<Value> {
     let ws = workspace.to_string_lossy().replace('\\', "\\\\");
-    let text = case["expect"]["resultRecords"]
-        .to_string()
-        .replace("{ws}", &ws);
+    let text = case["expect"]["resultRecords"].to_string();
+    let text = if cfg!(windows) {
+        text
+    } else {
+        text.replace(r"{ws}\\", "{ws}/")
+    };
+    let text = text.replace("{ws}", &ws);
     let results: Value = serde_json::from_str(&text).unwrap();
     let results = results.as_array().unwrap();
     results
@@ -883,7 +887,12 @@ fn an_agents_write_follows_the_sessions_rules_and_mode() {
         let case = case(name);
         let queue = case["queue"].as_array().unwrap();
         let write = &queue[2]["toolUse"];
-        let input = write["input"].to_string();
+        let mut input = write["input"].clone();
+        input["file_path"] = json!(input["file_path"]
+            .as_str()
+            .unwrap()
+            .replace('\\', std::path::MAIN_SEPARATOR_STR));
+        let input = input.to_string();
         let agents = vec![
             agent_reply(
                 "Write the file",
@@ -907,6 +916,7 @@ fn an_agents_write_follows_the_sessions_rules_and_mode() {
             .as_str()
             .unwrap()
             .replace("Claude", "Ryuzi")
+            .replace('\\', std::path::MAIN_SEPARATOR_STR)
             .replace("{ws}", &run.workspace.to_string_lossy());
         if name == "perm-ask" {
             let own = "Ryuzi requested permissions to use Write, but you haven't granted it yet.";

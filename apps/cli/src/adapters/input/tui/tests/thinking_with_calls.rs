@@ -15,7 +15,7 @@ use crate::domain::permission::Grant;
 
 const FIXTURE: &str =
     include_str!("../../../../../../../tests/fixtures/terminal/thinking-with-calls-120x40.json");
-pub(super) const RUN: &str = r"R:\run";
+pub(super) const RUN: &str = if cfg!(windows) { r"R:\run" } else { "/r/run" };
 /// How long a recorded `ping -n 4` runs.
 pub(super) const PING: u64 = 3_100;
 
@@ -67,7 +67,9 @@ pub(super) fn plain(rows: Vec<String>) -> Vec<String> {
     let mut plain = Vec::new();
     for row in rows {
         let row = row.replace('\u{a0}', " ").replace(RUN, "{run}");
-        let row = row.replace(r"{ws}", r"{run}\ws");
+        let row = row
+            .replace(r"{ws}", r"{run}\ws")
+            .replace('\\', std::path::MAIN_SEPARATOR_STR);
         let row = row.strip_prefix("{blink}").unwrap_or(&row).trim_end();
         if row.is_empty()
             || row.contains(" · done ")
@@ -191,7 +193,7 @@ pub(super) struct Replay<'a> {
 impl<'a> Replay<'a> {
     pub(super) fn new(boot: &'a mut Boot, look: Look) -> Self {
         let places = Places {
-            working: vec![PathBuf::from(format!(r"{RUN}\ws"))],
+            working: vec![Path::new(RUN).join("ws")],
             home: None,
         };
         let turns = vec![text("Unused.")];
@@ -297,9 +299,7 @@ fn delta(event: &Value, open: &mut Option<ToolUse>, thinking: &mut bool) -> Opti
         "thinking_delta" => Some(Delta::Thinking(event["text"].as_str()?.to_owned())),
         "text_delta" => Some(Delta::Text(event["text"].as_str()?.to_owned())),
         "input_json_delta" => {
-            let input = event["input"].to_string();
-            let run = json!(RUN).to_string();
-            let input = input.replace("{run}", run.trim_matches('"'));
+            let input = recorded_input(&event["input"], "{run}", RUN).to_string();
             open.as_mut()?.input = serde_json::from_str(&input).unwrap();
             Some(Delta::ToolInput(input))
         }
@@ -563,7 +563,7 @@ fn view_replays(name: &str) {
     let (mate, detailed) = (name.starts_with("mate-"), name.ends_with("-detail"));
     let mut boot = Boot::default();
     let places = Places {
-        working: vec![PathBuf::from(format!(r"{RUN}\ws"))],
+        working: vec![Path::new(RUN).join("ws")],
         home: None,
     };
     let (mut shell, _) = tool_shell_in(

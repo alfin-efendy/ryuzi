@@ -732,7 +732,13 @@ mod tests {
         let mut judgement = Judgement::default();
         judgement.cycle_to(Mode::Plan);
         let shared = Arc::new(Mutex::new(judgement));
-        let path = plan.map(|_| PathBuf::from(r"D:\p\profile\plans\plan-the-marker-airy-alder.md"));
+        let path = plan.map(|_| {
+            PathBuf::from(fixture_path!(
+                "profile",
+                "plans",
+                "plan-the-marker-airy-alder.md"
+            ))
+        });
         let approval = Approval {
             mode_revision: 1,
             plan: plan.map(str::to_owned),
@@ -740,8 +746,8 @@ mod tests {
             fallback: "## Plan\n\n1. Fallback.\n".into(),
         };
         let places = Places {
-            working: vec![PathBuf::from(r"D:\p\ws")],
-            home: Some(PathBuf::from(r"D:\p")),
+            working: vec![PathBuf::from(fixture_path!("ws"))],
+            home: Some(PathBuf::from(fixture_path!())),
         };
         (Dialog::new(approval, Some(&places), tx), rx, shared)
     }
@@ -861,6 +867,14 @@ mod tests {
                 .replace("Claude", view::PRODUCT)
                 .replace("Notepad", &editor_name())
                 .replace("plan-it-{adj}-{noun}", "plan-the-marker-airy-alder")
+                .replace(
+                    r"~\profile\plans\",
+                    if cfg!(windows) {
+                        r"~\profile\plans\"
+                    } else {
+                        "~/profile/plans/"
+                    },
+                )
         })
         .collect()
     }
@@ -948,7 +962,10 @@ mod tests {
     fn an_approved_plan_fits_its_tables_as_recorded() {
         assert_answered("approved", |text| Entry::ApprovedPlan {
             text,
-            path: Some(r"~\profile\plans\plan-the-marker-airy-alder.md".into()),
+            path: Some(
+                r"~\profile\plans\plan-the-marker-airy-alder.md"
+                    .replace('\\', std::path::MAIN_SEPARATOR_STR),
+            ),
         });
     }
 

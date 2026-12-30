@@ -80,7 +80,7 @@ fn marks(screen: &[String]) -> Vec<String> {
         let starts = ["● Read(", "  Read ", "● Compact summary"];
         starts.iter().any(|start| row.starts_with(start)) || row.ends_with("Condensed.")
     };
-    let named = |row: &String| match row.rsplit_once('\\') {
+    let named = |row: &String| match row.rsplit_once(MAIN_SEPARATOR) {
         Some((_, name)) if row.starts_with("● Read(") => format!("● Read({name}"),
         _ => row.trim_start_matches("     ").to_owned(),
     };
@@ -136,7 +136,12 @@ fn a_compaction_between_rounds_stands_above_the_last_one() {
 fn scripted(root: &Path, recorded: &serde_json::Value) -> Vec<Content> {
     let blocks = recorded.as_array().unwrap().iter();
     let blocks = blocks.map(|block| block.as_str().unwrap());
-    let path = |name: &str| root.join(name).to_str().unwrap().to_owned();
+    let path = |name: &str| {
+        root.join(name.replace('\\', std::path::MAIN_SEPARATOR_STR))
+            .to_str()
+            .unwrap()
+            .to_owned()
+    };
     blocks
         .filter(|block| !block.starts_with('('))
         .map(|block| {
@@ -197,7 +202,10 @@ fn second_turn(rows: &[String]) -> Vec<String> {
     rows.filter(carried)
         .map(|row| match row.split_once("Thought for ") {
             Some((_, timed)) => format!("  Thought{}", timed.trim_start_matches(char::is_numeric)),
-            None => row.replace("CLAUDE.md", "AGENTS.md"),
+            None => row.replace("CLAUDE.md", "AGENTS.md").replace(
+                r"child\AGENTS.md",
+                &format!("child{MAIN_SEPARATOR}AGENTS.md"),
+            ),
         })
         .collect()
 }

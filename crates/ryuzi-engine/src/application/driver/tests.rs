@@ -3406,11 +3406,7 @@ impl Provider for RefusesWideImages {
 }
 
 fn read(id: &str, file: &str) -> Content {
-    call(
-        id,
-        "Read",
-        serde_json::json!({"file_path": format!(r"D:\p\ws\{file}")}),
-    )
+    call(id, "Read", serde_json::json!({"file_path": file}))
 }
 
 /// The result of the call `id` among `messages`.
@@ -4238,7 +4234,7 @@ fn print_mode_records_a_plan_write_as_any_result_and_the_shell_as_a_plans_write(
         let path = {
             let mut actions = actions.lock().unwrap();
             actions.set_shell_mode(Mode::Plan);
-            actions.plan_for_replay(Path::new(r"D:\p\profile"), false)
+            actions.plan_for_replay(Path::new(fixture_path!("profile")), false)
         };
         let write = call(
             "w",

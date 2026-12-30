@@ -325,7 +325,7 @@ fn launched_in(store: &Projects) {
     let used = json!({
         "status": "async_launched", "taskId": "w1", "taskType": "local_workflow",
         "workflowName": "held", "runId": "w1", "summary": "Held run",
-        "transcriptDir": format!("D:\\p\\{ID}\\subagents\\workflows\\w1"),
+        "transcriptDir": format!("D:\\p\\{ID}\\subagents\\workflows\\w1").replace('\\',std::path::MAIN_SEPARATOR_STR),
     });
     let result = ToolResult::ran("toolu_1", "launched", Some(false));
     let launched = Message::UserBlocks(vec![Content::ToolResult(result)]);

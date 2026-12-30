@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use ryuzi_engine::adapters::output::process;
 use serde_json::{json, Value};
 
-use super::monitor::{provider, workspace};
+use super::mock_session::{provider, workspace};
 use super::{forward, DUMMY_KEY};
 use crate::common::mock::{text_script, tool_use_script, MockProvider};
 use crate::common::FreshDirs;

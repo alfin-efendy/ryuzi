@@ -103,7 +103,11 @@ fn replay(raw: &str) {
         shell.skills.as_ref().unwrap().catalog.clone(),
         Some(Box::new(ProjectPaths(paths))),
     )
-    .with_agents(agents::project(&workspace.0));
+    .with_agents({
+        let mut agents = agents::project(&workspace.0);
+        agents.sort_by(|a, b| a.name.cmp(&b.name));
+        agents
+    });
     let start = shell.screen();
     assert_eq!(shell.inverse(), [(37, 2)]);
     assert_eq!(start[39], DEFAULT_FOOTER);

@@ -293,7 +293,7 @@ fn a_cwd_leaves_the_sub_agent_in_the_workspace() {
     let environment = child["messages"][1]["content"][0]["text"].as_str().unwrap();
     assert!(environment.contains(&ws), "{environment}");
     assert!(
-        !environment.contains(&format!("{ws}\\sub")),
+        !environment.contains(&format!("{ws}{}sub", std::path::MAIN_SEPARATOR)),
         "{environment}"
     );
 
@@ -306,7 +306,13 @@ fn a_cwd_leaves_the_sub_agent_in_the_workspace() {
     let recorded = &recorded_glob["expect"]["requests"][2]["toolResults"][0];
     let (text, error) = result_text(&glob, 2);
     assert!(!error);
-    assert_eq!(text, recorded["text"].as_str().unwrap());
+    assert_eq!(
+        text,
+        recorded["text"]
+            .as_str()
+            .unwrap()
+            .replace('\\', std::path::MAIN_SEPARATOR_STR)
+    );
 
     let recorded_bash = case("cwd-bash");
     let bash = run("cwd-bash");
@@ -317,7 +323,11 @@ fn a_cwd_leaves_the_sub_agent_in_the_workspace() {
     let recorded = &recorded_bash["expect"]["requests"][2]["toolResults"][0];
     assert_eq!(recorded["text"], "{wsPosix}");
     let ws = bash.dirs.workspace.to_string_lossy().into_owned();
-    let posix = format!("/{}{}", ws[..1].to_lowercase(), ws[2..].replace('\\', "/"));
+    let posix = if cfg!(windows) {
+        format!("/{}{}", ws[..1].to_lowercase(), ws[2..].replace('\\', "/"))
+    } else {
+        ws
+    };
     let (text, error) = result_text(&bash, 2);
     assert!(!error);
     // Git Bash prints /tmp/... when its /tmp is the test root.

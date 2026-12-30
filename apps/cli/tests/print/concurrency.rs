@@ -278,6 +278,7 @@ impl Running {
     }
 
     /// Ends the stdin of a run that was started with it left open.
+    #[cfg(windows)]
     pub(super) fn end_input(&mut self) {
         drop(self.child.as_mut().unwrap().stdin.take());
     }
@@ -429,6 +430,48 @@ const PROMPT: [&str; 7] = [
     "stream-json",
     "--verbose",
 ];
+
+/// Print mode must relay Ctrl+C to a shell in its own process group.
+#[cfg(unix)]
+#[test]
+fn interrupt_ends_the_foreground_shell() {
+    let input = json!({"command": r#"echo $$ > shell.pid; exec sleep 12"#});
+    let reply = tool_use_script(
+        "msg_interrupt",
+        "toolu_interrupt",
+        "Bash",
+        &input.to_string(),
+    );
+    let case = Case::new(FreshDirs::new(), &[reply]);
+    let mut argv = PROMPT.to_vec();
+    argv.extend(["--allowedTools", "Bash"]);
+    let running = case.run(&argv, "", None);
+    let pid = case.dirs.workspace.join("shell.pid");
+    let shell = || {
+        fs::read_to_string(&pid)
+            .ok()?
+            .trim()
+            .parse::<libc::pid_t>()
+            .ok()
+    };
+    case.until("the foreground shell", |_| shell().is_some());
+    let shell = shell().unwrap();
+    let cli = libc::pid_t::try_from(running.child.as_ref().unwrap().id()).unwrap();
+    // SAFETY: the process is our own child, which has not been reaped.
+    assert_eq!(unsafe { libc::kill(cli, libc::SIGINT) }, 0);
+    let ran = running.finish();
+    // SAFETY: signal zero only checks whether the shell still exists.
+    assert_eq!(unsafe { libc::kill(shell, 0) }, -1, "shell survived Ctrl+C");
+    assert_eq!(
+        std::io::Error::last_os_error().raw_os_error(),
+        Some(libc::ESRCH)
+    );
+    assert_eq!(ran.code, Some(0), "{}", ran.stderr);
+    assert_eq!(
+        ran.records.last().unwrap()["subtype"],
+        "error_during_execution"
+    );
+}
 
 /// The records a recording case lists for stdout, without the sub-agent's own records, which
 /// Ryuzi does not write (f01's) and the hook records (f10's).
@@ -982,6 +1025,7 @@ fn a_turn_reaching_the_budget_stops_the_sub_agents_still_running() {
 
 /// Hold both isolated requests beside the launching Turn. ALPHA has pending work,
 /// BRAVO is clean. End both together or cancel both at print mode's wait ceiling.
+#[cfg(windows)]
 fn isolated_pair(cancel: bool) {
     use super::worktree::{git_environment, path_with_git};
     use super::worktree_tools::repository;
@@ -1089,11 +1133,13 @@ fn isolated_pair(cancel: bool) {
     }
 }
 
+#[cfg(windows)]
 #[test]
 fn subagent_worktree_workers_finish_together() {
     isolated_pair(false);
 }
 
+#[cfg(windows)]
 #[test]
 fn subagent_worktree_shutdown_joins_cancelled_workers() {
     isolated_pair(true);

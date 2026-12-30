@@ -1,7 +1,7 @@
 //! Comparator 2.1.337, pipe cases tool, resume, between, eof and bash. Closing the
 //! reader is distinct from interrupting the Turn, including its tool rounds.
 
-use super::monitor::{provider, workspace};
+use super::mock_session::{provider, workspace};
 use super::{
     journal_summaries, log_requests, print_command, wait_for_mock_request, FreshDirs, MockProvider,
 };

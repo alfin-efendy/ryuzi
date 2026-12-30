@@ -14,7 +14,7 @@
 
 use std::process::{Command, Stdio};
 
-use super::monitor::{provider, workspace};
+use super::mock_session::{provider, workspace};
 use super::workflow_journal::{comparable, without_effort, Left};
 use super::DUMMY_KEY;
 use crate::common::mock::{text_script, tool_use_script};

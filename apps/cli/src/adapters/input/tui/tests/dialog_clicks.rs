@@ -415,7 +415,7 @@ fn a_click_on_a_switch_confirmation_answers_as_its_number_does() {
 fn adding(boot: &mut Boot, trusted: bool) -> (Shell<'_>, Instant) {
     let none = (Launch::default(), Vec::new());
     let (mut shell, _, _) = panel::panel_shell(boot, Vec::new(), none, panel::extra_files(), None);
-    shell.enter(r"/add-dir D:\p\extraA");
+    shell.enter(&format!("/add-dir {}", fixture_path!("extraA")));
     if trusted {
         shell.key(Key::Down);
         shell.key(Key::Enter);

@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use regex::Regex;
 use serde_json::{json, Value};
 
-use super::monitor::{bodies, provider};
+use super::mock_session::{bodies, provider};
 use super::{feed, DUMMY_KEY};
 use crate::common::mock::{text_script, tool_use_script, MockProvider};
 use crate::common::FreshDirs;

@@ -52,8 +52,8 @@ enum Case {
     Batch(First, Next, When),
 }
 
-const FILE: &str = r"D:\p\ws\a.txt";
-const CREATED: &str = r"D:\p\ws\b.txt";
+const FILE: &str = fixture_path!("ws", "a.txt");
+const CREATED: &str = fixture_path!("ws", "b.txt");
 
 impl Case {
     fn calls(self) -> Vec<Content> {

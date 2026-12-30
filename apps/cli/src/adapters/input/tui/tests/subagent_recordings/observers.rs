@@ -181,7 +181,7 @@ fn shell_with<'a>(
     let (shell, record) = background_shell_from(boot, provider, setup);
     put_file(
         &record.files,
-        Path::new(r"D:\p\ws\note.txt"),
+        Path::new(fixture_path!("ws", "note.txt")),
         b"NOTE_CONTENT\n",
     );
     (shell, record, observer)
@@ -854,7 +854,7 @@ fn an_observer_asks_though_the_session_accepts_edits_since() {
     assert!(shell.screen().join("\n").contains("accept edits on"));
     shell.prompt("Say one.");
     sent(&mut shell, &record, 1);
-    let seen = r"D:\p\ws\seen.txt";
+    let seen = fixture_path!("ws", "seen.txt");
     let write = json!({"id": "toolu_w", "name": "Write",
         "input": {"file_path": seen, "content": "x"}});
     observer.send(Ok(queued(&write))).unwrap();

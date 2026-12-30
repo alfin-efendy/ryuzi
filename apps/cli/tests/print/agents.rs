@@ -4,7 +4,7 @@
 //! and json and text output beside them. What the launch and the notification tell the model is
 //! tests/tool_loop/agent.rs's.
 
-use super::monitor::{bodies, provider, workspace};
+use super::mock_session::{bodies, provider, workspace};
 use super::{feed, FreshDirs, DUMMY_KEY};
 use crate::common::mock::{text_script, tool_use_script};
 use serde_json::{json, Value};

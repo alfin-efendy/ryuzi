@@ -598,6 +598,25 @@ fn bindings_recording() -> Value {
     .unwrap()
 }
 
+// The recording binds image paste to the Windows default. Exercise the same
+// rebinding and unbinding against the current platform's default.
+fn paste_key() -> &'static str {
+    if Platform::current() == Platform::Windows {
+        "alt+v"
+    } else {
+        "ctrl+v"
+    }
+}
+
+fn paste_recording() -> Value {
+    serde_json::from_str(
+        &bindings_recording()
+            .to_string()
+            .replace("alt+v", paste_key()),
+    )
+    .unwrap()
+}
+
 /// tests/fixtures/terminal/question-bindings-120x40.json, notices: the empty clipboard's notice
 /// names the last binding of `chat:imagePaste` in Chat that no later binding of the same keys
 /// shadows (chunk-xp3vtj82.js `yan`), the empty string when the profile unbound every one
@@ -606,7 +625,7 @@ fn bindings_recording() -> Value {
 #[test]
 fn the_paste_notice_names_the_last_binding_left() {
     use crate::adapters::output::profile::tests::Scratch;
-    let recording = bindings_recording();
+    let recording = paste_recording();
     let dir = Scratch::new("paste-notice");
     let path = dir.0.join("keybindings.json");
     for (case, notice) in recording["expected"]["notices"].as_object().unwrap() {
@@ -641,16 +660,16 @@ fn the_paste_notice_names_the_last_binding_left() {
 fn the_paste_notice_follows_a_live_edit_and_a_deletion() {
     use crate::adapters::output::profile::tests::Scratch;
     use std::time::SystemTime;
-    let recording = bindings_recording();
+    let recording = paste_recording();
     let dir = Scratch::new("paste-notice-live");
     let path = dir.0.join("keybindings.json");
     let mut file = Profile::open(path.clone());
     let key = |file: &Profile| named(file.bindings(), "chat:imagePaste", Context::Chat);
-    assert_eq!(key(&file).as_deref(), Some("alt+v"));
+    assert_eq!(key(&file).as_deref(), Some(paste_key()));
     let later = || SystemTime::now() + Duration::from_secs(5);
     for (profile, want) in [
         ("rebound", "ctrl+k ctrl+e"),
-        ("shadow", "alt+v"),
+        ("shadow", paste_key()),
         ("both", "ctrl+k ctrl+e"),
         ("none", ""),
     ] {
@@ -660,7 +679,7 @@ fn the_paste_notice_follows_a_live_edit_and_a_deletion() {
     }
     std::fs::remove_file(&path).unwrap();
     file.refresh(later());
-    assert_eq!(key(&file).as_deref(), Some("alt+v"));
+    assert_eq!(key(&file).as_deref(), Some(paste_key()));
 }
 
 /// A binding written again in a later block is the later one (chunk-xp3vtj82.js `fn` shadows
@@ -676,7 +695,14 @@ fn a_binding_written_again_is_the_last_one() {
     );
     assert_eq!(
         names(&loaded.bindings, "chat:imagePaste", Context::Chat),
-        ["alt+v", "ctrl+k ctrl+e"]
+        [
+            if cfg!(target_os = "macos") {
+                "opt+v"
+            } else {
+                "alt+v"
+            },
+            "ctrl+k ctrl+e"
+        ]
     );
 }
 
@@ -699,7 +725,11 @@ fn select_profile_and_paste_notice_spell_modifiers_for_their_surface() {
     );
     assert_eq!(
         named(table, "chat:imagePaste", Context::Chat).as_deref(),
-        Some("alt+x super+v")
+        Some(if cfg!(target_os = "macos") {
+            "opt+x cmd+v"
+        } else {
+            "alt+x super+v"
+        })
     );
 }
 

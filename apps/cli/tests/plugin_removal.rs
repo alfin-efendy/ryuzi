@@ -55,6 +55,14 @@ fn placed(text: &str, dirs: &FreshDirs, json: bool) -> String {
         .replace("{ws, small drive letter}", &shown(&small))
         .replace("{ws, slashes}", &ws.replace('\\', "/"))
         // The recorded profile was in the home folder; this run's is beside it.
+        .replace(
+            &shown("~\\profile\\"),
+            &format!(
+                "{}{}",
+                folder(dirs.dir("config")),
+                shown(MAIN_SEPARATOR_STR)
+            ),
+        )
         .replace(&shown("~\\profile"), &folder(dirs.dir("config")))
         .replace("{ws}", &folder(&dirs.workspace))
         .replace("{profile}", &folder(dirs.dir("config")))
@@ -134,12 +142,6 @@ fn without_detail(text: String) -> String {
 }
 
 /// Sets whether the file is read-only, as the recording had it.
-fn set_read_only(file: &Path, read_only: bool) {
-    let mut permissions = fs::metadata(file).unwrap().permissions();
-    permissions.set_readonly(read_only);
-    fs::set_permissions(file, permissions).unwrap();
-}
-
 /// Opens the file without sharing its deletion, as another program that uses it does.
 fn hold(file: &Path) -> fs::File {
     let mut options = fs::File::options();
@@ -176,8 +178,22 @@ fn replay(fixture: &Value, name: &str) -> Result<(), String> {
             .map(|path| location(&dirs, &ryuzi(path.as_str().unwrap())))
             .collect()
     };
-    let read_only = listed("readOnly");
-    read_only.iter().for_each(|file| set_read_only(file, true));
+    // On Unix a read-only file can still be replaced in a writable directory.
+    let read_only: Vec<_> = listed("readOnly")
+        .into_iter()
+        .map(|file| {
+            let target = if cfg!(unix) {
+                file.parent().unwrap().to_owned()
+            } else {
+                file
+            };
+            let original = fs::metadata(&target).unwrap().permissions();
+            let mut locked = original.clone();
+            locked.set_readonly(true);
+            fs::set_permissions(&target, locked).unwrap();
+            (target, original)
+        })
+        .collect();
     let held: Vec<fs::File> = listed("inUse").iter().map(|file| hold(file)).collect();
 
     let argv: Vec<&str> = case["argv"]
@@ -194,7 +210,9 @@ fn replay(fixture: &Value, name: &str) -> Result<(), String> {
         .output()
         .expect("run the packaged binary");
     drop(held);
-    read_only.iter().for_each(|file| set_read_only(file, false));
+    for (target, original) in read_only.iter().rev() {
+        fs::set_permissions(target, original.clone()).unwrap();
+    }
 
     let expect = &case["expect"];
     let mut wrong = Vec::new();

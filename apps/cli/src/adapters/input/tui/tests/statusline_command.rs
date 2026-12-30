@@ -5,9 +5,9 @@ use crate::domain::action::Outcome;
 use crate::domain::statusline;
 use serde_json::{json, Value};
 
-const RC: &str = r"D:\p\home\.bashrc";
-const NOTE: &str = r"D:\p\home\note.txt";
-const SETTINGS: &str = r"D:\p\home\.ryuzi\settings.json";
+const RC: &str = fixture_path!("home", ".bashrc");
+const NOTE: &str = fixture_path!("home", "note.txt");
+const SETTINGS: &str = fixture_path!("home", ".ryuzi", "settings.json");
 
 fn case(name: &str) -> Value {
     let data: Value = serde_json::from_str(include_str!(
@@ -22,8 +22,8 @@ fn case(name: &str) -> Value {
 /// A home folder with a shell profile, a note and settings beside the workspace.
 fn places() -> Places {
     Places {
-        working: vec![PathBuf::from(r"D:\p\ws")],
-        home: Some(PathBuf::from(r"D:\p\home")),
+        working: vec![PathBuf::from(fixture_path!("ws"))],
+        home: Some(PathBuf::from(fixture_path!("home"))),
     }
 }
 

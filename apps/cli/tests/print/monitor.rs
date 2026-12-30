@@ -5,7 +5,8 @@
 //! command's file holds is the output adapter's test, since a run removes its task files when it
 //! ends.
 
-use super::{feed, forward, state_file, trust_record, FreshDirs, MockProvider, DUMMY_KEY};
+use super::mock_session::{bodies, journaled, provider, workspace};
+use super::{feed, forward, FreshDirs, MockProvider, DUMMY_KEY};
 use crate::common::mock::{text_script, tool_use_script};
 use serde_json::{json, Value};
 use std::fs;
@@ -89,17 +90,6 @@ fn watching(input: Value) -> Vec<String> {
     ]
 }
 
-/// A trusted workspace whose local settings hold `permissions`.
-pub(super) fn workspace(permissions: Value) -> FreshDirs {
-    let dirs = FreshDirs::new();
-    fs::write(state_file(&dirs), trust_record(&dirs)).unwrap();
-    let folder = dirs.workspace.join(".ryuzi");
-    fs::create_dir_all(&folder).unwrap();
-    let settings = json!({ "permissions": permissions });
-    fs::write(folder.join("settings.local.json"), settings.to_string()).unwrap();
-    dirs
-}
-
 /// One finished run: its stdout, the bodies of the requests it sent, and how long it took.
 struct Run {
     stdout: String,
@@ -121,19 +111,6 @@ impl Run {
         let line = self.stdout.strip_suffix('\n').expect("a final LF");
         serde_json::from_str(line).unwrap()
     }
-}
-
-/// Starts the mock with the options `mock`, answering with `queue` in order.
-pub(super) fn provider(dirs: &FreshDirs, mock: &[&str], queue: &[String]) -> MockProvider {
-    let mut args: Vec<String> = mock.iter().map(|arg| arg.to_string()).collect();
-    for (n, script) in queue.iter().enumerate() {
-        let file = dirs.harness().join(format!("queue-{}.sse", n + 1));
-        fs::write(&file, script).unwrap();
-        args.push("--queue-events".to_owned());
-        args.push(file.to_string_lossy().into_owned());
-    }
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    MockProvider::start_with(dirs.harness(), &args)
 }
 
 /// Runs `argv` in `dirs` with stdin at EOF against `mock` and expects the run to succeed with
@@ -184,15 +161,6 @@ fn feed_shown(command: &mut Command, shown: &Mutex<String>) -> Output {
         output.stdout = read.join().unwrap();
         output
     })
-}
-
-/// Stops `mock`: the bodies of the requests it got, in order.
-pub(super) fn bodies(mock: MockProvider) -> Vec<Value> {
-    let requests = mock.finish();
-    let bodies = requests.iter();
-    bodies
-        .map(|request| serde_json::from_str(request["bodyUtf8"].str()).unwrap())
-        .collect()
 }
 
 /// One run of `argv` in `dirs` against a mock of its own, started with `mock` and answering
@@ -366,18 +334,6 @@ fn results(records: &[Value]) -> Vec<&Value> {
     results
         .filter(|record| record["type"] == "result")
         .collect()
-}
-
-/// The toolUseResult the Session's journal keeps for the call `id`.
-pub(super) fn journaled(dirs: &FreshDirs, id: &str) -> Value {
-    let mut entries = dirs.entries("config").into_iter();
-    let journal = entries.find(|entry| entry.ends_with(".jsonl"));
-    let text = fs::read_to_string(dirs.dir("config").join(journal.expect("a journal"))).unwrap();
-    let mut records = text
-        .lines()
-        .map(|line| serde_json::from_str::<Value>(line).unwrap());
-    let record = records.find(|record| record["message"]["content"][0]["tool_use_id"] == id);
-    record.expect("the call's result")["toolUseResult"].clone()
 }
 
 /// What the recorded placeholders stand for in a run: the monitor's task, and its run and output

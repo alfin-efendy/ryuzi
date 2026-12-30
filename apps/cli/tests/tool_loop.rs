@@ -1402,6 +1402,11 @@ fn trust_record(dirs: &FreshDirs) -> String {
 
 /// A fixture text with Ryuzi's identity (ADR 0025, ADR 0003) and the run's workspace.
 fn ryuzi_text(text: &str, workspace: &Path) -> String {
+    let text = if text.contains("{ws}") || text.contains("{workspace}") {
+        text.replace('\\', std::path::MAIN_SEPARATOR_STR)
+    } else {
+        text.to_owned()
+    };
     text.replace("{ws}", &workspace.to_string_lossy())
         .replace("{workspace}", &workspace.to_string_lossy())
         .replace("{productName}", "Ryuzi")
@@ -8595,7 +8600,8 @@ mod task_stop {
         format!(
             r#"input=$(cat)
 transcript=$(printf '%s' "$input" | sed -e 's/.*"transcript_path": *"//' -e 's/".*//' -e 's/\\\\/\\/g')
-id=$(grep -o 'background with ID: b[a-z0-9]*' "$(cygpath -u "$transcript")" | tail -n 1 | sed 's/.*ID: //')
+if command -v cygpath >/dev/null; then transcript=$(cygpath -u "$transcript"); fi
+id=$(grep -o 'background with ID: b[a-z0-9]*' "$transcript" | tail -n 1 | sed 's/.*ID: //')
 printf '{{"hookSpecificOutput":{{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":{{"{member}":"%s"}}}}}}' "$id"
 "#
         )
@@ -9264,7 +9270,8 @@ exit 1
     fn fill_read() -> String {
         r#"input=$(cat)
 transcript=$(printf '%s' "$input" | sed -e 's/.*"transcript_path": *"//' -e 's/".*//' -e 's/\\\\/\\/g')
-file=$(grep -o 'Output is being written to: [^ ]*\.output' "$(cygpath -u "$transcript")" | tail -n 1 | sed 's/.*written to: //')
+if command -v cygpath >/dev/null; then transcript=$(cygpath -u "$transcript"); fi
+file=$(grep -o 'Output is being written to: [^ ]*\.output' "$transcript" | tail -n 1 | sed 's/.*written to: //')
 touch go
 printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":{"file_path":"%s"}}}' "$file"
 "#
@@ -9355,7 +9362,8 @@ printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision"
 printf '%s\n' "$input" >> ../hook-note.jsonl
 file=$(printf '%s' "$input" | sed -e 's/.*"backgroundOutputPath": *"//' -e 's/".*//')
 printf '%s' "$file" > ../bg-file.txt
-path=$(cygpath -u "$(printf '%s' "$file" | sed -e 's/\\\\/\\/g')")
+path=$file
+if command -v cygpath >/dev/null; then path=$(cygpath -u "$(printf '%s' "$file" | sed -e 's/\\\\/\\/g')"); fi
 for i in {1..300}; do
     grep -qFx '[exited with code 0]' "$path" 2>/dev/null && exit 0
     sleep 0.1
@@ -10070,7 +10078,13 @@ printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision"
             .iter()
             .enumerate()
             .map(|(index, call)| {
-                let input = call["input"].to_text().replace("{ws}", place);
+                let input = call["input"].to_text();
+                let input = if cfg!(windows) {
+                    input
+                } else {
+                    input.replace(r"{ws}\\", "{ws}/")
+                };
+                let input = input.replace("{ws}", place);
                 tool_use_script(&message, call["id"].str(), call["name"].str(), &input)
                     .replace(r#""index":0"#, &format!(r#""index":{index}"#))
             })

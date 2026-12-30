@@ -206,7 +206,7 @@ pub struct Console {
     #[cfg(test)]
     pub(super) history_frame_time: Option<Instant>,
     #[cfg(unix)]
-    resized: Arc<std::sync::atomic::AtomicBool>,
+    resize_flag: Arc<std::sync::atomic::AtomicBool>,
     #[cfg(unix)]
     resize_handler: signal_hook::SigId,
     pub(super) partial_char: bool,
@@ -252,9 +252,9 @@ impl Console {
         #[cfg(windows)]
         crossterm::ansi_support::supports_ansi();
         #[cfg(unix)]
-        let resized = Arc::default();
+        let resize_flag = Arc::default();
         #[cfg(unix)]
-        let resize_handler = signal_hook::flag::register(libc::SIGWINCH, Arc::clone(&resized))?;
+        let resize_handler = signal_hook::flag::register(libc::SIGWINCH, Arc::clone(&resize_flag))?;
         let modes = mode::Saved::raw().inspect_err(|_| {
             #[cfg(unix)]
             signal_hook::low_level::unregister(resize_handler);
@@ -275,7 +275,7 @@ impl Console {
             #[cfg(test)]
             history_frame_time: None,
             #[cfg(unix)]
-            resized,
+            resize_flag,
             #[cfg(unix)]
             resize_handler,
             partial_char: false,
@@ -635,7 +635,7 @@ impl Console {
     pub fn take_resize(&self) -> bool {
         #[cfg(unix)]
         {
-            self.resized
+            self.resize_flag
                 .swap(false, std::sync::atomic::Ordering::Relaxed)
         }
         #[cfg(not(unix))]
@@ -940,7 +940,7 @@ impl Drop for Console {
 pub(super) fn console() -> Console {
     let (wake, received) = mpsc::channel();
     #[cfg(unix)]
-    let resized = Arc::default();
+    let resize_flag = Arc::default();
     Console {
         alternate: false,
         restored: true,
@@ -956,9 +956,10 @@ pub(super) fn console() -> Console {
         history_clicks: false,
         history_frame_time: None,
         #[cfg(unix)]
-        resize_handler: signal_hook::flag::register(libc::SIGWINCH, Arc::clone(&resized)).unwrap(),
+        resize_handler: signal_hook::flag::register(libc::SIGWINCH, Arc::clone(&resize_flag))
+            .unwrap(),
         #[cfg(unix)]
-        resized,
+        resize_flag,
         partial_char: false,
         wake,
         parser: Parser::default(),

@@ -2801,7 +2801,7 @@ impl Chat {
         active || participating
     }
 
-    #[cfg(all(feature = "testing", windows))]
+    #[cfg(feature = "testing")]
     pub fn selected_account(&self, provider: &str) -> Option<&str> {
         self.selected_accounts
             .iter()

@@ -451,7 +451,12 @@ fn walk(raw: &str, size: (usize, usize)) {
 
 fn recorded_list(rows: &Value, height: usize) -> Vec<String> {
     (height - 9..height - 4)
-        .map(|i| rows[i.to_string()].as_str().unwrap_or_default().to_owned())
+        .map(|i| {
+            rows[i.to_string()]
+                .as_str()
+                .unwrap_or_default()
+                .replace('\\', std::path::MAIN_SEPARATOR_STR)
+        })
         .collect()
 }
 
@@ -518,6 +523,19 @@ fn menu_and_mention_list_60x20() {
         "../../../../../../../tests/fixtures/discovery/menu-and-mention-list-60x20.json"
     ))
     .unwrap();
+    // Preserve the recording's enumeration order while exercising the live index.
+    #[derive(Debug)]
+    struct Recorded(WorkspaceFiles);
+    impl Paths for Recorded {
+        fn top_level(&self) -> Vec<String> {
+            let mut names = self.0.top_level();
+            names.sort_by_key(|name| name.to_ascii_lowercase());
+            names
+        }
+        fn index(&self) -> mention::Index {
+            self.0.index()
+        }
+    }
     let workspace = Scratch::new("menu-mentions");
     for name in [
         "README.md",
@@ -535,7 +553,7 @@ fn menu_and_mention_list_60x20() {
     let mut shell = shell(&mut boot, talk(chat(std::slice::from_ref(&provider))).0);
     shell.composer = Composer::new(
         Catalog::new(vec![], vec![], false),
-        Some(Box::new(WorkspaceFiles(workspace.0.clone()))),
+        Some(Box::new(Recorded(WorkspaceFiles(workspace.0.clone())))),
     );
     let size = (60, 20);
     let steps = data["launches"][0]["steps"].as_array().unwrap();

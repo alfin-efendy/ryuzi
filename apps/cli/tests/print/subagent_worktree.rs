@@ -11,7 +11,7 @@
 //! (ADR 0025, ADR 0079).
 
 use super::agent_gates::Gates;
-use super::monitor::provider;
+use super::mock_session::provider;
 use super::worktree::{git, git_environment, ours, path_with_git, strings};
 use super::worktree_tools::{repository, with_origin};
 use super::{forward, state_file, trust_record, FreshDirs, MockProvider, DUMMY_KEY};

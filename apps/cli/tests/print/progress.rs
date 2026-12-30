@@ -6,7 +6,7 @@
 //! Each reply goes to the request of the conversation it is for, picked by what only that
 //! conversation's requests hold (`@match` and `@unless`, tools/mock-provider/README.md).
 
-use super::monitor::workspace;
+use super::mock_session::workspace;
 use super::{FreshDirs, DUMMY_KEY};
 use crate::common::mock::{text_script, tool_use_script, MockProvider};
 use serde_json::{json, Value};

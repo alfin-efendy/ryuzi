@@ -437,6 +437,11 @@ pub(crate) mod tests {
         }
 
         fn fill(&self, word: &str) -> String {
+            let word = if word.starts_with("{run}") || word.starts_with(r"..\") {
+                word.replace('\\', std::path::MAIN_SEPARATOR_STR)
+            } else {
+                word.to_owned()
+            };
             word.replace("{run}", &self.0.to_string_lossy())
         }
 

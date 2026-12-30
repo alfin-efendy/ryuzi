@@ -950,6 +950,16 @@ impl<E: Effects> Actions<E> {
     fn take_back(&mut self) {
         let lent = std::mem::take(&mut self.agents.lent);
         for inbox in lent {
+            // The sender closes its inbox before its completion reaches us. Keep the ends
+            // together until we take up that completion, even if a poll lands in between.
+            if self
+                .agents
+                .active()
+                .any(|task| task.launched.as_ref().is_some_and(|run| run.inbox == inbox))
+            {
+                self.agents.lent.push(inbox);
+                continue;
+            }
             match inbox.left_ends() {
                 Some(ends) => self.taken.extend(ends),
                 None => self.agents.lent.push(inbox),
@@ -1164,17 +1174,19 @@ impl<E: Effects> Actions<E> {
     /// Takes up the end of the run of sub-agent `id` that is `at` this place among the active
     /// ones, where it is one still.
     fn take_up_end(&mut self, at: Option<usize>, id: &str, end: Option<Notification>) {
-        self.take_back();
         let Some(at) = at else {
+            self.take_back();
             return;
         };
         let Some(mut end) = end else {
             self.agents.stop_at(at);
+            self.take_back();
             return;
         };
         let status = (end.ended.launched.as_ref()).map_or(Status::Killed, Launched::status);
         // An ordinary completion leaves adopted descendants running.
         self.agents.finish(at, status).cancel = None;
+        self.take_back();
         // The worker counted how it ended in statistics of its own; the Session's count
         // it once its end is taken up. A resumed run is counted in neither
         // (agent-resume-print.json, subagentStats).

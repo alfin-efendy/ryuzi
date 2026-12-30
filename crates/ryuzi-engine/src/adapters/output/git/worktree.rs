@@ -1255,6 +1255,11 @@ mod tests {
             forward(&log)
         );
         fs::write(&probe, script).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&probe, fs::Permissions::from_mode(0o700)).unwrap();
+        }
         let git = Git::at(&root).expect("git on PATH");
         let helper = forward(&probe);
         let origin = format!("http://127.0.0.1:{port}/repo.git");
@@ -1328,9 +1333,11 @@ mod tests {
             ("GIT_TERMINAL_PROMPT", Some("1")),
             ("GIT_ASKPASS", Some(askpass.as_str())),
             ("GCM_INTERACTIVE", None),
-            ("GIT_CONFIG_COUNT", Some("1")),
+            // Publish the count last so concurrently spawned Git processes always see a
+            // complete list. Ambient also restores it first on drop.
             ("GIT_CONFIG_KEY_0", Some("user.name")),
             ("GIT_CONFIG_VALUE_0", Some("Probe")),
+            ("GIT_CONFIG_COUNT", Some("1")),
         ]);
         let made = create(
             &fixture.root,
