@@ -5,7 +5,7 @@ status: approved
 size: standard
 created: 2026-12-18
 approved: "2026-12-30 by alfin-efendy (delegated to the orchestrator)"
-approved_digest: "sha256:1bb3b3883f3b677ec04b5bc7392c76cdc2815671d701f68c2c1752dd4d3d94d1"
+approved_digest: "sha256:229836340ad5d72d8b96c7e5be6a33cae534a956e2423e56aeea6d6e85c7e702"
 language: id
 published: []
 tickets: ""
@@ -149,7 +149,7 @@ Notes on the rows:
 [ledger.md](ledger.md) holds the state of each row. In short:
 
 - The screen, its two renderers, the header, the composer, the keybinding table with the keybindings file, the themes, Vim mode, history search, the stash, undo, image paste, notifications and the screen-reader output are built. They are compared with the recordings under `tests/fixtures/terminal/` by the terminal tests under `apps/cli/tests/` and the unit tests under `apps/cli/src/adapters/input/tui/`.
-- Not built are brief mode (R19) and the diff sidebar (R74), whose tickets are drafts.
+- Not built is brief mode (R19), whose ticket is a draft. The diff sidebar (R74) is built, with the gaps its row names.
 - The verbatim register part of this family is [research/register.md](research/register.md), and the interaction contract part is [research/interaction-contract.md](research/interaction-contract.md).
 
 ## Constraints
