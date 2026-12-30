@@ -430,6 +430,73 @@ fn an_agent_runs_on_what_its_call_or_its_type_names() {
     assert!(!told.contains("unsupported"), "{told}");
 }
 
+#[test]
+#[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
+fn subagent_defaults_from_settings_reach_both_dispatch_paths() {
+    const DIRECT: &str = "DIRECT_SETTINGS_AGENT";
+    const WORKFLOW: &str = "WORKFLOW_SETTINGS_AGENT";
+    let mut run = Run::new();
+    let folder = run.ws.join(".ryuzi");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(
+        folder.join("settings.json"),
+        json!({
+            "permissions": {"allow": ["Workflow"]},
+            "env": {
+                "RYUZI_SUBAGENT_MODEL": "sonnet",
+                "RYUZI_WORKFLOW_SUBAGENT_MODEL": "haiku",
+                "RYUZI_SUBAGENT_EFFORT": "low"
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    run.main(&[Say::Call(
+        "toolu_direct",
+        call("Direct settings agent", DIRECT, json!({})),
+    )]);
+    let workflow = json!({
+        "script": format!("export const meta = {{ name: 'settings-probe', description: 'Settings probe' }};
+            return await agent('{WORKFLOW}');")
+    });
+    run.script(
+        &[format!("@match {MAIN}")],
+        &tool_use_script(
+            "msg_workflow",
+            "toolu_workflow",
+            "Workflow",
+            &workflow.to_string(),
+        ),
+    );
+    run.main(&[Say::Text("ALL_LAUNCHED")]);
+    for prompt in [DIRECT, WORKFLOW] {
+        run.agent(prompt, "AGENT_DONE", false);
+    }
+    let left = run.launch(
+        |_| {
+            vec![
+                wait_for("composer", MODEL),
+                text("type-run", MAIN),
+                keys("submit-run", &["Enter"]),
+                wait_for_within(
+                    "completed",
+                    "Dynamic workflow \"Settings probe\" completed",
+                    60_000,
+                ),
+            ]
+        },
+        vec![],
+    );
+    assert!(left.capture.waited("completed"));
+    assert_eq!(
+        [left.sent(DIRECT), left.sent(WORKFLOW)],
+        [
+            ["claude-sonnet-5-6".to_owned(), "low".to_owned()],
+            ["claude-haiku-5-5".to_owned(), "low".to_owned()],
+        ]
+    );
+}
+
 /// An agent whose call names isolation "worktree" works in a git worktree of its own: one it
 /// changed nothing in goes when it ends, from its metadata too, and one with a new file stays,
 /// named there and by its notification. Its type's file can name the isolation, and "remote", without a remote

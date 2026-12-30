@@ -163,6 +163,44 @@ pub fn settings_variable(workspace: &Path, name: &str) -> Option<String> {
     .find_map(|file| variable_in(&file, name))
 }
 
+/// Defaults for Agent calls and workflow agents. Safe mode skips settings-file customization.
+pub fn subagent_defaults(workspace: &Path) -> crate::application::tools::agent::Defaults {
+    use crate::application::tools::agent::Defaults;
+
+    if safe_mode::on() {
+        return Defaults::from_env(|name| std::env::var(name).ok());
+    }
+    let files = [
+        Some(workspace.join(LOCAL_FILE)),
+        Some(workspace.join(PROJECT_FILE)),
+        user_settings_file(),
+    ];
+    let env: Vec<_> = files
+        .into_iter()
+        .filter_map(|file| read_settings(file.as_deref()))
+        .filter(|settings| {
+            read_through_schema(settings.as_object().expect("settings object"))
+                && permissions(settings).is_some()
+                && settings
+                    .pointer("/permissions/allow")
+                    .is_none_or(Value::is_array)
+        })
+        .flat_map(|settings| values(&settings).env)
+        .collect();
+    Defaults::from_env(|name| {
+        env.iter()
+            .find(|(key, _)| {
+                if cfg!(windows) {
+                    key.eq_ignore_ascii_case(name)
+                } else {
+                    key == name
+                }
+            })
+            .map(|(_, value)| value.clone())
+            .or_else(|| std::env::var(name).ok())
+    })
+}
+
 fn variable_in(file: &Path, name: &str) -> Option<String> {
     let settings: Value = serde_json::from_slice(&fs::read(file).ok()?).ok()?;
     Some(settings.get("env")?.get(name)?.as_str()?.to_owned())
