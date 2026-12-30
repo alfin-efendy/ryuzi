@@ -160,9 +160,9 @@ impl Profile {
         self.dirs.dir("config")
     }
 
-    /// The packaged binary with `argv` in `cwd`, pointed at `mock`, with stdin, stdout and
-    /// stderr piped, and the minimal system `PATH` the fixtures ran with (without git), where
-    /// the Action's `ping` is found.
+    /// The packaged binary with `argv` in `cwd`, pointed at `mock`, with an empty stdin,
+    /// with stdout and stderr piped, and with the minimal system `PATH` the fixtures ran with
+    /// (without git), where the Action's `ping` is found.
     fn command(&self, cwd: &Path, argv: &[&str], mock: &MockProvider) -> Command {
         let mut command = self.dirs.command(argv);
         let system = env::var_os("SystemRoot").map(|root| Path::new(&root).join("System32"));
@@ -176,7 +176,7 @@ impl Profile {
             .env("ANTHROPIC_MODEL", MODEL)
             .env("ANTHROPIC_BASE_URL", mock.base_url())
             .envs(self.dirs.git_guard())
-            .stdin(Stdio::piped())
+            .stdin(common::stdin_for(b""))
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         command
@@ -209,9 +209,7 @@ impl Profile {
         let mock = self.mock(mock_args);
         let mut command = self.command(cwd, argv, &mock);
         adjust(&mut command);
-        let mut child = command.spawn().expect("launch");
-        drop(child.stdin.take());
-        let output = child.wait_with_output().expect("wait");
+        let output = command.output().expect("run");
         assert_eq!(self.dirs.ssh_log(), "", "git tried ssh");
         let requests = mock.finish();
         // The mock's log is appended by each mock of the profile; keep each step's own.
@@ -527,6 +525,7 @@ fn print_history_stays_with_the_saved_account_revision() {
         let mut child = profile
             .command(profile.ws_a(), args, &mock)
             .env_remove("ANTHROPIC_API_KEY")
+            .stdin(Stdio::piped())
             .spawn()
             .unwrap();
         child
@@ -676,7 +675,6 @@ fn kill_during_action(profile: &Profile) -> String {
         .command(profile.ws_a(), &argv, &mock)
         .spawn()
         .expect("launch");
-    drop(child.stdin.take());
     let counter = profile.ws_a().join("counter.txt");
     wait_until(Duration::from_secs(20), "counter.txt", || counter.exists());
     thread::sleep(Duration::from_millis(1500));
@@ -884,7 +882,6 @@ fn print_takes_over_a_session_whose_writer_died() {
         .command(profile.ws_a(), &argv, &mock)
         .spawn()
         .unwrap();
-    drop(held.stdin.take());
     wait_until(Duration::from_secs(20), "the held request", || {
         mock.log()
             .iter()
@@ -1054,7 +1051,6 @@ fn print_refuses_a_second_writer_while_the_first_owns_the_session() {
             .command(profile.ws_a(), &argv, &mock)
             .spawn()
             .unwrap();
-        drop(first.stdin.take());
         wait_until(Duration::from_secs(20), "the first request", || {
             mock.log()
                 .iter()
@@ -1068,7 +1064,6 @@ fn print_refuses_a_second_writer_while_the_first_owns_the_session() {
             .command(profile.ws_a(), &argv, &mock)
             .spawn()
             .unwrap();
-        drop(second.stdin.take());
         let refused = wait_within(&mut second, Duration::from_secs(20));
         assert_eq!(refused.status.code(), Some(1), "by id: {by_id}");
         assert_eq!(refused.stdout, b"");
@@ -1953,6 +1948,7 @@ fn shell_session_options_with_piped_streams_stay_unsupported() {
         for stdin in ["", "First prompt."] {
             let mut child = profile
                 .command(profile.ws_a(), argv, &mock)
+                .stdin(Stdio::piped())
                 .spawn()
                 .expect("launch");
             let mut input = child.stdin.take().unwrap();
