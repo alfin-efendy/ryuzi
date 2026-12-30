@@ -6,6 +6,7 @@ use super::{
     journal_summaries, log_requests, print_command, wait_for_mock_request, FreshDirs, MockProvider,
 };
 use crate::common::mock::{text_script, tool_use_script};
+use crate::common::stdin_for;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, Stdio};
@@ -18,7 +19,10 @@ fn launch(dirs: &FreshDirs, mock: &MockProvider, args: &[&str]) -> Child {
         .collect::<Vec<_>>();
     print_command(dirs, &argv, mock)
         .envs(dirs.git_guard())
-        .stdin(Stdio::piped())
+        .stdin(match args.contains(&"--input-format") {
+            true => Stdio::piped(),
+            false => stdin_for(b""),
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -51,7 +55,6 @@ fn reader_gone_keeps_the_tool_round_and_the_resumed_turn() {
     ];
     let mock = provider(&dirs, &["--manual-ticks"], &queue);
     let mut child = launch(&dirs, &mock, &["Search for Read."]);
-    drop(child.stdin.take());
     wait_for_mock_request(&mock, 1, "tool");
     let mut init = String::new();
     BufReader::new(child.stdout.take().unwrap())
@@ -70,7 +73,6 @@ fn reader_gone_keeps_the_tool_round_and_the_resumed_turn() {
 
     let id = init["session_id"].as_str().unwrap();
     let mut child = launch(&dirs, &mock, &["Continue.", "--resume", id]);
-    drop(child.stdin.take());
     wait_for_mock_request(&mock, 3, "resume");
     drop(child.stdout.take());
     mock.tick(30);
@@ -150,7 +152,6 @@ fn reader_gone_still_waits_for_background_bash_and_records_its_notification() {
     ];
     let mock = provider(&dirs, &["--manual-ticks"], &queue);
     let mut child = launch(&dirs, &mock, &["Run a background command."]);
-    drop(child.stdin.take());
     mock.tick(6);
     wait_for_mock_request(&mock, 2, "background Bash");
     drop(child.stdout.take());

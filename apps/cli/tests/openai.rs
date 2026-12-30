@@ -114,17 +114,18 @@ impl Run {
 /// Starts `command` with piped streams, writes `stdin` and closes it, and waits for the output.
 fn feed(command: &mut Command, stdin: &str) -> Output {
     let mut child = command
-        .stdin(Stdio::piped())
+        .stdin(common::stdin_for(stdin.as_bytes()))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .expect("launch the packaged binary");
-    let mut pipe = child.stdin.take().unwrap();
-    match pipe.write_all(stdin.as_bytes()) {
-        Err(error) if error.kind() != std::io::ErrorKind::BrokenPipe => {
-            panic!("write stdin: {error}")
+    if let Some(mut pipe) = child.stdin.take() {
+        match pipe.write_all(stdin.as_bytes()) {
+            Err(error) if error.kind() != std::io::ErrorKind::BrokenPipe => {
+                panic!("write stdin: {error}")
+            }
+            _ => drop(pipe),
         }
-        _ => drop(pipe),
     }
     child
         .wait_with_output()

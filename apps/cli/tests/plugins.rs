@@ -6,9 +6,8 @@
 mod common;
 
 use std::fs;
-use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Output};
 
 use common::json::{quote, Json};
 use common::mock::MockProvider;
@@ -45,18 +44,12 @@ fn command(dirs: &FreshDirs, argv: &[&str]) -> Command {
     command
 }
 
-/// Runs `command` with stdin closed at once.
+/// Runs `command` with an empty stdin.
 fn run(command: &mut Command) -> Output {
-    let mut child = command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("launch the packaged binary");
-    let _ = child.stdin.take().unwrap().write_all(b"");
-    child
-        .wait_with_output()
-        .expect("wait for the packaged binary")
+    command
+        .stdin(common::stdin_for(b""))
+        .output()
+        .expect("run the packaged binary")
 }
 
 /// One print run against the mock: stdout, stderr, exit status and the request bodies.

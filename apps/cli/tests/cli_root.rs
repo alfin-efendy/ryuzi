@@ -794,7 +794,7 @@ fn launch_in_turn_with(
             .env("ANTHROPIC_API_KEY", DUMMY_KEY)
             .env("ANTHROPIC_BASE_URL", mock.base_url())
             .envs(env.iter().copied())
-            .stdin(Stdio::piped())
+            .stdin(common::stdin_for(b""))
             .output()
             .expect("launch the packaged binary with piped EOF");
         let requests: Vec<Json> = mock
@@ -1236,16 +1236,16 @@ fn run_with_temp_entries(argv: &[String], stdin: &[u8]) -> (Output, Vec<String>)
     let dirs = common::FreshDirs::new();
     let mut child = dirs
         .command(argv)
-        .stdin(Stdio::piped())
+        .stdin(common::stdin_for(stdin))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .expect("launch the packaged binary");
-    let mut pipe = child.stdin.take().unwrap();
-    if let Err(error) = pipe.write_all(stdin) {
-        assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe, "write stdin");
+    if let Some(mut pipe) = child.stdin.take() {
+        if let Err(error) = pipe.write_all(stdin) {
+            assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe, "write stdin");
+        }
     }
-    drop(pipe);
     let output = child.wait_with_output().unwrap();
     for name in ["workspace", "home", "config", "local", "roaming"] {
         assert_eq!(dirs.entries(name), Vec::<String>::new(), "{name}: {argv:?}");

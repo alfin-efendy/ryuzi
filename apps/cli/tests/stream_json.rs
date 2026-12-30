@@ -196,24 +196,16 @@ fn command(dirs: &FreshDirs, argv: &[&str]) -> Command {
 
 /// Starts `command` with piped streams, writes `stdin` and closes it, and waits for the output.
 fn feed(command: &mut Command, stdin: &str) -> Output {
-    if stdin.is_empty() {
-        // Give the child EOF from the start, even when the test thread cannot
-        // run again before the CLI's three-second stdin deadline.
-        let (reader, writer) = std::io::pipe().unwrap();
-        drop(writer);
-        return command
-            .stdin(reader)
-            .output()
-            .expect("run the packaged binary with an empty pipe");
-    }
     let mut child = command
-        .stdin(Stdio::piped())
+        .stdin(common::stdin_for(stdin.as_bytes()))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .expect("launch the packaged binary");
     // A child that exits without reading stdin leaves the write a broken pipe.
-    let _ = child.stdin.take().unwrap().write_all(stdin.as_bytes());
+    if let Some(mut pipe) = child.stdin.take() {
+        let _ = pipe.write_all(stdin.as_bytes());
+    }
     child
         .wait_with_output()
         .expect("wait for the packaged binary")

@@ -7,6 +7,7 @@
 
 use super::{forward, state_file, trust_record, FreshDirs, DUMMY_KEY};
 use crate::common::mock::{text_script, tool_use_script, MockProvider};
+use crate::common::stdin_for;
 use serde_json::{json, Value};
 use std::fs;
 use std::io::{Read, Write};
@@ -249,16 +250,17 @@ pub(super) struct Ran {
 impl Running {
     fn start(mut command: Command, stdin: &str, close: bool, harness: &Path) -> Running {
         let mut child = command
-            .stdin(Stdio::piped())
+            .stdin(match close {
+                true => stdin_for(stdin.as_bytes()),
+                false => Stdio::piped(),
+            })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .expect("launch the packaged binary");
-        let mut pipe = child.stdin.take().unwrap();
-        pipe.write_all(stdin.as_bytes()).unwrap();
-        child.stdin = Some(pipe);
-        if close {
-            drop(child.stdin.take());
+        if let Some(mut pipe) = child.stdin.take() {
+            pipe.write_all(stdin.as_bytes()).unwrap();
+            child.stdin = Some(pipe).filter(|_| !close);
         }
         let read = |mut stream: Box<dyn Read + Send>| {
             thread::spawn(move || {
