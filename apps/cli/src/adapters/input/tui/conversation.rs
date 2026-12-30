@@ -235,8 +235,8 @@ pub type Save =
     Box<dyn FnMut(crate::adapters::output::settings::ModelEdit<'_>) -> Result<(), String>>;
 /// Reads what a prompt's mentions attach from the folder the Session works in.
 pub type Attach = Box<dyn Fn(&str, &std::path::Path) -> Mentioned>;
-/// The deny rules files were judged by, and the folders these start from: nothing else hides one.
-pub(super) type ReadRules = (Vec<(permission::Rule, permission::Source)>, Places);
+/// The rules files were judged by, and the folders these start from: nothing else hides one.
+pub(super) type ReadRules = (permission::Policy, Places);
 
 pub struct Conversation {
     /// Whether a background worker hosts this Session, even while a Client is attached.
@@ -1298,11 +1298,11 @@ impl Conversation {
         &self.points
     }
 
-    /// Which files a Read deny rule refuses, by their name or by where a link leads.
+    /// Which files the Read rules refuse, by their name or by where a link leads.
     pub(super) fn read_denials(&self) -> impl Fn(&std::path::Path) -> bool {
         let (policy, places) = {
             let judged = tools::judged(&self.judgement);
-            (judged.policy.clone(), judged.places.clone())
+            (judged.policy.refusing_reads(), judged.places.clone())
         };
         let followed = permission::Places {
             working: (places.working.iter())
@@ -1310,7 +1310,7 @@ impl Conversation {
                 .collect(),
             home: places.home.clone(),
         };
-        let ruled = !policy.rules(permission::Kind::Deny).is_empty();
+        let ruled = policy != permission::Policy::default();
         move |path| {
             let denied = |path: &std::path::Path, places| {
                 let decided = policy.decide(permission::Call::Read(path), places);
@@ -1322,16 +1322,14 @@ impl Conversation {
     }
 
     /// Whether files are hidden by other rules or folders than those last `known`, which it keeps.
-    /// Another mode and what the person allows hide none.
     pub(super) fn rules_changed(&self, known: &mut Option<ReadRules>) -> bool {
         let judged = tools::judged(&self.judgement);
-        let rules = judged.policy.rules(permission::Kind::Deny);
-        let same = |(known, places): &ReadRules| known == rules && *places == judged.places;
+        let policy = judged.policy.refusing_reads();
+        let same = |(known, places): &ReadRules| *known == policy && *places == judged.places;
         if known.as_ref().is_some_and(same) {
             return false;
         }
-        let rules = (rules.to_vec(), judged.places.clone());
-        known.replace(rules).is_some()
+        known.replace((policy, judged.places.clone())).is_some()
     }
 
     /// Drops the diff that waits for the next prompt once a Read rule hides its file.

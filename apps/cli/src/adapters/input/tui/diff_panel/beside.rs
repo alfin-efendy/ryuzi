@@ -384,6 +384,9 @@ impl Sidebar {
         let Some(diff) = self.told.arrived() else {
             return;
         };
+        if self.told.is_elsewhere(&diff) {
+            [self.spot, self.hover] = [None; 2];
+        }
         if let WorkingDiff::Read(changes) = &diff {
             // The Session went to a worktree, or came back from one.
             self.first.take_if(|(root, _)| *root != changes.root);

@@ -218,6 +218,27 @@ impl Policy {
             .any(|(rule, _)| rule.covers(tool, server, Kind::Deny))
     }
 
+    /// The part of it that can refuse a read: two policies with the same part refuse the same
+    /// ones, and one with an empty part refuses none. Only in dontAsk is what would be asked
+    /// about refused, and does an allow rule keep a file from that.
+    pub fn refusing_reads(&self) -> Policy {
+        let asks = self.mode == Mode::DontAsk;
+        let of = |kind, counts: bool| {
+            let rules = self.rules(kind).iter().filter(|_| counts);
+            rules
+                .filter(|(rule, _)| rule.names_builtin("Read", kind))
+                .cloned()
+                .collect()
+        };
+        Policy {
+            mode: if asks { self.mode } else { Mode::Default },
+            allow: of(Kind::Allow, asks),
+            deny: of(Kind::Deny, true),
+            ask: of(Kind::Ask, asks),
+            ..Policy::default()
+        }
+    }
+
     pub(super) fn find(
         &self,
         kind: Kind,
@@ -1712,6 +1733,53 @@ mod tests {
     fn hook_shell_protected_read_no_grant() {
         for command in ["cat .git/config", "cat -n .git/config"] {
             assert_eq!(hook_shell_policy(command), Err(HookBlock::Ordinary));
+        }
+    }
+
+    /// It refuses the reads the whole policy refuses, in every mode, and holds nothing else.
+    #[test]
+    fn what_refuses_reads_is_the_whole_policy_for_them() {
+        use Mode::{AcceptEdits, BypassPermissions, Default, DontAsk, Plan};
+        let paths = [
+            fixture_path!("ws", "a.txt"),
+            fixture_path!("ws", "b.txt"),
+            fixture_path!("outside", "a.txt"),
+            fixture_path!("own", "a.txt"),
+        ];
+        let named = ["Read", "Read(a.txt)", "Read(~/own/**)", "Re*"];
+        let kinds = [Kind::Deny, Kind::Ask, Kind::Allow];
+        for mode in [Default, AcceptEdits, Plan, DontAsk, BypassPermissions] {
+            let none = Policy {
+                mode,
+                ..Policy::default()
+            };
+            let mut others = none.clone();
+            for kind in kinds {
+                others.add(kind, rule("Bash(rm *)"), Source::User);
+            }
+            assert_eq!(others.refusing_reads(), none.refusing_reads(), "{mode:?}");
+            for (kind, name) in kinds
+                .iter()
+                .flat_map(|kind| named.map(|name| (*kind, name)))
+            {
+                let mut policy = others.clone();
+                policy.add(kind, rule(name), Source::User);
+                let refuses = |policy: &Policy| {
+                    paths.map(|path| {
+                        let decided = policy.decide(Call::Read(Path::new(path)), &places());
+                        matches!(decided, Decision::Deny(_))
+                    })
+                };
+                let part = policy.refusing_reads();
+                assert_eq!(refuses(&part), refuses(&policy), "{mode:?} {kind:?} {name}");
+                let empty = part == Policy::default();
+                assert!(!empty || refuses(&policy) == [false; 4], "{mode:?} {name}");
+                assert_eq!(
+                    empty,
+                    mode != DontAsk && kind != Kind::Deny,
+                    "{mode:?} {name}"
+                );
+            }
         }
     }
 

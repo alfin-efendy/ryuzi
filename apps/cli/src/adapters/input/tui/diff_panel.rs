@@ -306,7 +306,8 @@ impl Panel {
     pub fn poll(&mut self) {
         if let Some(diff) = self.told.arrived() {
             let first = self.told.read.is_none();
-            let path = self.file().map(|file| file.path.clone());
+            let file = self.file().filter(|_| !self.told.is_elsewhere(&diff));
+            let path = file.map(|file| file.path.clone());
             self.told.read = Some(diff);
             self.keep(path, first);
         }

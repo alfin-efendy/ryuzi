@@ -111,6 +111,15 @@ impl Told {
         Some(diff)
     }
 
+    /// Whether `diff` is of another repository than what was told last, as after a `git init`: a
+    /// file of the same path is another one there.
+    pub fn is_elsewhere(&self, diff: &WorkingDiff) -> bool {
+        match (&self.read, diff) {
+            (Some(WorkingDiff::Read(told)), WorkingDiff::Read(diff)) => told.root != diff.root,
+            _ => false,
+        }
+    }
+
     /// The Read rules are others, or the Session has `moved` to another folder, whose changes these
     /// are not. The files that `denied` says the rules hide go at once, and those they no longer
     /// hide come with the next reading.
@@ -120,13 +129,9 @@ impl Told {
         self.rested = None;
         match &mut self.read {
             _ if moved => self.read = None,
-            Some(WorkingDiff::Read(changes)) => {
-                match changes.files == changes.listed.len() + changes.denied.len() {
-                    true => changes.withhold(denied),
-                    // The counts are of files that are not known here.
-                    false => self.read = None,
-                }
-            }
+            // There can be too many to judge each of them here, where frames wait.
+            Some(WorkingDiff::Read(changes)) if !changes.unlisted.is_empty() => self.read = None,
+            Some(WorkingDiff::Read(changes)) => changes.withhold(denied),
             _ => {}
         }
         self.changed();

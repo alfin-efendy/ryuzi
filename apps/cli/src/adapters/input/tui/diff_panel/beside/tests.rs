@@ -750,22 +750,28 @@ fn a_mark_does_not_go_to_another_folder() {
         work.edit("a.txt", "line 3\n", "");
         work
     };
-    let mut bench = Bench::open(changed("mark-here"), |work| {
-        work.edit("a.txt", "line 4\n", "");
-        Vec::new()
-    });
-    bench.does(Focus);
-    while !matches!(bench.panel.spot, Some(Spot::Ask(_))) {
-        bench.does(key(Key::Tab));
+    // The repository around the folder can also become another one, with no move of the Session.
+    for moved in [true, false] {
+        let mut bench = Bench::open(changed("mark-here"), |work| {
+            work.edit("a.txt", "line 4\n", "");
+            Vec::new()
+        });
+        bench.does(Focus);
+        while !matches!(bench.panel.spot, Some(Spot::Ask(_))) {
+            bench.does(key(Key::Tab));
+        }
+        bench.work = changed("mark-there");
+        bench.panel.changed();
+        if moved {
+            bench.panel.judge(true, |_| false);
+            assert!(bench.panel.told.read.is_none());
+        }
+        bench.read();
+        assert_eq!(bench.panel.told.files(Source::Current)[0].path, "a.txt");
+        assert_eq!(bench.panel.spot, None);
+        bench.does(key(Key::Enter));
+        assert!(bench.attached.is_none());
     }
-    bench.work = changed("mark-there");
-    bench.panel.judge(true, |_| false);
-    assert!(bench.panel.told.read.is_none());
-    bench.read();
-    assert_eq!(bench.panel.told.files(Source::Current)[0].path, "a.txt");
-    assert_eq!(bench.panel.spot, None);
-    bench.does(key(Key::Enter));
-    assert!(bench.attached.is_none());
 }
 
 /// Of a file that a Read rule hides not even the lines are counted.

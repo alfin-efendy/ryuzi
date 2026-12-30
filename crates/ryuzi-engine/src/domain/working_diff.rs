@@ -37,24 +37,22 @@ pub struct Changes {
     pub removed: usize,
     /// At most [`MOST_LISTED`] files, in the order of their names; none past [`MOST_CHANGED`].
     pub listed: Vec<ChangedFile>,
-    /// The files not listed that no Read rule hides, without their lines, as far as they were
-    /// looked at.
+    /// The files not listed that no Read rule hides, without their lines.
     pub unlisted: Vec<ChangedFile>,
     /// The files that a Read rule hides, without their lines.
     pub denied: Vec<ChangedFile>,
 }
 
 impl Changes {
-    /// Takes the listed files out that `denied` says a Read rule hides, and their lines from the
-    /// counts.
+    /// Takes the files out that `denied` says a Read rule hides, and their lines from the counts.
     pub fn withhold(&mut self, denied: impl Fn(&Path) -> bool) {
         let root = &self.root;
         let hides = |file: &ChangedFile| file.places(root).any(|place| denied(&place));
-        let (hidden, listed): (Vec<_>, _) = std::mem::take(&mut self.listed)
-            .into_iter()
-            .partition(hides);
-        self.listed = listed;
-        for mut file in hidden {
+        // Nothing is shown of a file that is not listed but its lines among the others'.
+        let counts = |file: &ChangedFile| file.added + file.removed > 0;
+        let unlisted = (self.unlisted).extract_if(.., |file| counts(file) && hides(file));
+        let listed = self.listed.extract_if(.., |file| hides(file));
+        for mut file in listed.chain(unlisted) {
             self.added = self.added.saturating_sub(file.added);
             self.removed = self.removed.saturating_sub(file.removed);
             file.body = Body::Empty;

@@ -1,4 +1,5 @@
 use std::fs;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::super::tests::Work;
 use super::*;
@@ -406,26 +407,40 @@ fn the_lines_of_a_hidden_file_are_neither_read_nor_counted() {
     assert!(listed.all(|file| !hides(&work.root.join(&file.path))));
 }
 
-/// A link can be led to a hidden file while git reads.
+/// A link can be led to a hidden file while git reads, also one of too many to list. Once the time
+/// is up nothing is judged any more, and what was read is no answer.
 #[test]
 fn a_file_that_is_hidden_meanwhile_is_not_told() {
-    let work = Work::new("working-meanwhile", &[("a.txt", "a\n"), ("b.txt", "b\n")]);
-    work.write("a.txt", "one\ntwo\n");
-    work.write("b.txt", "b\nmore\n");
-    let asked = std::cell::Cell::new(0);
-    let hides = |path: &Path| {
-        let there = path.ends_with("a.txt");
-        asked.set(asked.get() + usize::from(there));
-        there && asked.get() > 1
-    };
+    let names: Vec<_> = (0..=MOST_LISTED).map(|n| format!("{n:02}.txt")).collect();
+    let files: Vec<_> = names.iter().map(|name| (name.as_str(), "a\n")).collect();
+    let work = Work::new("working-meanwhile", &files);
+    for name in &names {
+        work.write(name, "a\nmore\n");
+    }
+    let hidden = [names[0].as_str(), names[MOST_LISTED].as_str()];
     let temporary = work.scratch.0.join("tmp");
-    let Some(WorkingDiff::Read(changes)) = read(&work.root, &temporary, None, &hides, &|| false)
-    else {
+    let told = |late: usize| {
+        let asked = AtomicUsize::new(0);
+        let hides = |path: &Path| {
+            let again = asked.fetch_add(1, Ordering::Relaxed) >= names.len();
+            again && hidden.iter().any(|name| path.ends_with(name))
+        };
+        let stopped = || asked.load(Ordering::Relaxed) > late;
+        read(&work.root, &temporary, None, &hides, &stopped)
+    };
+    let Some(WorkingDiff::Read(changes)) = told(usize::MAX) else {
         panic!("not read");
     };
-    assert_eq!(rows(&changes), ["b.txt +1 -0: 2 lines"]);
-    assert_eq!((changes.files, changes.added, changes.removed), (2, 1, 0));
-    assert_eq!(changes.denied[0].body, Body::Empty);
+    let count = names.len();
+    assert_eq!((changes.files, changes.added), (count, count - 2));
+    let denied = changes.denied.iter();
+    let denied: Vec<_> = denied
+        .map(|file| (file.path.as_str(), &file.body))
+        .collect();
+    assert_eq!(denied, hidden.map(|name| (name, &Body::Empty)));
+    let mut others = changes.listed.iter().chain(&changes.unlisted);
+    assert!(others.all(|file| !hidden.contains(&file.path.as_str())));
+    assert_eq!(told(count + 1), None);
 }
 
 /// What the Session wrote anew has its place among many files that were changed before it, and of

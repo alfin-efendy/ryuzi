@@ -554,11 +554,11 @@ fn a_new_rule_hides_a_file_and_its_counts() {
     assert_eq!(counted(&panel), (files, added - 1, removed - 1));
     let rows = panel.boxed(SCREEN, 40, None, look()).rows.join("\n");
     assert!(rows.contains("a.txt") && !rows.contains("lib.rs"), "{rows}");
-    // Those of more files than are known here are read again, and so are another folder's.
+    // Those of more files than are listed are read again, and so are another folder's.
     let Some(WorkingDiff::Read(changes)) = &mut panel.told.read else {
         panic!("{:?}", panel.told.read);
     };
-    changes.files += 1;
+    changes.unlisted.extend(changes.listed.pop());
     let more = panel.told.read.clone();
     panel.judge(false, |_| false);
     assert!(panel.told.read.is_none() && panel.due());

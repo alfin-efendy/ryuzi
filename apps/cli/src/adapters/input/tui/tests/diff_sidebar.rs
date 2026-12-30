@@ -451,6 +451,37 @@ fn a_new_read_rule_hides_what_is_shown() {
     }
 }
 
+/// With dontAsk what a rule asks about is refused, and hidden like what a deny rule names.
+#[test]
+fn what_dont_ask_refuses_is_hidden() {
+    let mut boot = Boot::default();
+    let turns = vec![text("Done.")];
+    let places = read_places();
+    let (mut shell, record) = tool_shell_in(
+        &mut boot,
+        turns,
+        Policy::default(),
+        None,
+        places,
+        Vec::new(),
+    );
+    open(&mut shell);
+    let shows = |shell: &Shell| shell.screen().iter().any(|row| row.contains("a.txt"));
+    let hides =
+        |shell: &Shell| shell.conversation.read_denials()(Path::new(fixture_path!("ws", "a.txt")));
+    let ask = Rule::parse("Read(a.txt)").unwrap();
+    crate::application::tools::judged(&record.judgement)
+        .policy
+        .add(permission::Kind::Ask, ask, permission::Source::Session);
+    shell.tick(Instant::now());
+    assert!(shows(&shell) && !hides(&shell));
+    crate::application::tools::judged(&record.judgement)
+        .policy
+        .mode = permission::Mode::DontAsk;
+    shell.tick(Instant::now());
+    assert!(!shows(&shell) && hides(&shell));
+}
+
 /// The frame itself is judged: a key can bring a rule with no tick before the next frame.
 #[test]
 fn no_frame_shows_what_a_new_read_rule_hides() {
@@ -519,7 +550,7 @@ fn changes_of_the_folder_the_session_left_are_not_shown() {
     unavailable(&mut shell);
 }
 
-/// Another mode, or what the person allows, hides no file: what git reads meanwhile is shown.
+/// Another mode, or a rule for another tool, hides no file: what git reads meanwhile is shown.
 #[test]
 fn another_mode_leaves_the_reading_at_work() {
     let mut boot = Boot::default();
@@ -530,9 +561,12 @@ fn another_mode_leaves_the_reading_at_work() {
         changes(0)
     });
     shell.tick(Instant::now());
-    crate::application::tools::judged(&record.judgement)
-        .policy
-        .mode = permission::Mode::Plan;
+    {
+        let policy = &mut crate::application::tools::judged(&record.judgement).policy;
+        policy.mode = permission::Mode::Plan;
+        let rule = Rule::parse("Bash(rm *)").unwrap();
+        policy.add(permission::Kind::Deny, rule, permission::Source::Session);
+    }
     shell.tick(Instant::now());
     drop(release);
     shell.wait(|shell| shell.screen()[1].contains("1 file changed +1 -1"));

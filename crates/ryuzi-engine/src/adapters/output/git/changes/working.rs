@@ -24,8 +24,6 @@ const WHOLE: Duration = Duration::from_secs(15);
 /// The most git may print of the names of the files, and of the changes of all of them at once.
 const MOST_NAMED: usize = 20_000_000;
 const MOST_TOGETHER: usize = 8_000_000;
-/// Of how many files the time they were written is looked at.
-const MOST_LOOKED_AT: usize = 5_000;
 
 /// How git is asked for changes: with no program of the repository's.
 const DIFF: [&str; 7] = [
@@ -139,12 +137,9 @@ fn read(
             let ours = layout.ours.as_deref();
             ours.is_some_and(|ours| path.starts_with(ours))
         };
-        let others = others.split('\0');
-        let others: Vec<&str> = others
-            .filter(|path| !path.is_empty() && !ours(path))
-            .collect();
-        changes.files += others.len();
-        let others = others.into_iter().take(MOST_LOOKED_AT);
+        let others = others
+            .split('\0')
+            .filter(|path| !path.is_empty() && !ours(path));
         changes.listed.extend(others.map(|path| ChangedFile {
             path: path.to_owned(),
             before: None,
@@ -153,13 +148,13 @@ fn read(
             body: Body::Untracked,
             modified: None,
         }));
+        changes.files = changes.listed.len();
     }
     // Late ones need no judging: they are no answer.
     let denied = |path: &Path| stopped() || denied(path);
     changes.withhold(denied);
     look_at(&mut changes.denied);
     let mut listed = std::mem::take(&mut changes.listed);
-    listed.truncate(MOST_LOOKED_AT);
     look_at(&mut listed);
     let most = if few { MOST_LISTED } else { 0 };
     if listed.len() > most {
@@ -169,14 +164,11 @@ fn read(
     if committed {
         read_lines(&mut listed, base, ask)?;
     }
-    if stopped() {
-        return None;
-    }
     listed.sort_by(|one, other| one.path.cmp(&other.path));
     changes.listed = listed;
     // A link can lead elsewhere since they were judged.
     changes.withhold(denied);
-    Some(WorkingDiff::Read(changes))
+    (!stopped()).then_some(WorkingDiff::Read(changes))
 }
 
 /// When the file at `path` was last written.
