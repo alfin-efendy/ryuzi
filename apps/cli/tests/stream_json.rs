@@ -1035,6 +1035,9 @@ fn stream_json_print_repeated_output_and_fork_destination() {
 #[test]
 fn stream_json_print_named_account() {
     let dirs = FreshDirs::new();
+    #[cfg(target_os = "macos")]
+    let _keychain =
+        ryuzi_engine::adapters::output::credentials::tests::TestKeychain::new(dirs.harness());
     let mock = MockProvider::start(dirs.harness(), "ok");
     for (name, key) in [("primary", "dummy-primary"), ("second", "dummy-second")] {
         let mut login = command(&dirs, &["auth", "login", "anthropic", "--account", name]);
@@ -1042,7 +1045,7 @@ fn stream_json_print_named_account() {
             .env_remove("ANTHROPIC_API_KEY")
             .env("ANTHROPIC_BASE_URL", mock.base_url());
         let output = feed(&mut login, key);
-        if !cfg!(windows) {
+        if !cfg!(any(windows, target_os = "macos")) {
             assert!(!output.status.success());
             assert_eq!(
                 String::from_utf8_lossy(&output.stderr).trim(),

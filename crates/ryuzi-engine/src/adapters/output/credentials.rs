@@ -1,6 +1,6 @@
 //! Where credentials are kept. `Protected` saves each Provider's credential in
-//! `credentials.json` in the global data directory (ADR 0004), protected for the current Windows
-//! user with DPAPI (ADR 0002): a secret that cannot be protected is not saved, and one that
+//! `credentials.json` in the global data directory (ADR 0004), protected for the current user
+//! by DPAPI or the macOS Keychain (ADRs 0002 and 0102). An unprotected secret is not saved. One that
 //! cannot be unprotected is an error, never read as plaintext. `Memory` keeps credentials for the
 //! process only, as tests seed them. The fingerprint names an environment key the user answered
 //! about without keeping any part of it (ADR 0010).
@@ -102,9 +102,15 @@ pub trait Protect: Clone + Send + Sync + 'static {
     fn unprotect(&self, blob: &[u8], scope: &str) -> Result<Vec<u8>, String>;
 }
 
-/// Current-user DPAPI (ADR 0002): `CryptProtectData` with the scope as its entropy and no UI.
-/// Off Windows nothing can be protected, so every save fails.
-#[derive(Clone)]
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+pub use macos::Keychain as UserProtection;
+#[cfg(not(target_os = "macos"))]
+pub use Dpapi as UserProtection;
+
+/// Current-user DPAPI (ADR 0002). The adapter refuses access where DPAPI is unavailable.
+#[derive(Clone, Default)]
 pub struct Dpapi;
 
 impl Protect for Dpapi {
@@ -119,7 +125,7 @@ impl Protect for Dpapi {
 
 /// The credentials saved in `file`, one entry per Provider, each protected by `protector`.
 #[derive(Clone)]
-pub struct Protected<P: Protect = Dpapi> {
+pub struct Protected<P: Protect = UserProtection> {
     file: Option<PathBuf>,
     protector: P,
 }
@@ -243,7 +249,7 @@ pub(super) fn send_authorized<T>(
     }
 }
 
-impl Protected<Dpapi> {
+impl Protected<UserProtection> {
     pub(super) fn subscription(
         &self,
         provider: &str,
@@ -324,10 +330,12 @@ impl Protected<Dpapi> {
         Ok((key, refreshed))
     }
 
-    /// The store in the global data directory, protected with DPAPI. Without a data directory
-    /// nothing is saved and a save fails.
-    pub fn open() -> Protected<Dpapi> {
-        Protected::at(profile::data_dir().map(|dir| dir.join(FILE)), Dpapi)
+    /// Without a data directory nothing is saved and a save fails.
+    pub fn open() -> Self {
+        Protected::at(
+            profile::data_dir().map(|dir| dir.join(FILE)),
+            UserProtection::default(),
+        )
     }
 }
 
@@ -524,6 +532,8 @@ impl<P: Protect> Protected<P> {
         if !oauth && entry["method"] != API_KEY {
             return Err(fail("has an unknown method"));
         }
+        // The legacy field name denotes the protected bytes. Each platform accepts only
+        // its own format, so an unreadable value never falls back to plaintext.
         let blob = entry["dpapi"]
             .as_str()
             .and_then(from_hex)
@@ -1369,6 +1379,8 @@ mod windows {
 
 #[cfg(any(test, feature = "testing"))]
 pub mod tests {
+    #[cfg(target_os = "macos")]
+    pub use super::macos::{TestKeychain, TEST_KEYCHAIN};
     #[cfg(test)]
     use std::fs;
 
@@ -1691,7 +1703,7 @@ pub mod tests {
     #[test]
     fn a_sign_in_that_lacks_what_it_needs_is_refused() {
         let scratch = Scratch::new("lacking-plan");
-        let store = Protected::at(Some(scratch.0.join(FILE)), Dpapi);
+        let store = Protected::at(Some(scratch.0.join(FILE)), UserProtection::default());
         for provider in ["anthropic", "openai"] {
             let mut grant = authorization(KEY, OTHER, u64::MAX);
             grant["plan_provider"] = json!(provider);
@@ -1818,14 +1830,20 @@ pub mod tests {
         assert_eq!(concurrent.secret(), OTHER);
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     #[test]
-    fn subscription_tokens_round_trip_through_dpapi_and_refresh_keeps_the_revision() {
-        let scratch = Scratch::new("credential-subscription-dpapi");
+    fn subscription_tokens_round_trip_through_the_store_and_refresh_keeps_the_revision() {
+        let scratch = Scratch::new("credential-subscription");
+        #[cfg(target_os = "macos")]
+        let keychain = TestKeychain::new(&scratch.0);
+        #[cfg(target_os = "macos")]
+        let protector = keychain.protector();
+        #[cfg(windows)]
+        let protector = Dpapi;
         let file = scratch.0.join(FILE);
         let initial = authorization(KEY, OTHER, 0);
         let rotated = authorization(OTHER, KEY, u64::MAX);
-        let mut writer = Protected::at(Some(file.clone()), Dpapi);
+        let mut writer = Protected::at(Some(file.clone()), protector.clone());
         writer
             .change(
                 "openai",
@@ -1837,7 +1855,7 @@ pub mod tests {
             )
             .unwrap();
 
-        let reopened = Protected::at(Some(file.clone()), Dpapi);
+        let reopened = Protected::at(Some(file.clone()), protector.clone());
         let pinned = reopened.named("openai", "work").unwrap();
         assert_eq!(pinned.authorization.as_deref(), Some(&initial));
         assert!(pinned.revision.is_some());
@@ -1978,12 +1996,18 @@ pub mod tests {
         .all(|part| !text.contains(part))
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     #[test]
     fn a_saved_key_is_protected_and_a_new_store_reloads_it() {
         let scratch = Scratch::new("credentials-reload");
+        #[cfg(target_os = "macos")]
+        let keychain = TestKeychain::new(&scratch.0);
+        #[cfg(target_os = "macos")]
+        let protector = keychain.protector();
+        #[cfg(windows)]
+        let protector = Dpapi;
         let file = scratch.0.join("profile").join(FILE);
-        let mut store = Protected::at(Some(file.clone()), Dpapi);
+        let mut store = Protected::at(Some(file.clone()), protector.clone());
         assert_eq!(store.load("anthropic"), Ok(None));
         assert!(!file.exists(), "loading wrote the file");
 
@@ -1994,7 +2018,7 @@ pub mod tests {
         assert!(holds_no_part_of(&text, OTHER), "{text}");
 
         // A restart opens the file afresh.
-        let reopened = Protected::at(Some(file.clone()), Dpapi);
+        let reopened = Protected::at(Some(file.clone()), protector.clone());
         let credential = reopened.load("anthropic").unwrap().unwrap();
         assert_eq!(credential.secret(), KEY);
         assert!(credential.revision.is_some());
@@ -2004,12 +2028,18 @@ pub mod tests {
         assert_eq!(reopened.load("nowhere"), Ok(None));
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     #[test]
     fn a_damaged_or_moved_saved_key_is_an_error_and_never_read_as_plaintext() {
         let scratch = Scratch::new("credentials-damaged");
+        #[cfg(target_os = "macos")]
+        let keychain = TestKeychain::new(&scratch.0);
+        #[cfg(target_os = "macos")]
+        let protector = keychain.protector();
+        #[cfg(windows)]
+        let protector = Dpapi;
         let file = scratch.0.join(FILE);
-        let mut store = Protected::at(Some(file.clone()), Dpapi);
+        let mut store = Protected::at(Some(file.clone()), protector.clone());
         store.save("anthropic", &Credential::api_key(KEY)).unwrap();
         let text = fs::read_to_string(&file).unwrap();
 

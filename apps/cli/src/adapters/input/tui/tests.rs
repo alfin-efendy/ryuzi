@@ -2350,9 +2350,12 @@ fn bare_login_lists_the_providers_and_esc_interrupts_it() {
             "▔".repeat(WIDTH),
             "  Login".to_owned(),
             String::new(),
-            "  Ryuzi adds access to one provider at a time. A key you enter is saved for this \
-             Windows account only."
-                .to_owned(),
+            if cfg!(target_os = "macos") {
+                "  Ryuzi adds access to one provider at a time. Your macOS Keychain protects saved keys."
+            } else {
+                "  Ryuzi adds access to one provider at a time. A key you enter is saved for this \
+                 Windows account only."
+            }.to_owned(),
             String::new(),
             "  Select a provider:".to_owned(),
             String::new(),
@@ -2414,9 +2417,12 @@ fn a_key_entered_at_login_is_masked_saved_and_used() {
             "▔".repeat(WIDTH),
             "  Log in to OpenAI (default)".to_owned(),
             String::new(),
-            "  Paste your OpenAI (default) API key and press Enter. It is saved for this Windows account \
-             only."
-                .to_owned(),
+            if cfg!(target_os = "macos") {
+                "  Paste your OpenAI (default) API key and press Enter. Your macOS Keychain protects saved keys."
+            } else {
+                "  Paste your OpenAI (default) API key and press Enter. It is saved for this Windows account \
+                 only."
+            }.to_owned(),
             String::new(),
             format!("  ❯ {dots}").trim_end().to_owned(),
             String::new(),

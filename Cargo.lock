@@ -1639,6 +1639,8 @@ dependencies = [
  "rquickjs",
  "rustix 1.1.6",
  "rustls",
+ "security-framework",
+ "security-framework-sys",
  "serde_json",
  "signal-hook",
  "socket2",
@@ -1650,6 +1652,7 @@ dependencies = [
  "winapi-util",
  "windows-sys 0.61.2",
  "wreq",
+ "zeroize",
 ]
 
 [[package]]
