@@ -1534,7 +1534,7 @@ fn the_session_step_restores_the_tools_of_reopened_records_and_nothing_without_r
 /// failure notice back to the client, in the tool servers' adapter's words.
 #[test]
 fn the_session_step_returns_the_notice_of_a_server_that_failed_to_start() {
-    use crate::adapters::output::mcp::{Startup, StdioConfig};
+    use crate::adapters::output::mcp::{Config, Startup, StdioConfig};
     use std::time::{Duration, Instant};
     let missing = StdioConfig {
         command: r"D:\p\no-such-folder\no-such-server.exe".into(),
@@ -1543,7 +1543,7 @@ fn the_session_step_returns_the_notice_of_a_server_that_failed_to_start() {
     };
     let servers = Startup::servers(
         Default::default(),
-        vec![("broken".into(), missing)],
+        vec![("broken".into(), Config::Stdio(missing, None))],
         Default::default(),
         Vec::new(),
     );

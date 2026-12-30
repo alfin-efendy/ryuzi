@@ -20,6 +20,8 @@ In print mode the tool servers saved in the user scope and the local scope start
 
 One declaration is kept per name: the local scope's over the project's over the user's, and the command line's over all. The scopes keep the order user, project, local; a command-line server is listed with the command line's servers. The state file is read through the same local-scope key `ryuzi mcp add -s local` writes. An unreadable state file or a scope's entry that is not an object gives no server of that scope; an entry that is not a declaration (not an object, a stdio entry without `command`, an unknown `type`) hides no server of the same name in another scope, while a saved stdio declaration with a member the reader does not know or a remote declaration with an empty `url` hides a same-named user-scope entry and neither starts (known, kept).
 
+**Amended 2026-12-30 — the shell starts HTTP servers too.** The shell reads the entries of the state file, of `.mcp.json` and of a plugin with the reader print mode uses, so a Streamable HTTP server (`http`) starts in both modes. The trust answer gates it, and the approval of a `.mcp.json` entry, as they gate a stdio server. One that cannot be reached leaves the notice of a server that failed to start. An entry of a type that neither mode starts from a file (`sse`, `streamable-http`, `ws`) is still left out without a word.
+
 ## Options not chosen
 
 None recorded.

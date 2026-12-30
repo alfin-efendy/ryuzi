@@ -1398,7 +1398,7 @@ fn project_mcp_two_servers_use_and_continue_in_order() {
 
 #[test]
 #[ignore = "pseudo-console lane"]
-fn project_mcp_url_entry_is_skipped_without_dialog() {
+fn project_mcp_http_entry_is_asked_about_like_a_command_entry() {
     let probe = Probe::new();
     let ws = project_workspace_with(
         &probe,
@@ -1409,22 +1409,27 @@ fn project_mcp_url_entry_is_skipped_without_dialog() {
     );
     probe.seed_profile(&[&ws]);
     let mut steps = vec![
-        wait_for("mcp", "New MCP server found in this project: local"),
+        wait_for("remote", "New MCP server found in this project: remote"),
         sleep("shown", 300),
-        keys("reject", &["Enter"]),
+        keys("reject-remote", &["Enter"]),
+        wait_for("local", "New MCP server found in this project: local"),
+        keys("reject-local", &["Enter"]),
         wait_for("composer", &composer()),
         sleep("settled", 300),
     ];
     steps.extend(exit_by_ctrl_c_twice());
     let cap = probe.launch_with(&[], &ws, (120, 40), &steps, &[]);
     assert_eq!(cap.exit_code(), 0);
-    assert!(cap
-        .output_time_of("New MCP server found in this project: remote", 0)
-        .is_none());
-    assert!(cap.screen("mcp")["rows"][2]
+    assert!(cap.screen("remote")["rows"][2]
         .str()
-        .contains("New MCP server found in this project: local"));
+        .contains("New MCP server found in this project: remote"));
+    // A rejected remote server is never connected to, so nothing tells of its closed port.
+    assert!(!shown(&cap, "MCP server \""));
     assert_eq!(project_starts(&ws), 0);
+    assert_eq!(
+        project_local_settings(&ws),
+        "{\n  \"disabledMcpjsonServers\": [\n    \"remote\",\n    \"local\"\n  ]\n}\n"
+    );
 }
 
 // The user scope and the local scope in the shell: replays of the nine
@@ -1995,7 +2000,7 @@ fn scope_servers_strict_config_starts_none() {
 #[ignore = "pseudo-console lane"]
 fn scope_entries_the_shell_cannot_start_are_skipped_without_notice() {
     // The local declaration of dup wins before it is interpreted, so neither dup starts.
-    let remote = json!({"type": "http", "url": "http://127.0.0.1:1/mcp"});
+    let remote = json!({"type": "sse", "url": "http://127.0.0.1:1/sse"});
     let probe = Probe::new();
     let ws = probe.dir(r"home\ws");
     probe.seed_profile(&[&ws]);

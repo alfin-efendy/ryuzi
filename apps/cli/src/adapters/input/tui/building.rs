@@ -224,7 +224,7 @@ pub(super) fn session<P: Profile>(
     // A background Session submits its prompt as soon as its shell opens.
     let mut initial_prompt = hosted.as_ref().and_then(|hosted| hosted.prompt.clone());
     let mut mcp_notices = Vec::new();
-    let mut project_servers: Vec<(String, mcp::StdioConfig)> = Vec::new();
+    let mut project_servers: Vec<(String, mcp::Config)> = Vec::new();
     let mut mcp_checked = false;
     // A profile that has not completed onboarding goes through the first-run screens first, which
     // also ask about the environment's keys (fixtures/terminal/first-run-120x40.json). An offer of
@@ -263,7 +263,7 @@ pub(super) fn session<P: Profile>(
                             // are read again after every written answer, so "Use all" covers
                             // the servers still waiting in this launch while a disabled name
                             // still does not start.
-                            for (name, config) in mcp::project_stdio_servers(entries) {
+                            for (name, config) in mcp::project_configs(entries) {
                                 match approvals.state(&name) {
                                     settings::ProjectMcpState::Disabled => {}
                                     settings::ProjectMcpState::Enabled => {

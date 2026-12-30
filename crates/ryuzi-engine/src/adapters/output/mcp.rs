@@ -68,8 +68,7 @@ impl Entry for StdioConfig {
     }
 }
 
-/// The launch's explicit shell declarations. Saved and plugin declarations still
-/// select stdio through their existing paths.
+/// The launch's explicit shell declarations. What a file declares is read by [`file_config`].
 pub struct ShellConfig(Config);
 
 impl Entry for ShellConfig {
@@ -174,12 +173,12 @@ pub fn project_servers(workspace: &Path) -> Result<Map<String, Value>, String> {
     }
 }
 
-/// The stdio servers of `entries`, in `.mcp.json` order.
-pub fn project_stdio_servers(entries: Map<String, Value>) -> Vec<(String, StdioConfig)> {
+/// The servers of `entries` that can be started, in `.mcp.json` order.
+pub fn project_configs(entries: Map<String, Value>) -> Vec<(String, Config)> {
     entries
         .into_iter()
         .filter_map(|(name, entry)| {
-            let config = file_config::<StdioConfig>(&name, entry)?;
+            let config = file_config(&name, entry)?;
             Some((name, config))
         })
         .collect()
@@ -192,8 +191,10 @@ fn plain_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
-// Files can specify stdio explicitly. Other transports and unknown fields fail per entry.
-fn file_config<C: Entry>(name: &str, mut entry: Value) -> Option<C> {
+/// The server a file declares: the state file, `.mcp.json` or a plugin's. Print mode and the
+/// shell both read an entry here, so that a transport starts in both or in neither. Files can
+/// specify stdio explicitly. Other transports and unknown fields fail per entry.
+fn file_config(name: &str, mut entry: Value) -> Option<Config> {
     // Only an explicit --mcp-config is recorded for legacy SSE.
     if entry["type"] == "sse" {
         return None;
@@ -201,7 +202,7 @@ fn file_config<C: Entry>(name: &str, mut entry: Value) -> Option<C> {
     if entry.get("type").is_some_and(|kind| kind == "stdio") {
         entry.as_object_mut().unwrap().remove("type");
     }
-    C::parse(name, &entry).ok()
+    Config::parse(name, &entry).ok()
 }
 
 fn check_name(name: &str) -> Result<(), String> {
@@ -253,7 +254,7 @@ fn stdio_members(name: &str, entry: &Value) -> Result<StdioConfig, String> {
 /// schema refuses (`Skipped — invalid MCP server config for`, `Skipped — unknown MCP server
 /// type`; read from its code, not recorded): a value that is not an object, a stdio entry
 /// without a command, a type it does not know. An entry of another transport with its `url`
-/// is one, although the shell does not start it.
+/// is one, although not every one of them can be started.
 pub(super) fn declares(entry: &Value) -> bool {
     match entry.get("type") {
         None => stdio_members("", entry).is_ok(),
@@ -562,7 +563,7 @@ impl Drop for Shutdown {
 pub struct StartupServer {
     name: String,
     source: &'static str,
-    config: ShellConfig,
+    config: Config,
     shadowed_user: Option<String>,
     plugin: Option<Plugin>,
 }
@@ -640,7 +641,7 @@ impl From<(String, StdioConfig)> for StartupServer {
         Self {
             name,
             source: "dynamic",
-            config: ShellConfig(config.transport()),
+            config: config.transport(),
             shadowed_user: None,
             plugin: None,
         }
@@ -668,10 +669,10 @@ impl Startup {
     /// user and the local declaration of a name is made before either is interpreted, so a local
     /// entry the shell cannot start still hides the user's (the comparator merges the
     /// declarations as they are), unless it is no declaration at all (`declares`); an entry that
-    /// is not a stdio server is left out without a word, as `project_stdio_servers` leaves it out.
+    /// cannot be started is left out without a word, as `project_configs` leaves it out.
     pub fn servers(
         user: Map<String, Value>,
-        project: Vec<(String, StdioConfig)>,
+        project: Vec<(String, Config)>,
         local: Map<String, Value>,
         dynamic: Vec<(String, StdioConfig)>,
     ) -> Vec<StartupServer> {
@@ -690,16 +691,16 @@ impl Startup {
     /// command line's included.
     pub fn shell_servers(
         user: Map<String, Value>,
-        project: Vec<(String, StdioConfig)>,
+        project: Vec<(String, Config)>,
         local: Map<String, Value>,
         dynamic: Vec<(String, ShellConfig)>,
     ) -> Vec<StartupServer> {
         if safe_mode::on() {
             return Vec::new();
         }
-        let saved = |entries: Map<String, Value>| -> Vec<(String, Option<StdioConfig>)> {
+        let saved = |entries: Map<String, Value>| -> Vec<(String, Option<Config>)> {
             let read = |(name, entry): (String, Value)| {
-                let config = file_config::<StdioConfig>(&name, entry);
+                let config = file_config(&name, entry);
                 (name, config)
             };
             let declared = entries.into_iter().filter(|(_, entry)| declares(entry));
@@ -708,23 +709,28 @@ impl Startup {
         let approved = |(name, config)| (name, Some(config));
         let project = project.into_iter().map(approved).collect();
         let user = saved(user);
-        // Retain only the command line needed for the user/local conflict diagnostic.
+        // Retain only the command line needed for the user/local conflict diagnostic, which is
+        // recorded for two stdio servers.
         let mut shadowed = BTreeMap::new();
         for (name, config) in &user {
-            if let Some(config) = config.as_ref().filter(|_| local.contains_key(name)) {
+            if let (Some(Config::Stdio(config, _)), true) = (config, local.contains_key(name)) {
                 shadowed.insert(name.clone(), config.command_line());
             }
         }
         let scopes = one_per_name([user, project, saved(local)], &dynamic).into_iter();
         let scopes = scopes.filter_map(|(name, source, config)| {
             let config = config?;
-            Some(StartupServer {
-                shadowed_user: shadowed
+            let shadowed_user = match &config {
+                Config::Stdio(config, _) if source == "local" => shadowed
                     .remove(&name)
-                    .filter(|user| source == "local" && *user != config.command_line()),
+                    .filter(|user| *user != config.command_line()),
+                _ => None,
+            };
+            Some(StartupServer {
                 name,
                 source,
-                config: ShellConfig(config.transport()),
+                config,
+                shadowed_user,
                 plugin: None,
             })
         });
@@ -732,7 +738,7 @@ impl Startup {
             .chain(dynamic.into_iter().map(|(name, config)| StartupServer {
                 name,
                 source: "dynamic",
-                config,
+                config: config.transport(),
                 shadowed_user: None,
                 plugin: None,
             }))
@@ -740,7 +746,7 @@ impl Startup {
     }
 
     /// A launch's inline plugin servers follow its other servers, with the same names and
-    /// plugin environment as in print mode. The shell's startup accepts stdio servers.
+    /// plugin environment as in print mode.
     pub(super) fn plugin_servers(
         plugins: Vec<(&Plugin, Map<String, Value>)>,
     ) -> Vec<StartupServer> {
@@ -749,11 +755,11 @@ impl Startup {
             .filter(|(plugin, _)| plain_name(&plugin.name))
             .flat_map(|(plugin, entries)| {
                 entries.into_iter().filter_map(move |(name, entry)| {
-                    let config = file_config::<StdioConfig>(&name, entry)?;
+                    let config = file_config(&name, entry)?;
                     Some(StartupServer {
                         name: format!("plugin:{}:{name}", plugin.name),
                         source: "plugin",
-                        config: ShellConfig(config.transport()),
+                        config,
                         shadowed_user: None,
                         plugin: Some(plugin.clone()),
                     })
@@ -812,11 +818,11 @@ impl Startup {
             shutdown.slots.push(slot.clone());
             let process_slot = slot.clone();
             let sender = sender.clone();
-            let remote = !matches!(&config.0, Config::Stdio(..));
+            let remote = !matches!(&config, Config::Stdio(..));
             let remote_name = name.clone();
             let worker = thread::Builder::new().spawn(move || {
                 let _until_finished = sender;
-                let mut config = match config.0 {
+                let mut config = match config {
                     Config::Http(config) => {
                         return http::connect(remote_name, config, &mut Refused::new());
                     }
@@ -1000,7 +1006,7 @@ impl Client {
             .selected(&dynamic)
             .into_iter()
             .map(|(name, source, entry)| {
-                let config = file_config::<Config>(&name, entry);
+                let config = file_config(&name, entry);
                 (name, source, config, None)
             });
         let dynamic = dynamic
@@ -1008,8 +1014,7 @@ impl Client {
             .map(|(name, config)| (name, "dynamic", Some(config.transport()), None));
         let plugins = plugins.into_iter().flat_map(|(plugin, entries)| {
             entries.into_iter().map(move |(name, entry)| {
-                let config =
-                    file_config::<Config>(&name, entry).filter(|_| plain_name(&plugin.name));
+                let config = file_config(&name, entry).filter(|_| plain_name(&plugin.name));
                 let name = format!("plugin:{}:{name}", plugin.name);
                 (name, "plugin", config, Some(plugin))
             })
@@ -3237,7 +3242,8 @@ mod tests {
         json!({"type": "stdio", "command": scope, "args": [], "env": {}})
     }
 
-    /// The servers of a shell launch: each name with its source and the command that was kept.
+    /// The servers of a shell launch: each name with its source and the command that was kept,
+    /// `http` for a remote one.
     fn launched(
         user: &[&str],
         project: &[&str],
@@ -3248,27 +3254,28 @@ mod tests {
             let entry = |name: &&str| (name.to_string(), declared(scope));
             names.iter().map(entry).collect()
         };
-        let read = |scope: &str, names: &[&str]| -> Vec<(String, StdioConfig)> {
-            let entry = |name: &&str| {
-                let config = file_config(name, declared(scope)).unwrap();
-                (name.to_string(), config)
-            };
-            names.iter().map(entry).collect()
+        let given = |scope: &str, names: &[&str]| -> Vec<(String, StdioConfig)> {
+            let entry = json!({"command": scope, "args": []});
+            let config = stdio_config(scope, &entry).unwrap();
+            let named = |name: &&str| (name.to_string(), config.clone());
+            names.iter().map(named).collect()
         };
         started(Startup::servers(
             saved("user", user),
-            read("project", project),
+            project_configs(saved("project", project)),
             saved("local", local),
-            read("dynamic", dynamic),
+            given("dynamic", dynamic),
         ))
     }
 
     fn started(servers: Vec<StartupServer>) -> Vec<(String, &'static str, String)> {
         let kept = |server: StartupServer| {
-            let Config::Stdio(config, _) = server.config.0 else {
-                panic!("expected stdio")
+            let kept = match server.config {
+                Config::Stdio(config, _) => config.command,
+                Config::Http(_) => "http".to_owned(),
+                Config::InvalidHttp(field) => field.to_owned(),
             };
-            (server.name, server.source, config.command)
+            (server.name, server.source, kept)
         };
         servers.into_iter().map(kept).collect()
     }
@@ -3334,14 +3341,62 @@ mod tests {
         let servers = Startup::servers(user, Vec::new(), Map::new(), Vec::new());
         assert_eq!(
             started(servers),
-            [("ok".to_owned(), "user", "x".to_owned())]
+            [
+                ("remote".to_owned(), "user", "http".to_owned()),
+                ("ok".to_owned(), "user", "x".to_owned())
+            ]
         );
 
         // The local declaration wins before it is interpreted, so neither starts.
         let user = Map::from_iter([("dup".to_owned(), declared("user"))]);
-        let local = json!({"type": "http", "url": "http://127.0.0.1:9/mcp"});
+        let local = json!({"type": "sse", "url": "http://127.0.0.1:9/sse"});
         let local = Map::from_iter([("dup".to_owned(), local)]);
         assert!(Startup::servers(user, Vec::new(), local, Vec::new()).is_empty());
+    }
+
+    /// Print mode starts what [`Scopes::selected`] and [`file_config`] leave, so the shell starts
+    /// the same servers of the same entries, whichever file declares them.
+    #[test]
+    fn a_shell_launch_starts_an_http_server_of_every_file() {
+        let http = |name: &str| {
+            let entry = json!({"type": "http", "url": "http://127.0.0.1:9/mcp",
+                "headers": {"Authorization": "Bearer key"}});
+            Map::from_iter([(name.to_owned(), entry)])
+        };
+        let project = project_configs(http("p"));
+        assert_eq!(
+            started(Startup::servers(http("u"), project, http("l"), Vec::new())),
+            [("u", "user"), ("p", "project"), ("l", "local")].map(|(name, source)| (
+                name.to_owned(),
+                source,
+                "http".to_owned()
+            ))
+        );
+        // An HTTP entry hides a stdio one of its name, and says nothing of a conflict.
+        let user = Map::from_iter([("dup".to_owned(), declared("user"))]);
+        let servers = Startup::servers(user, Vec::new(), http("dup"), Vec::new());
+        assert!(servers[0].shadowed_user.is_none());
+        assert_eq!(
+            started(servers),
+            [("dup".to_owned(), "local", "http".to_owned())]
+        );
+
+        let plugin = Plugin {
+            name: "tools".into(),
+            source: crate::domain::plugin::Source::Inline,
+            root: PathBuf::new(),
+            version: None,
+            commands: Vec::new(),
+            agents: Vec::new(),
+            hooks: 0,
+            servers: 1,
+            enabled: Default::default(),
+        };
+        let servers = Startup::plugin_servers(vec![(&plugin, http("docs"))]);
+        assert_eq!(
+            started(servers),
+            [("plugin:tools:docs".to_owned(), "plugin", "http".to_owned())]
+        );
     }
 
     #[test]
@@ -3371,7 +3426,7 @@ mod tests {
         };
         let servers = Startup::servers(user, Vec::new(), Map::new(), Vec::new());
         let args = |server: &StartupServer| {
-            let Config::Stdio(config, _) = &server.config.0 else {
+            let Config::Stdio(config, _) = &server.config else {
                 panic!("expected stdio")
             };
             (server.name.clone(), config.args.clone())

@@ -23,7 +23,7 @@ pr: ""
 
 ## Why
 
-The panel's Reconnect and Disable for stdio servers are built and compared (`mcp_panel_reconnect_and_disable_120x40` in `apps/cli/src/adapters/input/tui/tests/mcp_recordings.rs`, against `tests/fixtures/protocols/mcp-panel-reconnect-and-disable-120x40.json`). The arguments of `/mcp`, Enable (the fixture says "Not covered: Enable after disabling") and Authenticate (`mcp-panel-authenticate-120x40.json`) are not built or not recorded. The shell starts stdio servers only, so it never shows a remote server as needing sign-in. Spec: f11-peer-and-control-protocols R21.
+The panel's Reconnect and Disable for stdio servers are built and compared (`mcp_panel_reconnect_and_disable_120x40` in `apps/cli/src/adapters/input/tui/tests/mcp_recordings.rs`, against `tests/fixtures/protocols/mcp-panel-reconnect-and-disable-120x40.json`). The arguments of `/mcp`, Enable (the fixture says "Not covered: Enable after disabling") and Authenticate (`mcp-panel-authenticate-120x40.json`) are not built or not recorded. The shell starts HTTP servers too, but it never shows one as needing sign-in: `/mcp` lists connected servers only. Spec: f11-peer-and-control-protocols R21.
 
 ## Interfaces
 
@@ -50,7 +50,7 @@ AS2 of the root spec: the shell on conhost with recorded keys, observed through 
 ## Scope
 
 Owns: mcp/panel.
-Touches shared: the shell's start-up of servers, which reads stdio entries only today (one more case: an `http` entry that answers 401).
+Touches shared: the shell's start-up of servers (one more case: an `http` entry that answers 401).
 Out of scope: the sign-in flow behind Authenticate (tickets 20 and 21), and the row of the reference's documentation link, which Ryuzi does not draw.
 
 ## Open questions
