@@ -811,7 +811,7 @@ fn a_sub_agents_whole_call_at_the_output_limit_runs() {
     assert_notified(
         &run,
         last,
-        &launch(&run, 1, 0),
+        &launch(&run, nth(&run, false, 1), 0),
         ("toolu_sa_pr_1", "Say SUB_ALPHA"),
         Ok(("The report is written.", 1)),
     );
