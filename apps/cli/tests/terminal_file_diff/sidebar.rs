@@ -308,9 +308,10 @@ fn the_mouse_and_the_chords_reach_the_changes() {
         click("click-ask-again", 6, 114),
         wait_gone("dropped", waits),
         drag("drag-left", (12, 8), (14, 90)),
-        wait_for("left", "copied"),
+        // Each copy by its own notice: the first one may still stand when the second is made.
+        wait_for("left", "copied 29 chars"),
         drag("drag-right", (9, 80), (11, 30)),
-        wait_for("right", "copied"),
+        wait_for("right", "copied 12 chars"),
         keys("unselect", &["Escape"]),
         keys("focus", &["Ctrl+X", "Tab"]),
         wait_gone("focused", "? for shortcuts"),

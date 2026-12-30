@@ -3,6 +3,7 @@
 
 use std::fs;
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, TryRecvError};
 use std::time::{Duration, Instant};
 
@@ -42,9 +43,12 @@ pub(super) struct Work {
 }
 
 impl Work {
-    /// The files of the fixture in a repository, uncommitted.
+    /// The files of the fixture in a repository of its own, uncommitted: tests that run at once may
+    /// ask for the same `name`.
     pub fn new(name: &str) -> Self {
-        let scratch = Scratch::new(&format!("diff-panel-{name}"));
+        static MADE: AtomicUsize = AtomicUsize::new(0);
+        let made = MADE.fetch_add(1, Ordering::Relaxed);
+        let scratch = Scratch::new(&format!("diff-panel-{name}-{made}"));
         let root = scratch.0.join("ws");
         let work = Self { scratch, root };
         for (name, text) in FILES {
@@ -429,7 +433,7 @@ fn the_reader_ends_with_the_panel() {
             std::thread::sleep(Duration::from_millis(1));
         }
         ended.send(()).unwrap();
-        WorkingDiff::Unavailable
+        WorkingDiff::Unavailable(None)
     });
     assert_eq!(end.try_recv(), Err(TryRecvError::Empty));
     drop(panel);
@@ -439,7 +443,7 @@ fn the_reader_ends_with_the_panel() {
 /// A Turn that tells of a change at every call does not keep git at work without a pause.
 #[test]
 fn changes_are_read_again_after_a_pause() {
-    let mut panel = Panel::new(|_| WorkingDiff::Unavailable);
+    let mut panel = Panel::new(|_| WorkingDiff::Unavailable(None));
     while panel.told.waits() {
         std::thread::sleep(Duration::from_millis(1));
         panel.poll(|_| false, |_| unreachable!());
@@ -451,7 +455,7 @@ fn changes_are_read_again_after_a_pause() {
     assert!(next <= read + PAUSE);
     while !panel.told.waits() {
         std::thread::sleep(Duration::from_millis(5));
-        panel.poll(|_| false, |_| WorkingDiff::Merging);
+        panel.poll(|_| false, |_| WorkingDiff::Unavailable(None));
     }
     assert!(read.elapsed() >= PAUSE - Duration::from_millis(100));
 }
@@ -462,7 +466,7 @@ fn slow_changes_are_read_again_after_as_long_a_pause() {
     let worked = PAUSE + Duration::from_millis(500);
     let mut panel = Panel::new(move |_| {
         std::thread::sleep(worked);
-        WorkingDiff::Unavailable
+        WorkingDiff::Unavailable(None)
     });
     let mut read = Instant::now();
     while panel.told.waits() {
@@ -473,6 +477,37 @@ fn slow_changes_are_read_again_after_as_long_a_pause() {
     panel.changed();
     let next = panel.deadline(read).expect("a time to look again");
     assert!(next >= read + worked, "{:?}", next - read);
+}
+
+/// Changes stay on the screen when git does not answer in time or a merge starts, but not those of
+/// another repository.
+#[test]
+fn a_failed_reading_keeps_the_changes_of_its_repository() {
+    let (work, _) = prepared("diff-inline");
+    let mut panel = Panel::new(reader(work.root.clone(), None));
+    read(&mut panel, &work);
+    let Some(WorkingDiff::Read(changes)) = &panel.told.read else {
+        panic!("{:?}", panel.told.read);
+    };
+    let root = changes.root.clone();
+    let elsewhere = root.join("elsewhere");
+    let mut kept = |next: WorkingDiff| {
+        panel.changed();
+        while !panel.told.waits() {
+            std::thread::sleep(Duration::from_millis(5));
+            let next = next.clone();
+            panel.poll(|_| false, move |_| next);
+        }
+        while panel.told.waits() {
+            std::thread::sleep(Duration::from_millis(1));
+            panel.poll(|_| false, |_| unreachable!());
+        }
+        let rows = panel.boxed(SCREEN, 40, None, look()).rows.join("\n");
+        rows.contains("lib.rs") && !rows.contains(UNREAD)
+    };
+    assert!(kept(WorkingDiff::Unavailable(Some(root.clone()))));
+    assert!(kept(WorkingDiff::Merging(root)));
+    assert!(!kept(WorkingDiff::Unavailable(Some(elsewhere))));
 }
 
 #[test]

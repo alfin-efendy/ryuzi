@@ -116,7 +116,7 @@ fn a_clean_a_new_and_a_merging_repository() {
         (0, 0, true)
     );
     work.write(".git/MERGE_HEAD", "0\n");
-    assert_eq!(changes(&work), WorkingDiff::Merging);
+    assert!(matches!(changes(&work), WorkingDiff::Merging(root) if root == clean.root));
 
     let work = Work::empty("working-new");
     work.write("a.txt", lines(12));

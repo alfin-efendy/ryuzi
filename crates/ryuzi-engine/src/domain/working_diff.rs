@@ -17,11 +17,11 @@ pub const MOST_BYTES: usize = 1_000_000;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WorkingDiff {
     Read(Changes),
-    /// A merge, a rebase, a cherry-pick or a revert is under way: its files are not told apart
-    /// from the person's own (the `diff-merge` case).
-    Merging,
-    /// git gave no answer, or not in time.
-    Unavailable,
+    /// A merge, a rebase, a cherry-pick or a revert is under way in the repository with this root:
+    /// its files are not told apart from the person's own (the `diff-merge` case).
+    Merging(PathBuf),
+    /// git gave no answer about the repository with this root, or not in time; None outside one.
+    Unavailable(Option<PathBuf>),
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

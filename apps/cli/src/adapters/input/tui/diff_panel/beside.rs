@@ -473,7 +473,7 @@ impl Sidebar {
         let changes = match &self.told.read {
             None => return &[LOADING],
             Some(WorkingDiff::Read(changes)) => changes,
-            Some(WorkingDiff::Merging | WorkingDiff::Unavailable) => {
+            Some(WorkingDiff::Merging(_) | WorkingDiff::Unavailable(_)) => {
                 return &[
                     "Diff unavailable",
                     "Couldn't read the git diff — it will retry on the next change",

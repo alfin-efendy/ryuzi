@@ -53,15 +53,12 @@ pub fn working_diff(
 ) -> WorkingDiff {
     let started = Instant::now();
     let late = || stopped() || started.elapsed() > WHOLE;
-    let read = || {
-        read(
-            &files::repository_root(folder)?,
-            &temporary::directory()?,
-            since,
-            &late,
-        )
+    let Some(root) = files::repository_root(folder) else {
+        return WorkingDiff::Unavailable(None);
     };
-    read().unwrap_or(WorkingDiff::Unavailable)
+    let changes =
+        temporary::directory().and_then(|temporary| read(&root, &temporary, since, &late));
+    changes.unwrap_or(WorkingDiff::Unavailable(Some(root)))
 }
 
 /// The changes of the repository at `root`; `temporary` holds Ryuzi's own git directory meanwhile.
@@ -73,7 +70,7 @@ fn read(
 ) -> Option<WorkingDiff> {
     let layout = Layout::read(root, temporary, stopped)?;
     if layout.under_way() {
-        return Some(WorkingDiff::Merging);
+        return Some(WorkingDiff::Merging(root.to_owned()));
     }
     let own = Own::create(&layout, temporary, "* -filter\n")?;
     let copy = own.copy("index", &index(&layout)?, &layout)?;

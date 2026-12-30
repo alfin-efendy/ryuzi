@@ -76,15 +76,26 @@ impl Told {
     }
 
     /// What was read since the last look, without the files that `denied` says a Read rule hides.
+    /// Changes that were read stay when the same repository cannot be read again: they are read
+    /// with the next change (chunk-q4t4fb4p.js, `ki`).
     pub fn arrived(&mut self, denied: impl Fn(&Path) -> bool) -> Option<WorkingDiff> {
         let mut diff = match self.reading.as_ref()?.try_recv() {
             Ok(diff) => diff,
             Err(TryRecvError::Empty) => return None,
-            Err(TryRecvError::Disconnected) => WorkingDiff::Unavailable,
+            Err(TryRecvError::Disconnected) => WorkingDiff::Unavailable(None),
         };
         self.reading = None;
         let now = Instant::now();
         self.rested = Some(now + (now - self.started).clamp(PAUSE, LONGEST_PAUSE));
+        if let (
+            Some(WorkingDiff::Read(before)),
+            WorkingDiff::Merging(root) | WorkingDiff::Unavailable(Some(root)),
+        ) = (&self.read, &diff)
+        {
+            if before.root == *root {
+                return None;
+            }
+        }
         self.denied.clear();
         if let WorkingDiff::Read(changes) = &mut diff {
             self.denied = withheld(changes, denied);

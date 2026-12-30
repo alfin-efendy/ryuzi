@@ -655,7 +655,7 @@ impl Panel {
             let hidden = self.told.hidden(self.source);
             let changed = self.counted().is_some_and(|(files, ..)| files > hidden);
             let message = match &self.told.read {
-                Some(WorkingDiff::Unavailable) if self.turn().is_none() => UNREAD,
+                Some(WorkingDiff::Unavailable(_)) if self.turn().is_none() => UNREAD,
                 _ if changed => MANY,
                 _ => EMPTY,
             };

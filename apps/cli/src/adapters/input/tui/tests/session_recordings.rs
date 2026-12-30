@@ -280,7 +280,8 @@ fn a_resumed_session_closes_the_changes() {
     let id = "11111111-1111-4111-8111-111111111111";
     launch(&mut boot, &store, id, &provider).prompt("First prompt.");
     let mut shell = launch(&mut boot, &store, "current", &provider);
-    let unread = |_: &(dyn Fn() -> bool + Sync)| crate::domain::working_diff::WorkingDiff::Merging;
+    let unread =
+        |_: &(dyn Fn() -> bool + Sync)| crate::domain::working_diff::WorkingDiff::Unavailable(None);
     shell.side.open_with(unread);
     let cleared = shell.enter("/clear").into_iter();
     let cleared = cleared.filter_map(|effect| match effect {
