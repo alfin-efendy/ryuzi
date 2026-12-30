@@ -12,6 +12,99 @@ use serde_json::{json, Value};
 /// What the sub-agent's first message carries in every case of the recording.
 const TASK: &str = "Do CHILD_TASK_04.";
 
+#[test]
+fn subagent_defaults_from_layered_settings_reach_both_dispatch_paths() {
+    const MAIN: &str = "Start both dispatches.";
+    const DIRECT: &str = "DIRECT_SETTINGS_AGENT";
+    const WORKFLOW: &str = "WORKFLOW_SETTINGS_AGENT";
+    let model_key = if cfg!(windows) {
+        "ryuzi_subagent_model"
+    } else {
+        "RYUZI_SUBAGENT_MODEL"
+    };
+    let setup = Setup {
+        trusted: true,
+        settings: vec![
+            (
+                "user",
+                json!({"env": {"RYUZI_SUBAGENT_EFFORT": "low"}}).to_string(),
+            ),
+            (
+                "project",
+                json!({"env": {
+                    (model_key): "sonnet",
+                    "RYUZI_WORKFLOW_SUBAGENT_MODEL": "haiku",
+                    "RYUZI_SUBAGENT_EFFORT": "high\0"
+                }})
+                .to_string(),
+            ),
+            (
+                "local",
+                json!({
+                    "permissions": {"allow": "Bash(pwd)"},
+                    "env": {"RYUZI_SUBAGENT_MODEL": "opus", "RYUZI_SUBAGENT_EFFORT": "high"}
+                })
+                .to_string(),
+            ),
+        ],
+        env: vec![("RYUZI_SUBAGENT_EFFORT", "medium".to_owned())],
+        ..Setup::default()
+    };
+    let run = ToolRun::new(
+        &["--yolo", "-p", MAIN, "--model", "claude-opus-5-5"],
+        &setup,
+        |_| {
+            let direct = json!({
+                "description": "Direct settings agent",
+                "prompt": DIRECT,
+                "run_in_background": false
+            });
+            let workflow = json!({
+                "script": format!("export const meta = {{ name: 'settings-probe', description: 'Settings probe' }};
+                    return await agent('{WORKFLOW}');")
+            });
+            vec![
+                format!(
+                    "@match {MAIN}\n\n{}",
+                    tool_use_script("msg_direct", "toolu_direct", "Agent", &direct.to_string())
+                ),
+                format!(
+                    "@match {MAIN}\n\n{}",
+                    tool_use_script(
+                        "msg_workflow",
+                        "toolu_workflow",
+                        "Workflow",
+                        &workflow.to_string()
+                    )
+                ),
+            ]
+        },
+    );
+    assert_eq!(run.code(), Some(0), "{}", run.stderr());
+    let requests = bodies(&run);
+    let sent = [MAIN, DIRECT, WORKFLOW].map(|prompt| {
+        let body = requests
+            .iter()
+            .find(|body| {
+                let messages = body["messages"].to_string();
+                messages.contains(prompt) && (prompt == MAIN || !messages.contains(MAIN))
+            })
+            .unwrap_or_else(|| panic!("missing request for {prompt}"));
+        (
+            body["model"].as_str().unwrap(),
+            body["output_config"]["effort"].as_str().unwrap(),
+        )
+    });
+    assert_eq!(
+        sent,
+        [
+            ("claude-opus-5-5", "medium"),
+            ("claude-sonnet-5-6", "low"),
+            ("claude-haiku-5-5", "low"),
+        ]
+    );
+}
+
 fn recording() -> Value {
     serde_json::from_str(&common::fixture("background/subagent-model-print.json").to_text())
         .unwrap()

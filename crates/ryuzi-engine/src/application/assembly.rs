@@ -257,6 +257,8 @@ pub struct Inputs<'a, A = Box<dyn FnOnce() -> Result<ProviderAccess, Failure> + 
     pub agent_turns: Option<usize>,
     /// The agent definitions and the main agent the launch gives.
     pub agents: LaunchAgents,
+    /// The Model and effort defaults for sub-agents of this Session.
+    pub subagent_defaults: super::tools::agent::Defaults,
     /// Whether the outputs the Session saves are removed when the process exits.
     pub discard_outputs: bool,
     pub skills: Option<Skills>,
@@ -477,6 +479,7 @@ pub fn open<E: Effects + Send + 'static, A: Access>(
         plugins,
         agent_turns,
         agents: launch_agents,
+        subagent_defaults,
         discard_outputs,
         skills,
         environment,
@@ -622,7 +625,7 @@ pub fn open<E: Effects + Send + 'static, A: Access>(
     // RYUZI_WORKFLOW_SUBAGENT_MODEL: the comparator's CLAUDE_CODE_ variables of those names (ADR
     // 0004).
     actions.start_servers_with(ports.tool_servers.own(entrypoint, &workspace));
-    actions.set_subagent_defaults(super::tools::agent::Defaults::from_env(environment));
+    actions.set_subagent_defaults(subagent_defaults);
     // RYUZI_DISABLE_WORKFLOWS, RYUZI_WORKFLOWS and the RYUZI_WORKFLOW_SIZE_WARNING_ variables:
     // the comparator's CLAUDE_CODE_ variables of those names (ADR 0004).
     let switches = Switches::new(workflows, environment);

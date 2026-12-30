@@ -542,6 +542,7 @@ fn launch() -> ExitCode {
                 plugins: &plugins,
                 agent_turns: options.limits.max_turns.filter(|&n| n > 0),
                 agents,
+                subagent_defaults: settings::subagent_defaults(&workspace),
                 discard_outputs: !options.persist,
                 skills,
                 environment: &|name| env::var(name).ok(),

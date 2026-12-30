@@ -562,6 +562,7 @@ pub(super) fn session<P: Profile>(
         plugins: &loaded,
         agent_turns: None,
         agents: launch_agents,
+        subagent_defaults: settings::subagent_defaults(&workspace),
         discard_outputs: false,
         skills: skills.as_ref().map(|skills| assembly::Skills {
             catalog: skills.catalog.clone(),
