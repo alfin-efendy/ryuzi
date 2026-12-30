@@ -281,6 +281,8 @@ fn a_sub_agents_message_resumes_an_ended_sibling_whose_end_comes_back_to_it() {
                 let (requests, told) = run_told(&mut one, &cancel_one, 0, "ALPHA.");
                 assert_eq!(ends(&requests[0]).len(), 0);
                 assert!(actions.running());
+                // A poll between closing the sender's inbox and reporting its own end.
+                assert_eq!(actions.notification_batch(), []);
                 actions.finish_agent(&alpha, told);
                 assert_eq!(numbers(actions.notification_batch()), [beta, alpha]);
             }

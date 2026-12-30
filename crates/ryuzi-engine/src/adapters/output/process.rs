@@ -689,9 +689,9 @@ mod windows {
     }
 }
 
-/// Console control events are Windows's; elsewhere print mode is not interrupted yet.
-#[cfg(not(windows))]
-pub fn interrupt_on_console_events(_interrupt: crate::application::retry::Interrupt) {}
+/// Print mode cancels its Turn on Ctrl+C so it can stop commands in their own process groups.
+#[cfg(unix)]
+pub use end_through as interrupt_on_console_events;
 
 /// Elsewhere the signal ends the process.
 #[cfg(not(windows))]

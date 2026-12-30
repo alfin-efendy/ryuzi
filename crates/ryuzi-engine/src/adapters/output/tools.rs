@@ -1956,10 +1956,10 @@ pub(super) mod job {
 
 #[cfg(unix)]
 mod job {
+    use std::io::{self, Write};
     use std::os::unix::process::CommandExt;
     use std::process::{Child, Command};
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::OnceLock;
+    use std::sync::Mutex;
 
     pub fn suspended(command: &mut Command) -> &mut Command {
         command.process_group(0)
@@ -1972,8 +1972,7 @@ mod job {
     /// A separate process group lets a stop reach the shell and its pipeline.
     #[derive(Default)]
     pub struct Job {
-        group: OnceLock<libc::pid_t>,
-        ended: AtomicBool,
+        group: Mutex<Option<libc::pid_t>>,
     }
 
     impl Job {
@@ -1982,26 +1981,30 @@ mod job {
         }
 
         pub fn handle(&self) -> usize {
-            self.group.get().copied().unwrap_or_default() as usize
+            super::locked(&self.group).unwrap_or_default() as usize
         }
 
         pub fn start(&self, child: &Child) -> Result<(), String> {
             let group = libc::pid_t::try_from(child.id()).map_err(|e| e.to_string())?;
-            self.group
-                .set(group)
-                .map_err(|_| "Job already started".to_owned())
+            *super::locked(&self.group) = Some(group);
+            Ok(())
         }
 
         pub fn end(&self) {
-            let Some(&group) = self.group.get() else {
+            let mut active = super::locked(&self.group);
+            let Some(group) = *active else {
                 return;
             };
-            if group > 0 && !self.ended.swap(true, Ordering::AcqRel) {
-                // SAFETY: process_group(0) made the child the leader of its own group.
-                unsafe {
-                    libc::killpg(group, libc::SIGKILL);
+            // SAFETY: process_group(0) made the child the leader of its own group.
+            if unsafe { libc::killpg(group, libc::SIGKILL) } == -1 {
+                let error = io::Error::last_os_error();
+                if error.raw_os_error() != Some(libc::ESRCH) {
+                    // The waiter still owns the child and can retry the stop.
+                    let _ = writeln!(io::stderr(), "Could not stop shell group {group}: {error}");
+                    return;
                 }
             }
+            *active = None;
         }
     }
 }

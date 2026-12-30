@@ -988,7 +988,7 @@ impl Policy {
 
     fn read_denial(&self, path: &Path, places: &Places) -> Option<Source> {
         self.find(Kind::Deny, "Read", |pattern| {
-            path_matches(pattern, path, places)
+            path_matches(pattern, path, places, Kind::Deny)
         })
     }
 
@@ -1009,7 +1009,7 @@ impl Policy {
                 && match rule.content.as_deref() {
                     None => true,
                     Some(_) if rule.tool == "NotebookEdit" => false,
-                    Some(pattern) => path_matches(pattern, path, places),
+                    Some(pattern) => path_matches(pattern, path, places, kind),
                 }
         })
     }
@@ -1079,8 +1079,11 @@ impl Policy {
     /// A read: a deny rule refuses it, an ask rule asks, a read inside a working directory runs,
     /// and outside one an allow rule or bypassPermissions runs it; otherwise it needs approval.
     fn decide_read(&self, path: &Path, places: &Places) -> Decision {
-        let matching =
-            |kind| self.find(kind, "Read", |pattern| path_matches(pattern, path, places));
+        let matching = |kind| {
+            self.find(kind, "Read", |pattern| {
+                path_matches(pattern, path, places, kind)
+            })
+        };
         if matching(Kind::Deny).is_some() {
             return Decision::Deny(Denial::Path);
         }
@@ -1936,6 +1939,32 @@ mod tests {
             ),
             Decision::Ask(Ask::Read(_))
         ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unix_read_grants_keep_case_and_literal_backslashes() {
+        let places = places();
+        for (folder, sibling) in [
+            ("/d/p/outside", "/d/p/OUTSIDE/notes.txt"),
+            ("/d/p/outside", r"/d/p/outside\notes.txt"),
+            (r"/d/p/out\side", "/d/p/out/side/notes.txt"),
+        ] {
+            let mut policy = Policy::default();
+            let folder = Path::new(folder);
+            policy.allow(read_folder_rule(folder), Source::Session);
+            assert_eq!(
+                policy.decide(Call::Read(&folder.join("notes.txt")), &places),
+                Decision::Allow(Grant::Rule(Source::Session))
+            );
+            assert!(
+                matches!(
+                    policy.decide(Call::Read(Path::new(sibling)), &places),
+                    Decision::Ask(Ask::Read(_))
+                ),
+                "{sibling}"
+            );
+        }
     }
 
     fn bash_allow(rules: &[&str]) -> Policy {

@@ -8599,6 +8599,22 @@ mod tests {
         }
     }
 
+    /// A Unix folder name can include glob characters that would grant other folders too.
+    #[cfg(unix)]
+    #[test]
+    fn read_folders_with_glob_characters_only_offer_one_time_access() {
+        let mut memory = Memory::default();
+        let mut actions = Actions::new(Policy::default(), places(), &mut memory);
+        for folder in ["/d/p/out*", "/d/p/o?t"] {
+            let input = serde_json::json!({"file_path": format!("{folder}/a.txt")});
+            let read = call("t", "Read", &input.to_string());
+            let Check::Ask(question) = actions.check(&read) else {
+                panic!("an outside read asks")
+            };
+            assert_eq!(question.offer, Offer::Nothing);
+        }
+    }
+
     /// The read prompt's second choice lets the Session read the folder without asking again;
     /// a read an ask rule matches offers acceptEdits, then Yes and No only once it is on.
     #[test]

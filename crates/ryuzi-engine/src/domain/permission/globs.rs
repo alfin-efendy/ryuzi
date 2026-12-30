@@ -1,4 +1,4 @@
-use super::{Places, Rule};
+use super::{Kind, Places, Rule};
 use std::path::{Component, Path, PathBuf};
 
 /// Whether a Bash rule's content has a wildcard, so that it may match text it does not spell out.
@@ -49,6 +49,9 @@ pub(super) fn wildcard(pattern: &str, text: &str) -> bool {
 /// prompt's session choice names a folder (fixtures/authorization/read-outside-prompt-120x40.json:
 /// '{rootPosix}/outside', the drive 'D:' as '/d').
 pub fn posix_path(path: &Path) -> String {
+    if cfg!(unix) && path.is_absolute() {
+        return path.to_string_lossy().into_owned();
+    }
     let text = path.to_string_lossy().replace('\\', "/");
     let bytes = text.as_bytes();
     match bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
@@ -75,13 +78,25 @@ pub fn read_folder_rule(folder: &Path) -> Rule {
 /// path (a drive letter after `//` on Windows, native absolute path on Unix), `~/` the home directory, `D:/…` an
 /// absolute drive path, `/` and `./` the project root, and any other pattern is relative to the
 /// project root, matching at any depth when it holds no `/`. `**` matches any number of folders
-/// and `*` any text within one. Case is ignored, as Windows paths are.
-pub(super) fn path_matches(pattern: &str, path: &Path, places: &Places) -> bool {
+/// and `*` any text within one. Absolute Unix grants preserve case and literal backslashes.
+/// Deny and ask rules keep matching aliases even on case-insensitive volumes.
+pub(super) fn path_matches(pattern: &str, path: &Path, places: &Places, kind: Kind) -> bool {
+    if cfg!(unix) && kind == Kind::Allow && pattern.starts_with("//") {
+        let target = normalize(path);
+        return target.is_absolute()
+            && target
+                .to_str()
+                .is_some_and(|s| matches_segments(pattern, s));
+    }
     let forward = |path: &Path| path.to_string_lossy().replace('\\', "/");
     let pattern = pattern.replace('\\', "/");
     let root = places.working.first().map(|root| forward(root));
     let anchored = if let Some(rest) = pattern.strip_prefix("//") {
-        if !cfg!(windows) {
+        if cfg!(unix) {
+            // A pair of backslashes cannot introduce an absolute grant on Unix.
+            if kind == Kind::Allow {
+                return false;
+            }
             format!("/{rest}")
         } else {
             let (drive, rest) = rest.split_once('/').unwrap_or((rest, ""));
@@ -114,6 +129,10 @@ pub(super) fn path_matches(pattern: &str, path: &Path, places: &Places) -> bool 
     let lower = |text: &str| text.to_lowercase();
     let pattern = lower(&anchored);
     let target = lower(&forward(&normalize(path)));
+    matches_segments(&pattern, &target)
+}
+
+fn matches_segments(pattern: &str, target: &str) -> bool {
     let pattern: Vec<&str> = pattern.split('/').filter(|s| !s.is_empty()).collect();
     let target: Vec<&str> = target.split('/').filter(|s| !s.is_empty()).collect();
     segments_match(&pattern, &target)
@@ -217,7 +236,7 @@ mod tests {
     fn path_rules_are_gitignore_globs_from_the_project_root() {
         let places = places();
         let file = PathBuf::from(fixture_path!("ws", "src", "a.txt"));
-        let matches = |pattern: &str| path_matches(pattern, &file, &places);
+        let matches = |pattern: &str| path_matches(pattern, &file, &places, Kind::Allow);
         assert!(matches("src/**"));
         assert!(matches("/src/**"));
         assert!(matches("./src/**"));
