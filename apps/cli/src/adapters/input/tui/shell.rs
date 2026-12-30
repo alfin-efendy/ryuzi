@@ -651,10 +651,11 @@ impl Shell<'_> {
         if !named && self.conversation.holds_back(&input, read) {
             return Vec::new();
         }
-        if let Input::Key(key) = &input {
-            if self.diff_key(key, width, height) {
-                return Vec::new();
-            }
+        match &input {
+            // What stops a Turn is not a key of what else is open.
+            Input::Key(key) if !stops && self.diff_key(key, width, height) => return Vec::new(),
+            Input::Paste(_) => self.leave_side(),
+            _ => {}
         }
         if input.paging() {
             let Input::Key(key) = input else {
@@ -976,6 +977,7 @@ impl Shell<'_> {
                 Effect::Shell(command) if self.queue.is_empty() && self.can_drain() => {
                     self.run_shell(command, now)
                 }
+                Effect::Diff(line) if self.diff_at_once() => self.toggle_diff(line),
                 Effect::Submit(_)
                 | Effect::Shell(_)
                 | Effect::SubmitCommand(_)
@@ -2124,7 +2126,7 @@ impl Shell<'_> {
         if let Some((_, records)) = &mut self.conversation.mcp_startup {
             *records = opened.reopened.records;
         }
-        self.side.renew(self.conversation.journal_path());
+        self.side.reopened(self.conversation.journal_path());
         self.scroll = 0;
         Ok(true)
     }
@@ -2167,7 +2169,7 @@ impl Shell<'_> {
                 });
                 self.conversation
                     .session_start(Hook::SessionClear, &mut self.transcript);
-                self.side.renew(self.conversation.journal_path());
+                self.side.cleared(self.conversation.journal_path());
                 self.scroll = 0;
                 true
             }

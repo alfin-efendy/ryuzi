@@ -1,19 +1,20 @@
 //! What /diff was told, which the boxed panel and the changes beside the transcript show alike:
 //! the uncommitted changes, read by git on a thread of their own, and the files each Turn changed.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::Turn;
-use crate::domain::working_diff::{ChangedFile, Changes, WorkingDiff};
+use super::{Attached, Pressed, Turn};
+use crate::domain::working_diff::{Body, ChangedFile, Changes, WorkingDiff};
 
 /// How often the shell looks whether the changes were read.
 const LOOK: Duration = Duration::from_millis(30);
 /// How long the changes stand before they are read again, which a Turn at work asks for with each
-/// of its steps.
+/// of its steps: as long as the last reading took, within these bounds.
 pub(super) const PAUSE: Duration = Duration::from_secs(1);
+const LONGEST_PAUSE: Duration = Duration::from_secs(30);
 
 /// Whether what waits for the changes is gone.
 pub(super) type Stopped<'a> = &'a (dyn Fn() -> bool + Sync);
@@ -28,8 +29,9 @@ pub(super) enum Source {
 #[derive(Debug)]
 pub(super) struct Told {
     pub read: Option<WorkingDiff>,
-    /// When that was.
-    read_at: Option<Instant>,
+    /// When the changes may be read again, and when the last reading started.
+    rested: Option<Instant>,
+    started: Instant,
     /// Its files that a Read rule hides.
     pub denied: Vec<ChangedFile>,
     /// The reader at work, and whether something changed since it started. It ends early once
@@ -46,7 +48,8 @@ impl Told {
     pub fn new(read: impl FnOnce(Stopped<'_>) -> WorkingDiff + Send + 'static) -> Self {
         let mut told = Self {
             read: None,
-            read_at: None,
+            rested: None,
+            started: Instant::now(),
             denied: Vec::new(),
             reading: None,
             stale: false,
@@ -60,6 +63,7 @@ impl Told {
     fn start(&mut self, read: impl FnOnce(Stopped<'_>) -> WorkingDiff + Send + 'static) {
         let (sender, receiver) = channel();
         self.stale = false;
+        self.started = Instant::now();
         self.reading = Some(receiver);
         let open_yet = Arc::downgrade(&self.open_yet);
         let closed = move || open_yet.strong_count() == 0;
@@ -79,24 +83,28 @@ impl Told {
             Err(TryRecvError::Disconnected) => WorkingDiff::Unavailable,
         };
         self.reading = None;
-        self.read_at = Some(Instant::now());
+        let now = Instant::now();
+        self.rested = Some(now + (now - self.started).clamp(PAUSE, LONGEST_PAUSE));
         self.denied.clear();
         if let WorkingDiff::Read(changes) = &mut diff {
-            let root = &changes.root;
-            // The lines of a renamed file are its old name's too.
-            let hides = |file: &ChangedFile| {
-                let mut names = [Some(&file.path), file.before.as_ref()].into_iter();
-                names.any(|name| name.is_some_and(|name| denied(&root.join(name))))
-            };
-            let listed = std::mem::take(&mut changes.listed);
-            (self.denied, changes.listed) = listed.into_iter().partition(hides);
+            self.denied = withheld(changes, denied);
         }
         Some(diff)
     }
 
+    /// The Read rules are others. The files that `denied` says they hide go at once, and those they
+    /// no longer hide come with the next reading.
+    pub fn judge(&mut self, denied: impl Fn(&Path) -> bool) {
+        if let Some(WorkingDiff::Read(changes)) = &mut self.read {
+            self.denied.extend(withheld(changes, denied));
+        }
+        self.changed();
+    }
+
     /// Reads again what changed since the last reading, with `read`.
     pub fn read_again(&mut self, read: impl FnOnce(Stopped<'_>) -> WorkingDiff + Send + 'static) {
-        if self.reading.is_none() && self.stale && self.rested() <= Instant::now() {
+        let rested = self.rested.is_none_or(|rested| rested <= Instant::now());
+        if self.reading.is_none() && self.stale && rested {
             self.start(read);
         }
     }
@@ -107,23 +115,24 @@ impl Told {
         self.reading.is_some()
     }
 
-    /// When the changes may be read again.
-    fn rested(&self) -> Instant {
-        self.read_at.map_or_else(Instant::now, |at| at + PAUSE)
-    }
-
-    /// When the last reading will be `ago` old; `ago` from now while there is none.
-    pub fn again_at(&self, now: Instant, ago: Duration) -> Instant {
-        let read = self.read_at.filter(|_| self.reading.is_none());
-        read.unwrap_or(now) + ago
-    }
-
     /// When the shell must look again.
     pub fn deadline(&self, now: Instant) -> Option<Instant> {
         match self.reading {
             Some(_) => Some(now + LOOK),
-            None => self.stale.then(|| self.rested()),
+            None => self.stale.then(|| self.rested.unwrap_or(now)),
         }
+    }
+
+    /// Takes the Turns that changed files, the oldest first. `open`, the marked one of the open
+    /// list of sources, stays on its Turn when a new one comes before it. Whether they are others.
+    pub fn tell(&mut self, turns: Vec<Turn>, open: &mut Option<usize>) -> bool {
+        if self.turns == turns {
+            return false;
+        }
+        let marked = open.map(|open| self.options()[open]);
+        self.turns = turns;
+        *open = marked.map(|marked| self.place(marked));
+        true
     }
 
     pub fn turn(&self, source: Source) -> Option<&Turn> {
@@ -141,11 +150,35 @@ impl Told {
         }
     }
 
+    /// How many of the files of `source` a Read rule hides.
+    pub fn hidden(&self, source: Source) -> usize {
+        self.turn(source)
+            .map_or(self.denied.len(), |turn| turn.hidden)
+    }
+
+    /// `[ ask ]` of `file`, one of the uncommitted ones.
+    pub fn ask(&self, file: &ChangedFile) -> Pressed {
+        match (&self.read, &file.body) {
+            (Some(WorkingDiff::Read(changes)), Body::Lines { hunks, cut }) => Pressed::Ask(
+                file.path.clone(),
+                Attached::new(file, &changes.root, hunks, *cut),
+            ),
+            _ => Pressed::Taken,
+        }
+    }
+
     /// The sources in the order they are offered: the newest Turn first.
     pub fn options(&self) -> Vec<Source> {
         let turns = self.turns.iter().rev();
         let turns = turns.map(|turn| Source::Turn(turn.number));
         [Source::Current].into_iter().chain(turns).collect()
+    }
+
+    /// The place of `source` among them, or of the first when it is gone.
+    pub fn place(&self, source: Source) -> usize {
+        let options = self.options();
+        let at = options.iter().position(|option| *option == source);
+        at.unwrap_or(0)
     }
 
     /// The files and lines `source` changes.
@@ -168,4 +201,23 @@ impl Told {
             _ => None,
         }
     }
+}
+
+/// Takes the files out of `changes` that `denied` says a Read rule hides.
+fn withheld(changes: &mut Changes, denied: impl Fn(&Path) -> bool) -> Vec<ChangedFile> {
+    let hides = |file: &ChangedFile| names(&changes.root, file).any(|name| denied(&name));
+    let (hidden, listed) = std::mem::take(&mut changes.listed)
+        .into_iter()
+        .partition(hides);
+    changes.listed = listed;
+    hidden
+}
+
+/// Where `file` stands under `root`, and stood before it was renamed: its lines are of both.
+pub(super) fn names<'a>(
+    root: &'a Path,
+    file: &'a ChangedFile,
+) -> impl Iterator<Item = PathBuf> + 'a {
+    let names = [Some(&file.path), file.before.as_ref()];
+    names.into_iter().flatten().map(|name| root.join(name))
 }

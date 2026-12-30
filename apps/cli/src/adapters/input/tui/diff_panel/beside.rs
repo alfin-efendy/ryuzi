@@ -8,7 +8,7 @@
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::path::Path;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Instant, SystemTime};
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -18,8 +18,8 @@ use super::super::keys::Key;
 use super::super::{printable, view, wrap};
 use super::told::{Source, Stopped, Told};
 use super::{
-    cut_path, goes_on, lines, name_row, shown_name, signed_counts, why_no_lines, Attached, Body,
-    Boxed, ChangedFile, Look, Pressed, Row, Turn, CLOSE, LOADING,
+    cut_path, goes_on, lines, name_row, shown_name, signed_counts, why_no_lines, Body, Boxed,
+    ChangedFile, Look, Pressed, Row, Turn, CLOSE, LOADING,
 };
 use crate::domain::working_diff::{WorkingDiff, MOST_CHANGED};
 
@@ -94,12 +94,15 @@ pub enum Spot {
 }
 
 /// The column's inside: its cells, its rows with the one of `✕`, and how lines are coloured.
-#[derive(Debug, Clone, Copy)]
-pub struct Room<'a> {
+#[derive(Debug)]
+pub struct Room {
     pub width: usize,
     pub rows: usize,
-    pub attached: Option<&'a str>,
+    /// The file whose diff waits for the next prompt.
+    pub attached: Option<String>,
     pub look: Look,
+    /// Something covers the composer, where `/diff` would be typed.
+    pub covered: bool,
 }
 
 /// A row and what can be pressed in it, by its cells.
@@ -224,6 +227,16 @@ pub fn too_narrow(width: usize) -> Boxed {
     }
 }
 
+/// `file` in a list of files: its path and its counts.
+fn file_row(file: &ChangedFile, width: usize) -> Row {
+    let room = width.saturating_sub(PATH_MARGIN).max(PATH_LEAST);
+    Row {
+        left: cut_path(&shown_name(file), room, 0),
+        right: signed_counts(file.added, file.removed),
+        ..Row::default()
+    }
+}
+
 fn source_name(source: Source) -> String {
     match source {
         Source::Current => "Current".to_owned(),
@@ -237,10 +250,11 @@ pub struct Sidebar {
     /// Whether it is shown, or only waits to see whether there is something to show.
     pub shown: bool,
     pub base: Base,
-    /// When the Session started, and the files that differed when the changes were first read:
-    /// one of them that was last written before the Session is not the Session's.
+    /// When the Session started, and the files that differed when the changes were first read,
+    /// where that named all of them. A file last written before the Session is not the Session's,
+    /// unless it differs only since then.
     since: SystemTime,
-    first: Option<HashSet<String>>,
+    first: Option<Option<HashSet<String>>>,
     source: Source,
     /// The marked option of the open list of sources.
     open: Option<usize>,
@@ -321,18 +335,28 @@ impl Sidebar {
     }
 
     /// Takes what was read, without the files that `denied` says a Read rule hides, and reads
-    /// again what changed since with `read`. Whether something new is there.
+    /// again what changed since with `read`.
     pub fn poll(
         &mut self,
         denied: impl Fn(&Path) -> bool,
         read: impl FnOnce(Stopped<'_>) -> WorkingDiff + Send + 'static,
-    ) -> bool {
-        let arrived = self.told.arrived(denied);
-        let new = arrived.is_some();
-        if let Some(diff) = arrived {
-            if let (WorkingDiff::Read(changes), None) = (&diff, &self.first) {
-                let files = changes.listed.iter().chain(&self.told.denied);
-                self.first = Some(files.map(|file| file.path.clone()).collect());
+    ) {
+        if let Some(diff) = self.told.arrived(denied) {
+            if let WorkingDiff::Read(changes) = &diff {
+                let before = match &self.told.read {
+                    Some(WorkingDiff::Read(before)) => Some(&before.root),
+                    _ => None,
+                };
+                // The Session went to a worktree, or came back from one.
+                if before.is_some_and(|before| *before != changes.root) {
+                    self.first = None;
+                }
+                let denied = &self.told.denied;
+                self.first.get_or_insert_with(|| {
+                    let whole = changes.listed.len() + denied.len() == changes.files;
+                    let files = changes.listed.iter().chain(denied);
+                    whole.then(|| files.map(|file| file.path.clone()).collect())
+                });
             }
             if self.told.read.as_ref() != Some(&diff) {
                 self.told.read = Some(diff);
@@ -340,32 +364,24 @@ impl Sidebar {
             }
         }
         self.told.read_again(read);
-        new
     }
 
-    /// Another Session takes the place of the one before: what differs now is from before it.
+    /// The Read rules are others: `denied` says which files they hide now.
+    pub fn judge(&mut self, denied: impl Fn(&Path) -> bool) {
+        self.told.judge(denied);
+        self.times += 1;
+    }
+
+    /// `/clear` put another Session in the place of the one before: what differs now is from
+    /// before it.
     pub fn renew(&mut self, since: SystemTime) {
         self.since = since;
-        self.first = self.told.read.as_ref().map(|_| {
-            let files = self.told.files(Source::Current).iter();
-            let files = files.chain(&self.told.denied);
-            files.map(|file| file.path.clone()).collect()
-        });
+        self.first = None;
         self.source = Source::Current;
         self.focus(false);
         self.scroll = 0;
         self.passed = 0;
         self.told.changed();
-    }
-
-    /// Whether the last reading was longer ago than `ago`, and none was started since.
-    pub fn read_before(&self, now: Instant, ago: Duration) -> bool {
-        self.told.again_at(now, ago) <= now
-    }
-
-    /// When that will be.
-    pub fn read_again_at(&self, now: Instant, ago: Duration) -> Instant {
-        self.told.again_at(now, ago)
     }
 
     pub fn deadline(&self, now: Instant) -> Option<Instant> {
@@ -381,33 +397,24 @@ impl Sidebar {
 
     /// The Turns that changed files, the oldest first.
     pub fn tell(&mut self, turns: Vec<Turn>) {
-        if self.told.turns == turns {
+        if !self.told.tell(turns, &mut self.open) {
             return;
         }
-        let marked = self.open.map(|open| self.told.options()[open]);
-        self.told.turns = turns;
         self.times += 1;
+        if self.told.turns.is_empty() {
+            self.open = None;
+        }
         if self.source != Source::Current && self.told.turn(self.source).is_none() {
             self.source = Source::Current;
             self.scroll = 0;
         }
-        self.open = marked
-            .filter(|_| !self.told.turns.is_empty())
-            .map(|marked| {
-                let at = self
-                    .told
-                    .options()
-                    .iter()
-                    .position(|option| *option == marked);
-                at.unwrap_or(0)
-            });
     }
 
     /// Whether `file` was changed before the Session and not since.
     fn is_early(&self, file: &ChangedFile) -> bool {
-        let first = self.first.as_ref();
+        let first = self.first.as_ref().and_then(Option::as_ref);
         self.base == Base::Session
-            && first.is_some_and(|first| first.contains(&file.path))
+            && first.is_none_or(|first| first.contains(&file.path))
             && file.modified.is_some_and(|at| at < self.since)
     }
 
@@ -452,60 +459,73 @@ impl Sidebar {
     }
 
     /// Why no file is listed: what stands in the middle of the column.
-    fn message(&self, parted: &Parted<'_>) -> Vec<String> {
-        let said = |said: &[&str]| said.iter().map(|&said| said.to_owned()).collect();
-        if !parted.listed.is_empty() || self.source != Source::Current {
-            return Vec::new();
+    fn message(&self, parted: &Parted<'_>) -> &'static [&'static str] {
+        const DENIED: &[&str] = &[
+            "Only read-denied files changed",
+            "Read-denied files are hidden in this panel",
+        ];
+        if !parted.listed.is_empty() {
+            return &[];
+        }
+        if self.source != Source::Current {
+            return DENIED;
         }
         let changes = match &self.told.read {
-            None => return said(&[LOADING]),
+            None => return &[LOADING],
             Some(WorkingDiff::Read(changes)) => changes,
             Some(WorkingDiff::Merging | WorkingDiff::Unavailable) => {
-                return said(&[
+                return &[
                     "Diff unavailable",
                     "Couldn't read the git diff — it will retry on the next change",
-                ]);
+                ];
             }
         };
         let (files, ..) = self.counted().unwrap_or_default();
         if files == 0 {
             return match (changes.committed, self.base) {
-                (false, _) => said(&[
+                (false, _) => &[
                     "No commits yet",
                     "Nothing to diff against until the repo's first commit",
-                ]),
-                (true, Base::Session) => said(&["No changes this session"]),
-                (true, Base::Uncommitted) => said(&["No uncommitted changes"]),
+                ],
+                (true, Base::Session) => &["No changes this session"],
+                (true, Base::Uncommitted) => &["No uncommitted changes"],
             };
         }
         if changes.files > MOST_CHANGED {
-            return said(&[
+            return &[
                 "Too many changed files to show diff",
                 "Per-file diff is skipped above 500 files",
-            ]);
+            ];
         }
         match (self.hidden() > 0, parted.tests > 0) {
-            (true, true) => said(&[
+            (true, true) => &[
                 "Only hidden files changed",
                 "Read-denied, test, and generated files are hidden in this panel",
-            ]),
-            (true, false) => said(&[
-                "Only read-denied files changed",
-                "Read-denied files are hidden in this panel",
-            ]),
-            _ => said(&["Only tests and generated files changed", HIDDEN_TESTS]),
+            ],
+            (true, false) => DENIED,
+            _ => &["Only tests and generated files changed", HIDDEN_TESTS],
         }
     }
 
-    /// How many of the Session's files a Read rule hides.
+    /// How many files of the shown source a Read rule hides, those from before the Session left
+    /// out.
     fn hidden(&self) -> usize {
-        let denied = self.told.denied.iter();
-        denied.filter(|file| !self.is_early(file)).count()
+        let early = match self.source {
+            Source::Current => self
+                .told
+                .denied
+                .iter()
+                .filter(|file| self.is_early(file))
+                .count(),
+            Source::Turn(_) => 0,
+        };
+        self.told.hidden(self.source) - early
     }
 
     /// The row with the counts and the source; how to close the column, while the composer has the
     /// keys.
-    fn first_row(&self, width: usize) -> Line {
+    fn first_row(&self, room: &Room) -> Line {
+        let width = room.width;
         let counted = self.counted().filter(|(files, ..)| *files > 0);
         let left = counted.map_or_else(String::new, |(files, added, removed)| {
             let noun = if files == 1 { "file" } else { "files" };
@@ -513,14 +533,15 @@ impl Sidebar {
             let gap = if counts.is_empty() { "" } else { " " };
             format!("{files} {noun} changed{gap}{counts}")
         });
-        let source = match self.open {
-            _ if self.told.turns.is_empty() => String::new(),
-            _ => format!("{LABEL}{} ▾", source_name(self.source)),
+        let source = match self.told.turns.is_empty() {
+            true => String::new(),
+            false => format!("{LABEL}{} ▾", source_name(self.source)),
         };
         let cells = wrap::cells(&source);
         let used = wrap::cells(&left) + cells;
         let hint = CLOSE_HINT.len() + 4;
-        let hint = match !self.focused && used + hint <= width {
+        let typing = !self.focused && !room.covered;
+        let hint = match typing && used + hint <= width {
             true => format!("  {CLOSE_HINT}  "),
             false => String::new(),
         };
@@ -547,26 +568,19 @@ impl Sidebar {
             rows.push(Line::pressed(format!("↑ {start} more above"), Spot::Up));
         }
         for (at, file) in parted.listed.iter().enumerate().skip(start).take(LISTED) {
-            let counts = signed_counts(file.added, file.removed);
-            let room = width.saturating_sub(PATH_MARGIN).max(PATH_LEAST);
-            let cells = width.saturating_sub(wrap::cells(&counts));
-            rows.push(Line {
-                row: Row {
-                    left: cut_path(&shown_name(file), room, 0),
-                    right: counts,
-                    ..Row::default()
-                },
-                spots: vec![(0, cells, Spot::File(at))],
-            });
+            let row = file_row(file, width);
+            let cells = width.saturating_sub(wrap::cells(&row.right));
+            let spots = vec![(0, cells, Spot::File(at))];
+            rows.push(Line { row, spots });
         }
-        let current = self.source == Source::Current;
-        let hidden = if current { self.hidden() } else { 0 };
-        let told = self.told.files(Source::Current).len() + self.told.denied.len();
-        let files = self.told.counted(Source::Current).unwrap_or_default().0;
-        let unlisted = if current {
-            files.saturating_sub(told)
-        } else {
-            0
+        let hidden = self.hidden();
+        let unlisted = match self.source {
+            Source::Current => {
+                let told = self.told.files(self.source).len() + self.told.denied.len();
+                let files = self.told.counted(self.source).unwrap_or_default().0;
+                files.saturating_sub(told)
+            }
+            Source::Turn(_) => 0,
         };
         let more = [
             (below > 0).then(|| format!("{below} more below (opt+↓ to scroll)")),
@@ -603,18 +617,18 @@ impl Sidebar {
     }
 
     /// Puts the rows of `file` at the end of `laid`'s body; `at`, its place in the list.
-    fn put_file(&self, laid: &mut Laid, file: &ChangedFile, at: Option<usize>, room: Room<'_>) {
+    fn put_file(&self, laid: &mut Laid, file: &ChangedFile, at: Option<usize>, room: &Room) {
         let width = room.width;
         let rule = || Line::said("─".repeat(width));
         let lined = matches!(file.body, Body::Lines { .. }) && self.source == Source::Current;
-        let ask = lined.then(|| room.attached == Some(file.path.as_str()));
+        let ask = lined.then(|| room.attached.as_ref() == Some(&file.path));
         let mut name = Line::from(name_row(file, width, ask));
         if let (Some((from, to)), Some(at)) = (name.row.inverse.take(), at) {
             name.spots.push((from, to, Spot::Ask(at)));
         }
-        [rule(), name, rule()]
-            .into_iter()
-            .for_each(|line| laid.push(line));
+        for line in [rule(), name, rule()] {
+            laid.push(line);
+        }
         if !matches!(file.body, Body::Lines { .. }) {
             let why = why_no_lines(file, width).into_iter();
             return why.for_each(|row| laid.push(row.into()));
@@ -652,7 +666,7 @@ impl Sidebar {
     }
 
     /// The rows of `laid`'s body that are shown, `scroll` rows of it passed.
-    fn shown_body(&self, laid: Laid, scroll: usize, room: Room<'_>) -> Vec<Line> {
+    fn shown_body(&self, laid: Laid, scroll: usize, room: &Room) -> Vec<Line> {
         let mut rows = Vec::new();
         let mut at = 0;
         let end = scroll + laid.shown;
@@ -685,18 +699,16 @@ impl Sidebar {
         rows
     }
 
-    fn laid(&self, room: Room<'_>) -> Laid {
+    fn laid(&self, room: &Room) -> Laid {
         let width = room.width;
         // Under the row of `✕`, and over a blank one.
         let height = room.rows.saturating_sub(2);
         let parted = self.parted();
         let message = self.message(&parted);
         let mut laid = Laid::default();
-        laid.head.push(self.first_row(width));
-        laid.head.extend(
-            self.about()
-                .map(|about| Line::said(view::cut(&about, width))),
-        );
+        laid.head.push(self.first_row(room));
+        let about = self.about().map(|about| view::cut(&about, width));
+        laid.head.extend(about.map(Line::said));
         let list = self.list(&parted, width);
         let earlier = (!parted.earlier.is_empty()).then(|| {
             let count = parted.earlier.len();
@@ -734,12 +746,7 @@ impl Sidebar {
         if unfolded {
             laid.push(Line::default());
             for file in &parted.earlier {
-                let least = width.saturating_sub(PATH_MARGIN).max(PATH_LEAST);
-                laid.push(Line::from(Row {
-                    left: cut_path(&shown_name(file), least, 0),
-                    right: signed_counts(file.added, file.removed),
-                    ..Row::default()
-                }));
+                laid.push(file_row(file, width).into());
             }
             if parted.earlier.len() > MOST_EARLIER {
                 let many = format!("diffs hidden above {MOST_EARLIER} files");
@@ -757,7 +764,7 @@ impl Sidebar {
     fn centred(
         &self,
         mut laid: Laid,
-        message: Vec<String>,
+        message: &[&str],
         earlier: Option<Line>,
         width: usize,
         height: usize,
@@ -787,7 +794,7 @@ impl Sidebar {
     }
 
     /// The rows on the screen, the one of `✕` first.
-    fn visible(&self, room: Room<'_>) -> Vec<Line> {
+    fn visible(&self, room: &Room) -> Vec<Line> {
         let mut laid = self.laid(room);
         let scroll = self.scroll.min(laid.most());
         let from = room.width.saturating_sub(1);
@@ -797,20 +804,23 @@ impl Sidebar {
         let body = self.shown_body(laid, scroll, room);
         let rows = [first].into_iter().chain(head).chain(body);
         let mut rows: Vec<Line> = rows.take(room.rows).collect();
-        if self.open.is_some() {
-            self.unfolded(&mut rows, room.width);
+        if let Some(open) = self.open {
+            self.unfolded(&mut rows, open, room);
         }
         rows
     }
 
     /// Puts the open list of sources over the ends of `rows`, from the one that names the source
-    /// (the `long-keys` case, a13).
-    fn unfolded(&self, rows: &mut [Line], width: usize) {
+    /// (the `long-keys` case, a13): as many of them as fit, the marked one `open` among them.
+    fn unfolded(&self, rows: &mut Vec<Line>, open: usize, room: &Room) {
+        let width = room.width;
         let from = width.saturating_sub(LABEL.len() + wrap::cells(&source_name(self.source)) + 2);
-        for (at, option) in self.told.options().into_iter().enumerate() {
-            let Some(line) = rows.get_mut(at + 1) else {
-                break;
-            };
+        let options = self.told.options();
+        let fit = room.rows.saturating_sub(1).min(options.len());
+        let start = (open + 1).saturating_sub(fit);
+        rows.resize_with(rows.len().max(fit + 1), Line::default);
+        for (at, line) in (start..start + fit).zip(&mut rows[1..]) {
+            let option = options[at];
             let name = format!("  {}", source_name(option));
             let cells = wrap::cells(&name);
             let text = line.row.text(width);
@@ -821,13 +831,13 @@ impl Sidebar {
                 ..Row::new(format!("{before}{gap}{name}"))
             };
             line.row.styles.retain(|&(_, to, _)| to <= from);
-            line.spots.retain(|&(_, to, _)| at > 0 && to <= from);
+            line.spots.retain(|&(_, to, _)| at > start && to <= from);
             line.spots.push((from, from + cells, Spot::Option(at)));
         }
     }
 
     /// What can be pressed now, in the order Tab walks it: `✕` last.
-    fn ring(&self, room: Room<'_>) -> Vec<Spot> {
+    fn ring(&self, room: &Room) -> Vec<Spot> {
         let rows = self.visible(room);
         let spots = |line: &Line| line.spots.iter().map(|spot| spot.2).collect::<Vec<_>>();
         let mut ring: Vec<Spot> = rows.iter().skip(1).flat_map(spots).collect();
@@ -841,7 +851,7 @@ impl Sidebar {
     }
 
     /// Whether the rows that scroll have more of them than are shown.
-    fn scrolls(&self, room: Room<'_>) -> bool {
+    fn scrolls(&self, room: &Room) -> bool {
         self.laid(room).most() > 0
     }
 
@@ -853,7 +863,7 @@ impl Sidebar {
     }
 
     /// The key `key`, which it has.
-    pub fn key(&mut self, key: &Key, room: Room<'_>) -> Pressed {
+    pub fn key(&mut self, key: &Key, room: &Room) -> Pressed {
         match key {
             Key::Esc => self.focus(false),
             Key::Tab => self.walk(1, room),
@@ -896,12 +906,12 @@ impl Sidebar {
         Pressed::Taken
     }
 
-    fn scroll_by(&mut self, by: isize, room: Room<'_>) {
+    fn scroll_by(&mut self, by: isize, room: &Room) {
         let most = self.laid(room).most();
         self.scroll = self.scroll.min(most).saturating_add_signed(by).min(most);
     }
 
-    fn walk(&mut self, by: isize, room: Room<'_>) {
+    fn walk(&mut self, by: isize, room: &Room) {
         let ring = self.ring(room);
         let count = ring.len() as isize;
         let at = ring.iter().position(|spot| Some(*spot) == self.spot);
@@ -929,9 +939,7 @@ impl Sidebar {
 
     /// Opens the list of sources with its mark on the shown one.
     fn unfold(&mut self) {
-        let options = self.told.options();
-        let at = options.iter().position(|option| *option == self.source);
-        self.open = Some(at.unwrap_or(0));
+        self.open = Some(self.told.place(self.source));
     }
 
     /// Moves the list by `by` files: whether it has more of them than it shows.
@@ -941,10 +949,10 @@ impl Sidebar {
         most > 0
     }
 
-    /// Takes the mark off what is marked: whether something was.
+    /// Closes the open list of sources, or else takes the mark off what is marked: whether there
+    /// was one of them (the `busy-keys` case).
     pub fn unmark(&mut self) -> bool {
-        self.open = None;
-        self.spot.take().is_some()
+        self.open.take().is_some() || self.spot.take().is_some()
     }
 
     /// Shows the next of the changes it can be about.
@@ -953,13 +961,16 @@ impl Sidebar {
         self.scroll = 0;
     }
 
-    fn press(&mut self, spot: Spot, room: Room<'_>) -> Pressed {
+    fn press(&mut self, spot: Spot, room: &Room) -> Pressed {
         match spot {
             Spot::Close => return Pressed::Closed,
-            Spot::Source => match self.open {
-                Some(option) => self.choose(option),
-                None => self.unfold(),
-            },
+            Spot::Source => {
+                self.spot = Some(spot);
+                match self.open {
+                    Some(option) => self.choose(option),
+                    None => self.unfold(),
+                }
+            }
             Spot::Option(option) => {
                 self.choose(option);
                 self.spot = Some(Spot::Source);
@@ -976,15 +987,8 @@ impl Sidebar {
                 self.scroll = start.unwrap_or(self.scroll).min(laid.most());
             }
             Spot::Ask(at) => {
-                let parted = self.parted();
-                if let Some(ChangedFile {
-                    path,
-                    body: Body::Lines { hunks, cut },
-                    ..
-                }) = parted.listed.get(at)
-                {
-                    return Pressed::Ask(path.clone(), Attached::new(path, hunks, *cut));
-                }
+                let file = self.parted().listed.get(at).copied();
+                return file.map_or(Pressed::Taken, |file| self.told.ask(file));
             }
         }
         Pressed::Taken
@@ -992,7 +996,7 @@ impl Sidebar {
 
     /// A click on the cell (`row`, `column`) of its inside, which gives it the keys. Passed where
     /// nothing can be pressed.
-    pub fn click(&mut self, row: usize, column: usize, room: Room<'_>) -> Pressed {
+    pub fn click(&mut self, row: usize, column: usize, room: &Room) -> Pressed {
         let rows = self.visible(room);
         let spots = rows
             .get(row)
@@ -1015,7 +1019,7 @@ impl Sidebar {
     }
 
     /// The pointer moved to the cell (`row`, `column`) of its inside, or away.
-    pub fn point(&mut self, cell: Option<(usize, usize)>, room: Room<'_>) {
+    pub fn point(&mut self, cell: Option<(usize, usize)>, room: &Room) {
         self.hover = cell.and_then(|(row, column)| {
             let rows = self.visible(room);
             let mut spots = rows.get(row)?.spots.iter();
@@ -1026,7 +1030,7 @@ impl Sidebar {
 
     /// A notch of the wheel over the row `row`: a long list moves under the pointer, else the
     /// lines.
-    pub fn wheel(&mut self, up: bool, row: usize, room: Room<'_>) {
+    pub fn wheel(&mut self, up: bool, row: usize, room: &Room) {
         let laid = self.laid(room);
         let by = if up { -1 } else { 1 };
         let over = row
@@ -1038,7 +1042,7 @@ impl Sidebar {
     }
 
     /// The column drawn in `room`.
-    pub fn drawn(&self, room: Room<'_>) -> Drawn {
+    pub fn drawn(&self, room: &Room) -> Drawn {
         let mut drawn = Drawn {
             border: room.look.colours.border_beside(self.focused),
             ..Drawn::default()

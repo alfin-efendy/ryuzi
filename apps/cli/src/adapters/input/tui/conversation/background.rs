@@ -573,6 +573,12 @@ pub(in super::super) fn counted_row(transcript: &[Entry]) -> Option<(usize, &str
     })
 }
 
+/// Where a row stands that waited for the Turn that has ended: above its completion row.
+pub(in super::super) fn above_completion(transcript: &[Entry]) -> usize {
+    let ended = matches!(transcript.last(), Some(Entry::Row(row)) if row.starts_with(WORKED));
+    transcript.len() - usize::from(ended)
+}
+
 /// The completion row `entry` as it stays once it is out of reach: without a count that would go
 /// stale. Any other entry as it is.
 pub(in super::super) fn settled(entry: &Entry) -> std::borrow::Cow<'_, Entry> {

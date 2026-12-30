@@ -70,7 +70,8 @@ pub fn is_noise(path: &str) -> bool {
     let compiled = folders
         .windows(2)
         .any(|pair| pair[0] == "target" && ["release", "debug"].contains(&pair[1]));
-    if named(&TEST_FOLDERS) || named(&TOOL_FOLDERS) || compiled {
+    let generated = folders.iter().any(|folder| folder.ends_with(".generated"));
+    if named(&TEST_FOLDERS) || named(&TOOL_FOLDERS) || compiled || generated {
         return true;
     }
     let name = name.to_lowercase();
@@ -104,6 +105,7 @@ mod tests {
             "web/package-lock.json",
             "x/node_modules/y/index.js",
             "target/release/x",
+            "src/api.generated/x.ts",
             "a.min.js",
             "types.d.ts",
             "b_pb2.py",

@@ -139,7 +139,7 @@ pub(super) enum PromptFrame {
 /// The Actions a Session's Turns run, shared with the thread that runs a Turn.
 pub type SharedActions = Arc<Mutex<Actions<Box<dyn Effects + Send>>>>;
 pub(super) type Turns = driver::Handle<Box<dyn Effects + Send>>;
-pub(super) use background::{counted_row, settled};
+pub(super) use background::{above_completion, counted_row, settled};
 #[cfg(test)]
 pub(super) use hand_over::Held;
 pub(super) use hand_over::{HandedOff, Service};
@@ -235,6 +235,8 @@ pub type Save =
     Box<dyn FnMut(crate::adapters::output::settings::ModelEdit<'_>) -> Result<(), String>>;
 /// Reads what a prompt's mentions attach from the folder the Session works in.
 pub type Attach = Box<dyn Fn(&str, &std::path::Path) -> Mentioned>;
+/// The permission rules files were judged by, and the folders these start from.
+pub(super) type ReadRules = (permission::Policy, Places);
 
 pub struct Conversation {
     /// Whether a background worker hosts this Session, even while a Client is attached.
@@ -1296,19 +1298,45 @@ impl Conversation {
 
     /// Which files a Read deny rule refuses, by their name or by where a link leads.
     pub(super) fn read_denials(&self) -> impl Fn(&std::path::Path) -> bool {
-        let judged = tools::judged(&self.judgement).clone();
+        let (policy, places) = {
+            let judged = tools::judged(&self.judgement);
+            (judged.policy.clone(), judged.places.clone())
+        };
         let followed = permission::Places {
-            working: (judged.places.working.iter())
+            working: (places.working.iter())
                 .map(|folder| files::followed(folder))
                 .collect(),
-            home: judged.places.home.clone(),
+            home: places.home.clone(),
         };
         move |path| {
             let denied = |path: &std::path::Path, places| {
-                let decided = judged.policy.decide(permission::Call::Read(path), places);
+                let decided = policy.decide(permission::Call::Read(path), places);
                 matches!(decided, permission::Decision::Deny(_))
             };
-            denied(path, &judged.places) || denied(&files::followed(path), &followed)
+            denied(path, &places) || denied(&files::followed(path), &followed)
+        }
+    }
+
+    /// Whether files are judged by other rules or folders than those last `known`, which it
+    /// keeps.
+    pub(super) fn rules_changed(&self, known: &mut Option<ReadRules>) -> bool {
+        let judged = tools::judged(&self.judgement);
+        let same =
+            |(policy, places): &ReadRules| *policy == judged.policy && *places == judged.places;
+        if known.as_ref().is_some_and(same) {
+            return false;
+        }
+        let rules = (judged.policy.clone(), judged.places.clone());
+        known.replace(rules).is_some()
+    }
+
+    /// Drops the diff that waits for the next prompt once a Read rule hides its file.
+    pub(super) fn withhold_attached(&mut self) {
+        if let Some(attached) = &self.attached {
+            let denied = self.read_denials();
+            if attached.files.iter().any(|file| denied(file)) {
+                self.attached = None;
+            }
         }
     }
 

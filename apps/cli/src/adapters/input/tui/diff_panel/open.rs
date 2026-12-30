@@ -25,15 +25,14 @@ impl Shell<'_> {
         } else if !git::in_repository(&folder) {
             NO_REPOSITORY
         } else {
-            let mut panel = Panel::new(reader(folder));
+            let mut panel = Panel::new(reader(folder, None));
             panel.tell(self.changing_turns());
             self.diff = Some(panel);
             self.tell_diff();
             return;
         };
-        self.scroll = 0;
         let result = vec![said.to_owned()];
-        self.transcript.push(Entry::Submitted { line, result });
+        self.say_diff(Entry::Submitted { line, result });
     }
 
     /// The Turns of the conversation that changed files with a file tool.
@@ -50,7 +49,12 @@ impl Shell<'_> {
                 Entry::FileChange { path, edited, .. } => Some((path.as_str(), &**edited)),
                 _ => None,
             });
-            turns.extend(Turn::new(point.index + 1, &point.line, changed));
+            turns.extend(
+                Turn::new(point.index + 1, &point.line, changed).map(|mut turn| {
+                    turn.hide(|path| self.hides(path));
+                    turn
+                }),
+            );
         }
         turns
     }
@@ -73,6 +77,7 @@ impl Shell<'_> {
 
     /// Takes the changes the panel waits for.
     pub(in crate::adapters::input::tui) fn poll_diff(&mut self) {
+        self.judge_diffs();
         self.poll_side();
         if self.diff.is_none() {
             return;
@@ -83,7 +88,7 @@ impl Shell<'_> {
         if let Some(panel) = &mut self.diff {
             let denials = OnceCell::new();
             let denied = |path: &Path| denials.get_or_init(|| conversation.read_denials())(path);
-            panel.poll(denied, reader(folder));
+            panel.poll(denied, reader(folder, None));
         }
     }
 

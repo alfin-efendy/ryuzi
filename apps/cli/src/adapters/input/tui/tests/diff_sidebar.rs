@@ -32,16 +32,20 @@ fn changes(more: usize) -> WorkingDiff {
         added: listed.len(),
         removed: listed.len(),
         listed,
-        ..Changes::default()
+        root: r"D:\p\ws".into(),
     })
 }
 
 fn start(boot: &mut Boot, transcript: Vec<Entry>) -> Shell<'_> {
     let mut shell = answering(boot, &[]);
     shell.transcript = transcript.into();
+    open(&mut shell);
+    shell
+}
+
+fn open(shell: &mut Shell) {
     shell.side.open_with(|_| changes(0));
     shell.wait(|shell| shell.screen()[1].contains("1 file changed +1 -1"));
-    shell
 }
 
 fn report(shell: &mut Shell, raw: &str) {
@@ -244,4 +248,187 @@ fn a_long_transcript_is_laid_out_once_for_the_new_width() {
     report(&mut shell, "\x18\t\x1b[B");
     shell.screen();
     assert_eq!(view::LAYOUTS.get() - layouts, 0);
+}
+
+/// Esc gives the keys back and the Turn runs on; Ctrl+C stops it wherever the keys are
+/// (fixtures/terminal/diff-sidebar-120x40.json, busy-keys).
+#[test]
+fn ctrl_c_stops_a_turn_while_the_changes_have_the_keys() {
+    let mut boot = Boot::default();
+    let calls = vec![bash_call("a", "echo a", "Print a")];
+    let (mut shell, _record, steps) = held_turn(&mut boot, calls, false);
+    let call = at_step(&steps, ToolStep::Running);
+    open(&mut shell);
+    let (cancel, _) = shell.conversation.turn_control();
+    report(&mut shell, "\x18\t");
+    assert!(shell.side_focused());
+    shell.key(Key::Esc);
+    assert!(!shell.side_focused() && !cancel.stopped());
+    report(&mut shell, "\x18\t");
+    shell.key(Key::CtrlC);
+    assert!(cancel.stopped());
+    call.send(()).unwrap();
+    drop(steps);
+    shell.wait(|shell| !shell.conversation.busy());
+}
+
+/// The first /diff waits for the end of the Turn. Once the changes were open the next ones do
+/// not, and what they said stands under what the Turn did (busy-diff).
+#[test]
+fn diff_no_longer_waits_for_a_turn_once_it_was_open() {
+    let mut boot = Boot::default();
+    let calls = vec![bash_call("a", "echo a", "Print a")];
+    let (mut shell, _record, steps) = held_turn(&mut boot, calls, false);
+    let call = at_step(&steps, ToolStep::Running);
+    shell.enter("/diff");
+    assert_eq!(shell.queue.len(), 1);
+    shell.queue.clear();
+    open(&mut shell);
+    shell.enter("/diff");
+    assert!(shell.queue.is_empty());
+    assert_eq!(shell.side_cells(120), 0);
+    let said = |shell: &Shell| {
+        let screen = shell.screen();
+        screen
+            .iter()
+            .position(|row| row.contains("Diff panel hidden"))
+    };
+    shell.tick(Instant::now());
+    assert_eq!(said(&shell), None);
+    call.send(()).unwrap();
+    drop(steps);
+    shell.wait(|shell| !shell.conversation.busy());
+    shell.wait(|shell| said(shell).is_some());
+    let said = said(&shell).unwrap();
+    assert!(at(&shell, "Done.") < said && said < at(&shell, "✻ Worked for"));
+}
+
+/// Without a place on the screen the changes are not read, and once they are back they are.
+#[test]
+fn changes_that_are_not_seen_are_not_read() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot, vec![reply("alpha")]);
+    assert_eq!(shell.diff_deadline(Instant::now()), None);
+    let hide = |shell: &mut Shell, narrow: bool| match narrow {
+        true => shell.side.screen = 100,
+        false => drop(shell.key(Key::CtrlO)),
+    };
+    for narrow in [true, false] {
+        hide(&mut shell, narrow);
+        shell.transcript.push(reply("bravo"));
+        shell.tick(Instant::now());
+        assert_eq!(shell.diff_deadline(Instant::now()), None, "{narrow}");
+        shell.side.screen = 120;
+        if !narrow {
+            shell.key(Key::CtrlO);
+        }
+        assert!(shell.diff_deadline(Instant::now()).is_some(), "{narrow}");
+        shell.wait(|shell| shell.diff_deadline(Instant::now()).is_none());
+    }
+}
+
+/// A Read rule that comes while the changes are open hides its file at once, and the diff that
+/// waited for the next prompt is not sent.
+#[test]
+fn a_new_read_rule_hides_what_is_shown() {
+    let mut boot = Boot::default();
+    let calls = vec![bash_call("a", "echo a", "Print a")];
+    let (mut shell, record, steps) = held_turn(&mut boot, calls, false);
+    drop(steps);
+    shell.wait(|shell| !shell.conversation.busy());
+    open(&mut shell);
+    let row = at(&shell, "[ ask ]");
+    mouse(&mut shell, 0, (row, 114), 'M');
+    mouse(&mut shell, 0, (row, 114), 'm');
+    assert!(shell.conversation.attached.is_some());
+    let deny = vec![Rule::parse("Read(a.txt)").unwrap()];
+    crate::application::tools::judged(&record.judgement).policy = Policy::new(
+        &permission::Launch {
+            deny,
+            ..Default::default()
+        },
+        &[],
+        true,
+    );
+    shell.tick(Instant::now());
+    let screen = shell.screen();
+    assert!(
+        !screen.iter().any(|row| row.contains("a.txt")),
+        "{screen:#?}"
+    );
+    assert!(shell.conversation.attached.is_none());
+}
+
+/// The border moves with the pointer. A long transcript is laid out for the width at which the
+/// pointer rests or is released, not for each on the way.
+#[test]
+fn a_dragged_border_lays_a_long_transcript_out_once() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot, vec![reply("alpha")]);
+    drag(&mut shell, (5, BORDER), (5, 80));
+    assert_eq!(shell.side_cells(120), 40);
+    mouse(&mut shell, 0, (5, 80), 'm');
+
+    let entries: Vec<_> = (0..1_100).map(|n| reply(&format!("**{n}**"))).collect();
+    shell.transcript = entries.into();
+    shell.wait(|shell| shell.diff_deadline(Instant::now()).is_none());
+    shell.screen();
+    let layouts = view::LAYOUTS.get();
+    drag(&mut shell, (5, 80), (5, 78));
+    for column in (70..78).rev() {
+        mouse(&mut shell, 32, (5, column), 'M');
+    }
+    shell.screen();
+    assert_eq!(shell.side_cells(120), 40);
+    assert_eq!(view::LAYOUTS.get() - layouts, 0);
+    mouse(&mut shell, 0, (5, 70), 'm');
+    assert_eq!(shell.side_cells(120), 50);
+    drag(&mut shell, (5, BORDER), (5, 90));
+    assert_eq!(shell.side_cells(120), 50);
+    // The pointer rests.
+    shell.wait(|shell| shell.side_cells(120) == 30);
+}
+
+/// The border that was held when the changes went is not held once they are back.
+#[test]
+fn a_border_released_out_of_sight_is_released() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot, vec![reply("alpha")]);
+    mouse(&mut shell, 0, (5, BORDER), 'M');
+    shell.key(Key::CtrlO);
+    mouse(&mut shell, 0, (5, BORDER), 'm');
+    shell.key(Key::CtrlO);
+    mouse(&mut shell, 32, (5, 80), 'M');
+    assert_eq!(shell.side_cells(120), 50);
+}
+
+/// What is pasted is the composer's as what is typed is, and so is the Enter after it.
+#[test]
+fn a_paste_gives_the_composer_its_keys_back() {
+    let mut boot = Boot::default();
+    let mut shell = start(&mut boot, vec![reply("alpha")]);
+    report(&mut shell, "\x18\t");
+    assert!(shell.side_focused());
+    report(&mut shell, "\x1b[200~pasted\x1b[201~");
+    assert_eq!(shell.composer.draft().text(), "pasted");
+    assert!(!shell.side_focused());
+}
+
+/// A question keeps the keys, also after a click on the changes beside it, and the composer has
+/// them once it is answered (ask-wheel).
+#[test]
+fn a_click_beside_a_question_takes_no_keys() {
+    let mut boot = Boot::default();
+    let turns = vec![vec![bash_call("a", "mkdir made", "Make it")], text("Done.")];
+    let (mut shell, _record) = tool_shell(&mut boot, turns, Policy::default(), None);
+    open(&mut shell);
+    shell.enter("A");
+    shell.wait(|shell| shell.conversation.modal());
+    mouse(&mut shell, 0, (20, 90), 'M');
+    mouse(&mut shell, 0, (20, 90), 'm');
+    assert!(!shell.side_focused());
+    shell.key(Key::Esc);
+    shell.wait(|shell| !shell.conversation.busy());
+    shell.key(Key::Char('a'));
+    assert_eq!(shell.composer.draft().text(), "a");
 }

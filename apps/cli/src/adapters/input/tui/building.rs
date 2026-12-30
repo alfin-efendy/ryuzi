@@ -941,7 +941,7 @@ pub(super) fn session<P: Profile>(
         diff: None,
         side: diff_panel::side::Side::new(None),
     };
-    shell.side.renew(shell.conversation.journal_path());
+    shell.side.reopened(shell.conversation.journal_path());
     if shell.reader.is_some() {
         shell.conversation.read_flat();
     }

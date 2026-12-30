@@ -351,19 +351,21 @@ fn the_mouse_and_the_chords_reach_the_changes() {
     assert_eq!(preference(&bench), json!(false));
 }
 
-/// A command's change shows before the command ends (the `running` case).
+/// A command's change shows once the command has ended, while the Turn goes on (the `running` and
+/// `writes` cases).
 #[test]
 #[ignore = "pseudo-console lane: builds and runs tools/conpty-capture"]
-fn a_file_changed_by_a_running_command_shows_at_once() {
+fn a_file_changed_by_a_command_shows_once_it_ended() {
     let (bench, argv) = bench();
     let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
     prefer(&bench, Some(true));
     let mut replies = bench.turns()[..3].to_vec();
-    let command = "echo x >> src/lib.rs; sleep 12";
-    let input = json!({"command": command, "description": "Run it"}).to_string();
+    let input = json!({"command": "echo x >> src/lib.rs", "description": "Run it"}).to_string();
     replies.push(tool_use_script("msg_b", "toolu_b", "Bash", &input));
     replies.push(text_script("msg_2", "TWO-DONE"));
-    let mock = bench.mock(&replies, &[]);
+    let mock = bench.mock(&replies, &["--manual-ticks"]);
+    // The first Turn's events and the command's call; the reply after it is held.
+    mock.tick(24);
     let mut steps = vec![started()];
     steps.extend(say("one", "Change the third line.", "ONE-DONE"));
     steps.extend([
@@ -371,15 +373,11 @@ fn a_file_changed_by_a_running_command_shows_at_once() {
         text("type-two", "Run it."),
         keys("send-two", &["Enter"]),
         wait_for("changed", "2 files changed"),
+        post("release", &format!("{}/__mock/tick?n=100", mock.base_url())),
         wait_for("two", "TWO-DONE"),
     ]);
     let capture = bench.launch(&mock, &argv, steps, &[]);
     let (_, shown) = pane(&capture, "changed").unwrap();
-    assert!(
-        shown.iter().any(|row| row.starts_with("src/lib.rs")),
-        "{shown:#?}"
-    );
-    assert!(!rows(&capture, "changed")
-        .iter()
-        .any(|row| row.contains("TWO-DONE")));
+    let listed = shown.iter().any(|row| row.starts_with("src/lib.rs"));
+    assert!(listed, "{shown:#?}");
 }

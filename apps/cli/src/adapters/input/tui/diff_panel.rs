@@ -9,7 +9,7 @@
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use super::conversation::{gutter, DIFF_INDENT};
 use super::highlight::edit::cut_hunks;
@@ -54,6 +54,8 @@ pub struct Turn {
     pub number: usize,
     pub prompt: String,
     pub files: Vec<ChangedFile>,
+    /// How many more files a Read rule hides.
+    pub hidden: usize,
 }
 
 impl Turn {
@@ -99,7 +101,15 @@ impl Turn {
             number,
             prompt: prompt.to_owned(),
             files,
+            hidden: 0,
         })
+    }
+
+    /// Takes the files out whose path `denied` says a Read rule hides.
+    fn hide(&mut self, denied: impl Fn(&str) -> bool) {
+        let all = self.files.len();
+        self.files.retain(|file| !denied(&file.path));
+        self.hidden = all - self.files.len();
     }
 
     fn title(&self) -> String {
@@ -116,13 +126,16 @@ impl Turn {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Attached {
     pub path: String,
+    /// Where the file is, and was before it was renamed.
+    pub files: Vec<PathBuf>,
     /// What the Model reads of it, before the prompt.
     pub text: String,
 }
 
 impl Attached {
-    /// The diff of `path`, or None when it is too long for a prompt.
-    fn new(path: &str, hunks: &[Placed], cut: bool) -> Option<Self> {
+    /// The diff of `file` under `root`, or None when it is too long for a prompt.
+    fn new(file: &ChangedFile, root: &Path, hunks: &[Placed], cut: bool) -> Option<Self> {
+        let path = &file.path;
         let diff = unified(hunks, MOST_ATTACHED)?;
         let part = if cut {
             ", as far as the panel shows it"
@@ -136,6 +149,7 @@ impl Attached {
         let text = format!("<system-reminder>\n{told}</system-reminder>\n");
         Some(Self {
             path: path.to_owned(),
+            files: told::names(root, file).collect(),
             text,
         })
     }
@@ -288,6 +302,13 @@ impl Panel {
         self.told.read_again(read);
     }
 
+    /// The Read rules are others: `denied` says which files they hide now.
+    pub fn judge(&mut self, denied: impl Fn(&Path) -> bool) {
+        let path = self.file().map(|file| file.path.clone());
+        self.told.judge(denied);
+        self.keep(path, false);
+    }
+
     /// When the shell must look again.
     pub fn deadline(&self, now: Instant) -> Option<Instant> {
         self.told.deadline(now)
@@ -300,25 +321,14 @@ impl Panel {
 
     /// The Turns that changed files, the oldest first.
     pub fn tell(&mut self, turns: Vec<Turn>) {
-        if self.told.turns == turns {
+        let path = self.file().map(|file| file.path.clone());
+        if !self.told.tell(turns, &mut self.open) {
             return;
         }
-        let path = self.file().map(|file| file.path.clone());
-        // The mark stays on its Turn when a new one comes before it.
-        let marked = self.open.map(|open| self.told.options()[open]);
-        self.told.turns = turns;
         let known = self.source == Source::Current || self.told.turn(self.source).is_some();
         if !known {
             self.source = Source::Current;
         }
-        self.open = marked.map(|marked| {
-            let at = self
-                .told
-                .options()
-                .iter()
-                .position(|option| *option == marked);
-            at.unwrap_or(0)
-        });
         self.keep(path, false);
     }
 
@@ -449,14 +459,7 @@ impl Panel {
                 self.scroll = below.min(content.saturating_sub(height));
             }
             (Some(Focus::Ask), _) => {
-                if let Some(ChangedFile {
-                    path,
-                    body: Body::Lines { hunks, cut },
-                    ..
-                }) = self.file()
-                {
-                    return Pressed::Ask(path.clone(), Attached::new(path, hunks, *cut));
-                }
+                return (self.file()).map_or(Pressed::Taken, |file| self.told.ask(file));
             }
             (None, _) => {}
         }
@@ -465,12 +468,7 @@ impl Panel {
 
     /// Opens the list of sources with its mark on the shown one.
     fn unfold(&mut self) {
-        let at = self
-            .told
-            .options()
-            .iter()
-            .position(|option| *option == self.source);
-        self.open = Some(at.unwrap_or(0));
+        self.open = Some(self.told.place(self.source));
     }
 
     /// Up and Down: through the open list of sources, or through what Tab walks but `✕`.
@@ -558,7 +556,7 @@ impl Panel {
     }
 
     fn shows_hidden(&self) -> bool {
-        !self.told.denied.is_empty() && !self.detail && self.source == Source::Current
+        self.told.hidden(self.source) > 0 && !self.detail
     }
 
     /// Whether a blank row follows the open file's lines.
@@ -654,9 +652,8 @@ impl Panel {
     fn listed(&self, width: usize, rows: &mut Vec<Row>) {
         let files = self.files();
         if files.is_empty() {
-            let changed = self
-                .counted()
-                .is_some_and(|(files, ..)| files > self.told.denied.len());
+            let hidden = self.told.hidden(self.source);
+            let changed = self.counted().is_some_and(|(files, ..)| files > hidden);
             let message = match &self.told.read {
                 Some(WorkingDiff::Unavailable) if self.turn().is_none() => UNREAD,
                 _ if changed => MANY,
@@ -698,12 +695,8 @@ impl Panel {
         let below = files.len().saturating_sub(start + SHOWN);
         rows.extend(windowed.then(|| more('↓', below)));
         if self.shows_hidden() {
-            let noun = if self.told.denied.len() == 1 {
-                "file is"
-            } else {
-                "files are"
-            };
-            let hidden = self.told.denied.len();
+            let hidden = self.told.hidden(self.source);
+            let noun = if hidden == 1 { "file is" } else { "files are" };
             rows.push(Row::new(format!("  {hidden} {noun} hidden by a Read rule")));
         }
     }
@@ -960,9 +953,13 @@ fn lines(
     rows
 }
 
-/// Where the changes of the repository around `folder` are read.
-pub fn reader(folder: PathBuf) -> impl FnOnce(Stopped<'_>) -> WorkingDiff + Send + 'static {
-    move |stopped| crate::adapters::output::git::working_diff(&folder, stopped)
+/// Where the changes of the repository around `folder` are read. Of more new files than are listed,
+/// those written after `since` come first.
+pub fn reader(
+    folder: PathBuf,
+    since: Option<SystemTime>,
+) -> impl FnOnce(Stopped<'_>) -> WorkingDiff + Send + 'static {
+    move |stopped| crate::adapters::output::git::working_diff(&folder, since, stopped)
 }
 
 /// `+2 -1`, without what is zero.

@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime};
 use serde_json::Value;
 
 use super::super::tests::{look, numbered, Work};
-use super::super::{reader, Attached};
+use super::super::{reader, Attached, Edited};
 use super::*;
 
 /// The Session starts between the files from before it and its own.
@@ -51,7 +51,7 @@ impl Bench {
         std::thread::sleep(APART);
         // They were read before the first Turn, as `/diff` or the first edit reads them.
         let turns = turns(&work);
-        let mut panel = Sidebar::new(since, reader(work.root.clone()));
+        let mut panel = Sidebar::new(since, reader(work.root.clone(), None));
         panel.shown = true;
         panel.tell(turns);
         let mut bench = Self {
@@ -72,18 +72,20 @@ impl Bench {
         while self.panel.deadline(Instant::now()).is_some() {
             assert!(Instant::now() < limit, "git gave no answer");
             std::thread::sleep(Duration::from_millis(5));
-            self.panel.poll(|_| false, reader(self.work.root.clone()));
+            self.panel
+                .poll(|_| false, reader(self.work.root.clone(), None));
         }
     }
 
-    fn on<T>(&mut self, act: impl FnOnce(&mut Sidebar, Room<'_>) -> T) -> T {
+    fn on<T>(&mut self, act: impl FnOnce(&mut Sidebar, &Room) -> T) -> T {
         let room = Room {
             width: 120 - self.border - 2,
             rows: self.rows,
-            attached: self.attached.as_ref().map(|held| held.path.as_str()),
+            attached: self.attached.as_ref().map(|held| held.path.clone()),
             look: look(),
+            covered: false,
         };
-        act(&mut self.panel, room)
+        act(&mut self.panel, &room)
     }
 
     fn does(&mut self, does: Does) {
@@ -342,17 +344,18 @@ fn files_from_before_the_session_are_told_apart() {
     bench.panel.changed();
     bench.panel.tell(turns);
     bench.read();
-    bench.panel.point(None, on_nothing());
+    bench.panel.point(None, &on_nothing());
     bench.replay("pre", &[("t1-late", Nothing)]);
     assert_eq!(bench.panel.has_changes(), Some(true));
 }
 
-fn on_nothing() -> Room<'static> {
+fn on_nothing() -> Room {
     Room {
         width: 48,
         rows: 36,
         attached: None,
         look: look(),
+        covered: false,
     }
 }
 
@@ -400,6 +403,9 @@ fn the_pointer_marks_and_presses() {
         ("s1-Down", key(Key::Down)),
     ];
     bench.replay("mouse", &steps);
+    // (s2-Enter)
+    bench.does(key(Key::Enter));
+    assert_eq!(bench.panel.source, Source::Turn(2));
     bench.does(Click(0, 118));
     assert!(bench.closed);
 }
@@ -423,6 +429,179 @@ fn another_session_takes_what_stands_for_its_own_past() {
     bench.panel.tell(Vec::new());
     bench.read();
     bench.replay("clear", &[("clear", Nothing)]);
+}
+
+/// The first Ctrl+C closes the list of sources, the next takes the mark away, and only then it is
+/// the composer's.
+#[test]
+fn ctrl_c_goes_back_one_step_at_a_time() {
+    let mut bench = Bench::open(work("back"), first_turn);
+    let steps = [
+        ("focus-1", Focus),
+        ("tab2-1", key(Key::Tab)),
+        ("cc2-1", key(Key::CtrlC)),
+        ("cc3-1", key(Key::CtrlC)),
+    ];
+    bench.replay("busy-keys", &steps);
+    assert!(!bench.panel.unmark());
+}
+
+/// Neither its name nor its lines are shown of a Turn's file that a Read rule hides.
+#[test]
+fn a_turns_hidden_file_is_only_counted() {
+    let mut bench = Bench::open(work("hidden"), |work| {
+        let mut turns = both_turns(work);
+        for turn in &mut turns {
+            turn.hide(|path| path.ends_with("notes.md"));
+        }
+        turns
+    });
+    bench.panel.source = Source::Turn(1);
+    assert!(!bench.drawn().0.iter().any(|row| row.contains("denied")));
+    bench.panel.source = Source::Turn(2);
+    let (rows, _) = bench.drawn();
+    assert!(
+        !rows.iter().any(|row| row.contains("notes.md")),
+        "{rows:#?}"
+    );
+    let said = "Only read-denied files changed";
+    assert!(rows.iter().any(|row| row.trim() == said), "{rows:#?}");
+}
+
+/// The list of sources moves with its mark when it has more than the screen has rows.
+#[test]
+fn the_marked_source_is_always_seen() {
+    let mut bench = Bench::open(work("sources"), |work| {
+        let edited = first_turn(work).remove(0);
+        let turn = |number| Turn {
+            number,
+            ..edited.clone()
+        };
+        (1..=60).map(turn).collect()
+    });
+    bench.does(Focus);
+    bench.does(key(Key::Tab));
+    for at in 0..=60 {
+        assert_eq!(bench.panel.open, Some(at));
+        let (rows, inverse) = bench.drawn();
+        let name = match at {
+            0 => "Current".to_owned(),
+            at => format!("T{}", 61 - at),
+        };
+        let row = inverse[0][0].as_u64().unwrap() as usize;
+        assert!(rows[row].ends_with(&name), "{at}: {rows:#?}");
+        bench.does(key(Key::Down));
+    }
+    assert_eq!(bench.panel.open, Some(0));
+}
+
+/// A first reading that named only some of the files says nothing of the others, and a worktree's
+/// files are not those of the repository the Session came from.
+#[test]
+fn files_the_first_reading_did_not_name_are_told_apart_by_their_time() {
+    let work = Work::new("beside-crowd");
+    work.commit();
+    for at in 0..60 {
+        work.write(&format!("old/{at}.txt"), "old\n");
+    }
+    let mut bench = Bench::open(work, |_| Vec::new());
+    std::fs::remove_dir_all(bench.work.root.join("old")).unwrap();
+    bench.work.write("late.txt", "late\n");
+    let late = std::fs::File::options()
+        .write(true)
+        .open(bench.work.root.join("late.txt"));
+    let before = bench.panel.since - Duration::from_secs(60);
+    late.unwrap().set_modified(before).unwrap();
+    bench.panel.changed();
+    bench.read();
+    assert_eq!(bench.panel.told.files(Source::Current).len(), 1);
+    assert_eq!(bench.panel.has_changes(), Some(false));
+
+    // Read whole, the file is not from before the Session: only its time says so.
+    bench.panel.first = Some(Some(HashSet::new()));
+    assert_eq!(bench.panel.has_changes(), Some(true));
+    let other = self::work("elsewhere");
+    other.write("there.txt", "there\n");
+    let there = std::fs::File::options()
+        .write(true)
+        .open(other.root.join("there.txt"));
+    there.unwrap().set_modified(before).unwrap();
+    bench.work = other;
+    bench.panel.changed();
+    bench.read();
+    assert_eq!(bench.panel.told.files(Source::Current).len(), 1);
+    assert_eq!(bench.panel.has_changes(), Some(false));
+}
+
+/// Names and lines reach the screen without what a terminal would obey, and no row is wider than
+/// the column.
+#[test]
+fn odd_names_and_lines_stay_in_their_cells() {
+    use crate::domain::patch;
+    use crate::domain::working_diff::{placed, Changes};
+    let odd = "\u{1b}]0;title\u{7}\u{1b}[31mred\tta\rb\u{200b}\u{202e}漢字";
+    let long = odd.repeat(9);
+    let hunks = placed(patch::hunks("one\n", &format!("{odd}\n{long}\n")));
+    let file = |path: String, before: Option<String>, body: Body| ChangedFile {
+        path,
+        before,
+        added: 2,
+        removed: 1,
+        body,
+        modified: None,
+    };
+    let lines = Body::Lines { hunks, cut: false };
+    let listed = vec![
+        file(format!("{odd}.txt"), None, lines.clone()),
+        file(format!("{long}.txt"), Some(odd.into()), lines),
+        file(format!("-{odd}"), None, Body::Untracked),
+        file(format!("--{long}"), Some(long.clone()), Body::Binary),
+    ];
+    let files = listed.len();
+    let changes = Changes {
+        committed: true,
+        files,
+        listed,
+        ..Changes::default()
+    };
+    let mut panel = Sidebar::new(SystemTime::now(), |_| WorkingDiff::Read(changes));
+    while panel.deadline(Instant::now()).is_some() {
+        panel.poll(|_| false, |_| unreachable!());
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let edited = Edited::new(&patch::hunks("", "x\n"));
+    let turn = Turn::new(1, &long, [(odd, &edited)].into_iter()).unwrap();
+    panel.tell(vec![turn]);
+    for source in [Source::Current, Source::Turn(1)] {
+        panel.source = source;
+        for width in [22, 48, 90] {
+            let room = Room {
+                width,
+                rows: 200,
+                ..on_nothing()
+            };
+            let rows = panel.drawn(&room).rows;
+            assert!(rows.iter().any(|row| row.contains("red")), "{rows:#?}");
+            for row in &rows {
+                assert!(!row.contains(char::is_control), "{row:?}");
+                assert!(!row.contains('\u{202e}'), "{row:?}");
+                assert!(wrap::cells(row) <= width, "{width}: {row:?}");
+            }
+        }
+    }
+}
+
+/// Over a question `/diff` cannot be typed, so nothing says that it closes the changes.
+#[test]
+fn how_to_close_is_told_only_where_it_can_be_typed() {
+    let mut bench = Bench::open(work("hint"), |_| Vec::new());
+    let mut room = on_nothing();
+    let first = |bench: &mut Bench, room: &Room| bench.panel.drawn(room).rows[1].clone();
+    let open = first(&mut bench, &room);
+    room.covered = true;
+    let covered = first(&mut bench, &room);
+    assert!(open.contains("/diff to close"), "{open}");
+    assert!(!covered.contains("/diff to close"), "{covered}");
 }
 
 /// The numbered rows of long files are laid out once.

@@ -6,11 +6,15 @@ use crate::domain::working_diff::unified;
 
 /// The changes of `work`, which git leaves as they were.
 fn changes(work: &Work) -> WorkingDiff {
+    changes_since(work, None)
+}
+
+fn changes_since(work: &Work, since: Option<SystemTime>) -> WorkingDiff {
     let temporary = work.scratch.0.join("tmp");
     let index = work.root.join(".git").join("index");
     let state = || (fs::read(&index).ok(), Layout::stamp(&index));
     let before = state();
-    let diff = read(&work.root, &temporary, &|| false).expect("an answer in time");
+    let diff = read(&work.root, &temporary, since, &|| false).expect("an answer in time");
     assert!(before == state(), "the index was written");
     if let Ok(mut left) = fs::read_dir(&temporary) {
         assert!(left.next().is_none(), "left files");
@@ -150,6 +154,33 @@ fn at_most_fifty_files_are_listed_and_none_of_many() {
     assert_eq!(many.listed, []);
 }
 
+/// The sidebar lists what the Session wrote, also among many files that were there before.
+#[test]
+fn new_files_written_since_then_come_first() {
+    let work = Work::new("working-since", &[("a.txt", "a\n")]);
+    let since = SystemTime::now();
+    for at in 0..MOST_LISTED {
+        let name = format!("old-{at:02}.txt");
+        work.write(&name, "old\n");
+        let old = fs::File::options().write(true).open(work.root.join(&name));
+        old.unwrap()
+            .set_modified(since - Duration::from_secs(60))
+            .unwrap();
+    }
+    work.write("z.txt", "new\n");
+    let listed = |diff| match diff {
+        WorkingDiff::Read(Changes { files, listed, .. }) => {
+            assert_eq!((files, listed.len()), (MOST_LISTED + 1, MOST_LISTED));
+            listed.iter().any(|file| file.path == "z.txt")
+        }
+        other => panic!("{other:?}"),
+    };
+    // A file system may keep the time of a write less exactly than the clock.
+    let since = since - Duration::from_secs(5);
+    assert!(listed(changes_since(&work, Some(since))));
+    assert!(!listed(changes_since(&work, None)));
+}
+
 #[test]
 fn odd_names_and_later_hunks_are_read() {
     let work = Work::new(
@@ -220,5 +251,5 @@ fn nothing_the_repository_names_is_started() {
 fn a_read_that_takes_too_long_gives_no_answer() {
     let work = Work::new("working-late", &[("a.txt", "a\n")]);
     let temporary = work.scratch.0.join("tmp");
-    assert_eq!(read(&work.root, &temporary, &|| true), None);
+    assert_eq!(read(&work.root, &temporary, None, &|| true), None);
 }

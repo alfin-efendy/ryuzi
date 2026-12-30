@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use super::super::super::{files, temporary};
 use super::super::unattended::{self, Unfinished};
@@ -24,6 +24,8 @@ const WHOLE: Duration = Duration::from_secs(15);
 /// The most git may print of the names of the files, and of the changes of all of them at once.
 const MOST_NAMED: usize = 20_000_000;
 const MOST_TOGETHER: usize = 8_000_000;
+/// Of how many new files the time they were written is looked at, to list the latest.
+const MOST_LOOKED_AT: usize = 500;
 
 /// How git is asked for changes: with no program of the repository's.
 const DIFF: [&str; 7] = [
@@ -41,15 +43,21 @@ pub fn in_repository(folder: &Path) -> bool {
     files::repository_root(folder).is_some()
 }
 
-/// The uncommitted changes of the repository around `folder`, unless `stopped` ends it early. It
-/// waits for git: never on the thread that draws.
-pub fn working_diff(folder: &Path, stopped: &(dyn Fn() -> bool + Sync)) -> WorkingDiff {
+/// The uncommitted changes of the repository around `folder`, unless `stopped` ends it early. Of
+/// more new files than are listed, those written after `since` come first. It waits for git: never
+/// on the thread that draws.
+pub fn working_diff(
+    folder: &Path,
+    since: Option<SystemTime>,
+    stopped: &(dyn Fn() -> bool + Sync),
+) -> WorkingDiff {
     let started = Instant::now();
     let late = || stopped() || started.elapsed() > WHOLE;
     let read = || {
         read(
             &files::repository_root(folder)?,
             &temporary::directory()?,
+            since,
             &late,
         )
     };
@@ -57,7 +65,12 @@ pub fn working_diff(folder: &Path, stopped: &(dyn Fn() -> bool + Sync)) -> Worki
 }
 
 /// The changes of the repository at `root`; `temporary` holds Ryuzi's own git directory meanwhile.
-fn read(root: &Path, temporary: &Path, stopped: Stopped<'_>) -> Option<WorkingDiff> {
+fn read(
+    root: &Path,
+    temporary: &Path,
+    since: Option<SystemTime>,
+    stopped: Stopped<'_>,
+) -> Option<WorkingDiff> {
     let layout = Layout::read(root, temporary, stopped)?;
     if layout.under_way() {
         return Some(WorkingDiff::Merging);
@@ -111,19 +124,24 @@ fn read(root: &Path, temporary: &Path, stopped: Stopped<'_>) -> Option<WorkingDi
             ours.is_some_and(|ours| path.starts_with(ours))
         };
         let others = others.split('\0');
-        for path in others.filter(|path| !path.is_empty() && !ours(path)) {
-            changes.files += 1;
-            if listed.len() < MOST_LISTED {
-                listed.push(ChangedFile {
-                    path: path.to_owned(),
-                    before: None,
-                    added: 0,
-                    removed: 0,
-                    body: Body::Untracked,
-                    modified: None,
-                });
-            }
+        let mut others: Vec<&str> = others
+            .filter(|path| !path.is_empty() && !ours(path))
+            .collect();
+        changes.files += others.len();
+        let room = MOST_LISTED.saturating_sub(listed.len());
+        if let Some(since) = since.filter(|_| others.len() > room) {
+            let looked = others.len().min(MOST_LOOKED_AT);
+            others[..looked]
+                .sort_by_cached_key(|path| written(&root.join(path)).is_none_or(|at| at < since));
         }
+        listed.extend(others.into_iter().take(room).map(|path| ChangedFile {
+            path: path.to_owned(),
+            before: None,
+            added: 0,
+            removed: 0,
+            body: Body::Untracked,
+            modified: None,
+        }));
         if few {
             read_lines(&mut listed, base, ask);
         }
@@ -131,12 +149,16 @@ fn read(root: &Path, temporary: &Path, stopped: Stopped<'_>) -> Option<WorkingDi
     if few {
         listed.sort_by(|one, other| one.path.cmp(&other.path));
         for file in &mut listed {
-            let written = std::fs::symlink_metadata(root.join(&file.path));
-            file.modified = written.and_then(|file| file.modified()).ok();
+            file.modified = written(&root.join(&file.path));
         }
         changes.listed = listed;
     }
     Some(WorkingDiff::Read(changes))
+}
+
+/// When the file at `path` was last written.
+fn written(path: &Path) -> Option<SystemTime> {
+    std::fs::symlink_metadata(path).ok()?.modified().ok()
 }
 
 impl Layout {

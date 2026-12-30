@@ -1,7 +1,8 @@
 //! How the shell opens the changes beside the fullscreen transcript, by `/diff` and by themselves,
 //! and gives them its keys and the mouse ([`super::beside`]).
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
+use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
@@ -9,6 +10,7 @@ use std::time::{Duration, Instant, SystemTime};
 use super::beside::{self, Drawn, Room, Sidebar};
 use super::{reader, Attached, Boxed, Look, Pressed, NO_REPOSITORY};
 use crate::adapters::input::debug::{self, Level};
+use crate::adapters::input::tui::conversation::{above_completion, ReadRules};
 use crate::adapters::input::tui::keys::{Key, Mouse, MouseAction};
 use crate::adapters::input::tui::shell::Shell;
 use crate::adapters::input::tui::view::{Entry, Frame};
@@ -18,9 +20,10 @@ use crate::domain::working_diff::WorkingDiff;
 
 const SHOWN: &str = "Diff panel shown";
 const HIDDEN: &str = "Diff panel hidden";
-/// How often the changes are read again while a Turn runs: a command changes files before it ends
-/// (the `running` case).
-const WHILE_RUNNING: Duration = Duration::from_secs(2);
+/// The transcript's entries up to which every step of the dragged border lays it out anew, about 50
+/// ms for so many, and how long the pointer rests before a longer transcript is.
+const LIVE: usize = 1_000;
+const REST: Duration = Duration::from_millis(100);
 
 /// The changes beside the transcript, and what the shell knows of them.
 #[derive(Debug)]
@@ -28,11 +31,17 @@ pub struct Side {
     panel: Option<Sidebar>,
     /// The width its border was dragged to, or that the keys gave it.
     wide: Option<usize>,
-    /// The border is held.
+    /// The border is held; the width the pointer asks for, and since when, while it moves over a
+    /// long transcript.
     dragged: bool,
+    asked: Option<(usize, Instant)>,
     /// They opened by themselves in this Session, or the person opened or closed them: from then
     /// on they do not open by themselves.
     settled: bool,
+    /// They were open once: `/diff` then no longer waits for the end of a Turn.
+    opened: bool,
+    /// What `/diff` said during the running Turn, which stands under what that one did.
+    said: Vec<Entry>,
     /// How many of the transcript's entries were looked through for a changed file.
     looked: usize,
     /// When the Session started.
@@ -41,6 +50,9 @@ pub struct Side {
     pub screen: usize,
     /// The cell of the last mouse report, by row and column: the wheel's reports carry none.
     pointer: Option<(usize, usize)>,
+    /// What files were last judged by, and which of the Turns' files a Read rule hides.
+    rules: Option<ReadRules>,
+    hides: RefCell<HashMap<PathBuf, bool>>,
     /// Reads and writes whether they were left open.
     kept: fn() -> Option<bool>,
     keep: fn(bool),
@@ -53,27 +65,41 @@ impl Side {
             panel: None,
             wide: None,
             dragged: false,
+            asked: None,
             settled: false,
+            opened: false,
+            said: Vec::new(),
             looked: 0,
             since: started(journal),
             screen: 0,
             pointer: None,
+            rules: None,
+            hides: RefCell::default(),
             kept: profile::diff_sidebar_open,
             keep: record,
         }
     }
 
-    /// Another Session, whose journal is `journal`, takes the place of the one before. Open
-    /// changes stay open (the `clear` case).
-    pub fn renew(&mut self, journal: Option<PathBuf>) {
+    /// The Session whose journal is `journal` is opened again. Open changes close, and open by
+    /// themselves when that Session changed files (the `clear` and `resume-bare` cases).
+    pub fn reopened(&mut self, journal: Option<PathBuf>) {
         self.since = started(journal);
         self.looked = 0;
-        match &mut self.panel {
-            Some(panel) if panel.shown => panel.renew(self.since),
-            panel => {
-                *panel = None;
-                self.settled = false;
+        self.settled = false;
+        self.panel = None;
+    }
+
+    /// `/clear` started another Session, whose journal is `journal`. Open changes stay open (the
+    /// `clear` case).
+    pub fn cleared(&mut self, journal: Option<PathBuf>) {
+        match self.panel.take_if(|panel| panel.shown) {
+            Some(mut panel) => {
+                self.since = started(journal);
+                self.looked = 0;
+                panel.renew(self.since);
+                self.panel = Some(panel);
             }
+            None => self.reopened(journal),
         }
     }
 
@@ -93,11 +119,17 @@ impl Side {
         &mut self,
         read: impl FnOnce(super::told::Stopped<'_>) -> WorkingDiff + Send + 'static,
     ) {
-        let mut panel = Sidebar::new(self.since, read);
-        panel.shown = true;
-        self.panel = Some(panel);
-        self.settled = true;
+        self.panel = Some(Sidebar::new(self.since, read));
+        self.show();
         self.screen = 120;
+    }
+
+    fn show(&mut self) {
+        if let Some(panel) = &mut self.panel {
+            panel.shown = true;
+            self.settled = true;
+            self.opened = true;
+        }
     }
 
     fn shown(&self) -> Option<&Sidebar> {
@@ -158,23 +190,33 @@ impl Shell<'_> {
         if self.side.screen < beside::LEAST_SCREEN {
             return beside::TOO_NARROW;
         }
-        let mut panel = match self.side.panel.take() {
-            Some(panel) => panel,
-            None => Sidebar::new(self.side.since, reader(folder)),
-        };
-        panel.shown = true;
-        self.side.panel = Some(panel);
-        self.side.settled = true;
+        let new = || Sidebar::new(self.side.since, reader(folder, Some(self.side.since)));
+        self.side.panel.get_or_insert_with(new);
+        self.side.show();
         self.selection.clear();
         self.tell_side();
         (self.side.keep)(true);
         SHOWN
     }
 
+    /// Whether `/diff` runs also while a Turn does: once they were open (the `busy-diff` case).
+    pub(in crate::adapters::input::tui) fn diff_at_once(&self) -> bool {
+        self.side.opened && self.has_side()
+    }
+
+    /// Puts what `/diff` said under the transcript, once a running Turn has ended.
+    pub(super) fn say_diff(&mut self, said: Entry) {
+        if self.conversation.busy() {
+            self.side.said.push(said);
+        } else {
+            self.scroll = 0;
+            self.transcript.push(said);
+        }
+    }
+
     /// Closes the changes for who asked for it.
     fn close_side(&mut self) {
         self.side.panel = None;
-        self.side.dragged = false;
         self.side.settled = true;
         self.selection.clear();
         (self.side.keep)(false);
@@ -190,8 +232,7 @@ impl Shell<'_> {
         if let Some(panel) = &mut self.side.panel {
             match panel.has_changes() {
                 Some(true) => {
-                    panel.shown = true;
-                    self.side.settled = true;
+                    self.side.show();
                     self.selection.clear();
                 }
                 Some(false) => self.side.panel = None,
@@ -212,35 +253,57 @@ impl Shell<'_> {
         };
         let folder = self.folder();
         if self.side.screen >= least && git::in_repository(&folder) {
-            self.side.panel = Some(Sidebar::new(self.side.since, reader(folder)));
+            self.side.panel = Some(Sidebar::new(
+                self.side.since,
+                reader(folder, Some(self.side.since)),
+            ));
         }
     }
 
     /// Tells the changes of a Turn's new entries, and of its start and its end.
     fn tell_side(&mut self) {
+        let now = self.at_work();
         let Some(panel) = &mut self.side.panel else {
             return;
         };
-        let running = self.conversation.busy();
-        let now = Some((self.transcript.len(), running));
         let before = std::mem::replace(&mut panel.seen, now);
-        if before != now {
-            let turns = self.changing_turns();
-            if let Some(panel) = &mut self.side.panel {
-                panel.tell(turns);
-                if before.is_some() {
-                    panel.changed();
-                }
-            }
-        } else if running && panel.read_before(Instant::now(), WHILE_RUNNING) {
-            panel.changed();
+        if before == now {
+            return;
         }
+        let turns = self.changing_turns();
+        if let Some(panel) = &mut self.side.panel {
+            panel.tell(turns);
+            if before.is_some() {
+                panel.changed();
+            }
+        }
+    }
+
+    /// How far the work has come that changes files.
+    fn at_work(&self) -> Option<(usize, bool)> {
+        Some((self.transcript.len(), self.conversation.busy()))
+    }
+
+    /// Whether the changes need nothing now: they have no place on the screen, and are read again
+    /// once they are back.
+    fn side_rests(&self) -> bool {
+        self.side.shown().is_some() && !self.side_open()
     }
 
     /// Takes what was read of the changes, and opens them by themselves.
     pub(super) fn poll_side(&mut self) {
+        if !self.conversation.busy() {
+            let at = above_completion(&self.transcript);
+            for said in self.side.said.drain(..).rev() {
+                self.transcript.insert(at, said);
+            }
+        }
+        let asked = self.side.asked.take_if(|(_, at)| at.elapsed() >= REST);
+        if let Some((wide, _)) = asked {
+            self.side.wide = Some(wide);
+        }
         self.open_side();
-        if self.side.panel.is_none() {
+        if self.side_rests() {
             return;
         }
         self.tell_side();
@@ -249,25 +312,69 @@ impl Shell<'_> {
         if let Some(panel) = &mut self.side.panel {
             let denials = OnceCell::new();
             let denied = |path: &Path| denials.get_or_init(|| conversation.read_denials())(path);
-            panel.poll(denied, reader(folder));
+            panel.poll(denied, reader(folder, Some(self.side.since)));
         }
         self.open_side();
     }
 
     pub(super) fn side_deadline(&self, now: Instant) -> Option<Instant> {
-        let panel = self.side.panel.as_ref()?;
-        let again = match self.conversation.busy() {
-            true => Some(panel.read_again_at(now, WHILE_RUNNING)),
-            false => None,
-        };
-        [panel.deadline(now), again].into_iter().flatten().min()
+        let panel = self.side.panel.as_ref().filter(|_| !self.side_rests());
+        let asked = self.side.asked.map(|(_, at)| at + REST);
+        let read = panel.and_then(|panel| match panel.seen == self.at_work() {
+            true => panel.deadline(now),
+            // They are back on the screen.
+            false => Some(now),
+        });
+        [asked, read].into_iter().flatten().min()
     }
 
-    fn side_look(&self) -> Look {
-        Look {
-            colours: self.conversation.colours(),
-            plain: self.conversation.plain_code(),
+    /// Hides the files the Read rules hide, wherever /diff shows one, once these changed.
+    pub(super) fn judge_diffs(&mut self) {
+        if !self.conversation.rules_changed(&mut self.side.rules) {
+            return;
         }
+        self.conversation.withhold_attached();
+        self.side.hides.take();
+        if self.diff.is_none() && self.side.panel.is_none() {
+            return;
+        }
+        let turns = self.changing_turns();
+        let denied = self.conversation.read_denials();
+        if let Some(panel) = &mut self.diff {
+            panel.judge(&denied);
+            panel.tell(turns.clone());
+        }
+        if let Some(panel) = &mut self.side.panel {
+            panel.judge(&denied);
+            panel.tell(turns);
+        }
+    }
+
+    /// Whether a Read rule hides the file that a tool was given as `path`.
+    pub(super) fn hides(&self, path: &str) -> bool {
+        let path = self.folder().join(path);
+        let mut hides = self.side.hides.borrow_mut();
+        if let Some(hidden) = hides.get(&path) {
+            return *hidden;
+        }
+        let hidden = self.conversation.read_denials()(&path);
+        hides.insert(path, hidden);
+        hidden
+    }
+
+    /// The inside of changes of `cells` cells and `rows` rows.
+    fn side_room(&self, cells: usize, rows: usize) -> Option<Room> {
+        let attached = self.conversation.attached.as_ref();
+        Some(Room {
+            width: cells.checked_sub(2)?,
+            rows,
+            attached: attached.map(|attached| attached.path.clone()),
+            look: Look {
+                colours: self.conversation.colours(),
+                plain: self.conversation.plain_code(),
+            },
+            covered: self.conversation.modal(),
+        })
     }
 
     /// Calls `act` with the changes and their inside on a screen `width` wide, on which they have
@@ -276,18 +383,10 @@ impl Shell<'_> {
         &mut self,
         width: usize,
         rows: usize,
-        act: impl FnOnce(&mut Sidebar, Room<'_>) -> T,
+        act: impl FnOnce(&mut Sidebar, &Room) -> T,
     ) -> Option<T> {
-        let cells = self.side_cells(width);
-        let look = self.side_look();
-        let attached = self.conversation.attached.as_ref();
-        let room = Room {
-            width: cells.checked_sub(2)?,
-            rows,
-            attached: attached.map(|attached| attached.path.as_str()),
-            look,
-        };
-        Some(act(self.side.panel.as_mut()?, room))
+        let room = self.side_room(self.side_cells(width), rows)?;
+        Some(act(self.side.panel.as_mut()?, &room))
     }
 
     /// The changes as `frame` draws them beside its transcript on a screen `width` x `height`.
@@ -298,14 +397,8 @@ impl Shell<'_> {
         height: usize,
     ) -> Option<Drawn> {
         let panel = self.side.shown()?;
-        let attached = self.conversation.attached.as_ref();
-        let room = Room {
-            width: frame.side.checked_sub(2)?,
-            rows: frame.beside_rows(width, height)?,
-            attached: attached.map(|attached| attached.path.as_str()),
-            look: self.side_look(),
-        };
-        Some(panel.drawn(room))
+        let room = self.side_room(frame.side, frame.beside_rows(width, height)?)?;
+        Some(panel.drawn(&room))
     }
 
     /// What stands above the composer in the place of open changes that the screen has become too
@@ -395,6 +488,16 @@ impl Shell<'_> {
         true
     }
 
+    /// A paste is the composer's, which takes the keys back.
+    pub(in crate::adapters::input::tui) fn leave_side(&mut self) {
+        if self.export.is_some() || self.conversation.modal() {
+            return;
+        }
+        if let Some(panel) = &mut self.side.panel {
+            panel.focus(false);
+        }
+    }
+
     /// `[ ask ]` of the file at `path`: its diff goes with the next prompt, or no longer does.
     pub(super) fn attach(&mut self, path: &str, attached: Option<Attached>) {
         let waiting = &mut self.conversation.attached;
@@ -413,6 +516,15 @@ impl Shell<'_> {
         width: usize,
     ) -> bool {
         self.side.pointer = Some((mouse.row, mouse.column));
+        // Also where the changes went while the border was held, or its release was not reported.
+        if matches!(mouse.action, MouseAction::Press | MouseAction::Release) {
+            if let Some((wide, _)) = self.side.asked.take() {
+                self.side.wide = Some(wide);
+            }
+            if std::mem::take(&mut self.side.dragged) && mouse.action == MouseAction::Release {
+                return true;
+            }
+        }
         let cells = self.side_cells(width);
         let Some(rows) = frame_rows.filter(|_| cells > 0) else {
             return false;
@@ -426,12 +538,12 @@ impl Shell<'_> {
                 true
             }
             MouseAction::Drag if self.side.dragged => {
-                let wide = Some(width.saturating_sub(mouse.column));
-                self.side.wide = Some(beside::cells(width, wide));
-                true
-            }
-            MouseAction::Release if self.side.dragged => {
-                self.side.dragged = false;
+                let wide = beside::cells(width, Some(width.saturating_sub(mouse.column)));
+                if self.transcript.len() <= LIVE {
+                    self.side.wide = Some(wide);
+                } else {
+                    self.side.asked = Some((wide, Instant::now()));
+                }
                 true
             }
             MouseAction::Move => {
@@ -466,7 +578,14 @@ impl Shell<'_> {
         let Some(column) = column.checked_sub(from) else {
             return false;
         };
-        let pressed = self.on_side(width, rows, |panel, room| panel.click(row, column, room));
+        let pressed = self.on_side(width, rows, |panel, room| {
+            let pressed = panel.click(row, column, room);
+            // A question keeps the keys, and the composer has them after it (the `ask-wheel` case).
+            if room.covered {
+                panel.focus(false);
+            }
+            pressed
+        });
         pressed.is_some_and(|pressed| self.side_pressed(pressed))
     }
 }
