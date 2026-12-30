@@ -1377,8 +1377,8 @@ mod elsewhere {
 
 #[cfg(not(windows))]
 pub use elsewhere::{
-    attach, dispatch, host, pid_domain, respawn, running, screen, send, start, supervise, wake,
-    Inbox, InboxHandle,
+    attach, dispatch, host, leave, pid_domain, respawn, running, screen, send, start,
+    stop_from_session, supervise, wake, Inbox, InboxHandle,
 };
 #[cfg(not(windows))]
 use elsewhere::{give, held, kill};
